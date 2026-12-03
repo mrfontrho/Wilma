@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Household Board</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <!-- Sign-in -->
+  <section id="login" class="login" hidden>
+    <div class="card">
+      <h1 id="loginTitle">Household Board</h1>
+      <p class="muted">Enter your first name and the household access code.</p>
+      <form id="loginForm">
+        <label>Your name<input id="loginName" required maxlength="40" autocomplete="given-name"></label>
+        <label>Access code<input id="loginCode" type="password" required autocomplete="current-password"></label>
+        <button type="submit" class="primary">Open board</button>
+        <p id="loginError" class="error" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <div id="app" hidden>
+    <header class="top">
+      <div>
+        <h1 id="title">Household Board</h1>
+        <p class="muted" id="whoami"></p>
+      </div>
+      <div class="top-actions">
+        <button id="refreshBtn" title="Refresh">↻</button>
+        <button id="logoutBtn" class="ghost">Sign out</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button data-tab="open" class="active">Open <span class="count" id="cOpen"></span></button>
+      <button data-tab="mine">Mine <span class="count" id="cMine"></span></button>
+      <button data-tab="claimed">Claimed <span class="count" id="cClaimed"></span></button>
+      <button data-tab="done">Done</button>
+      <button data-tab="calendar">Calendar</button>
+    </nav>
+
+    <main>
+      <div id="status" class="status" hidden></div>
+
+      <details class="add card" id="addBox">
+        <summary>+ Add a task</summary>
+        <form id="addForm">
+          <input name="title" placeholder="What needs doing?" required maxlength="200">
+          <textarea name="details" placeholder="Details (optional)" rows="2"></textarea>
+          <div class="row">
+            <label>Due <input name="due" type="date"></label>
+            <label>Category
+              <select name="category">
+                <option>school</option><option>travel</option><option>event</option><option>health</option>
+                <option>finance</option><option>home</option><option>activities</option><option selected>other</option>
+              </select>
+            </label>
+            <label>Priority
+              <select name="priority"><option>high</option><option selected>normal</option><option>low</option></select>
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" name="needsDecision"> Needs a decision</label>
+          <button class="primary" type="submit">Add task</button>
+        </form>
+      </details>
+
+      <section id="list"></section>
+    </main>
+  </div>
+
+  <template id="taskTpl">
+    <article class="task card">
+      <div class="task-main">
+        <div class="badges"></div>
+        <h3 class="t-title"></h3>
+        <p class="t-details muted"></p>
+        <p class="t-meta muted"></p>
+      </div>
+      <div class="task-actions"></div>
+    </article>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>
