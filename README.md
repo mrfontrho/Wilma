@@ -1,6 +1,6 @@
-# Household Chief of Staff
+# Wilma
 
-An AI assistant for the household. It reads a dedicated Gmail inbox and your family calendar, keeps a shared task list, and emails a "Week Ahead" briefing every Sunday. Anyone in the family can use the task board in a web browser. Nobody needs a Claude account.
+**W**illiams **I**nstant **L**ist & **M**aster **A**ssistant: an AI chief of staff for the Williams household. It reads a dedicated Gmail inbox and your family calendar, keeps a shared task list, and emails a "Wilma's Week Ahead" briefing every Sunday. Anyone in the family can use the task board in a web browser. Nobody needs a Claude account.
 
 ```
  School / travel / activity emails ──► household Gmail inbox
@@ -35,7 +35,7 @@ Skylight Plus also has a forward-an-email-to-your-Skylight import feature. You d
 ## Setup (about 30 minutes)
 
 ### 1. Create the household Google account
-1. Create a new Gmail account, e.g. `smithfamily.hq@gmail.com`. **Everything below runs under this account.**
+1. Create a new Gmail account, e.g. `williams.wilma@gmail.com`. **Everything below runs under this account.**
 2. Give that address to the school, activities, airlines, and so on. You can also set up auto-forwarding from your personal inboxes (Gmail → Settings → Forwarding, or a filter that forwards school senders).
 
 ### 2. Create the shared calendar and connect Skylight
@@ -48,7 +48,7 @@ Skylight Plus also has a forward-an-email-to-your-Skylight import feature. You d
 Create an API key at console.anthropic.com under Settings → API Keys. Add a small amount of credit and set a monthly spend limit. Typical use costs a few dollars a month at most.
 
 ### 4. Create the Apps Script project
-1. Signed in as the household account, open https://script.google.com and create a **New project**. Name it "Household Chief of Staff".
+1. Signed in as the household account, open https://script.google.com and create a **New project**. Name it "Wilma".
 2. Replace the contents of `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs).
 3. Go to Project Settings (gear icon), tick **Show "appsscript.json" manifest file**, then replace its contents with [`apps-script/appsscript.json`](apps-script/appsscript.json). **Change `timeZone`** to yours, e.g. `America/Chicago` or `America/Los_Angeles`.
 4. Under Project Settings → **Script Properties**, add:
@@ -85,7 +85,7 @@ Create an API key at console.anthropic.com under Settings → API Keys. Add a sm
 ## Using it
 - **Board:** Each person enters their first name and the access code once. "I'll do it" claims a task so others know it's handled. "Done" closes it. "Take over" reassigns a task someone else claimed. The board refreshes every minute.
 - **Weekly email:** Arrives Sunday at 4pm. To change the time, edit the trigger in `setup()` and re-run it.
-- **Spreadsheet:** The "Household Chief of Staff — Data" sheet in the household account's Drive is the source of truth. You can edit it directly. The `Log` tab records who did what.
+- **Spreadsheet:** The "Wilma — Williams Household Data" sheet in the household account's Drive is the source of truth. You can edit it directly. The `Log` tab records who did what.
 - **Tuning:** If it creates too many or too few tasks, add guidance to `HOUSEHOLD_CONTEXT`, e.g. "Ignore PTA fundraising emails" or "Always create a task for anything that costs money".
 
 ## Security notes

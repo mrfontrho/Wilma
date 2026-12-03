@@ -1,10 +1,10 @@
 (() => {
-  const cfg = window.COS_CONFIG || {};
+  const cfg = window.WILMA_CONFIG || {};
   const $ = (s, el = document) => el.querySelector(s);
   const store = {
-    get(k) { try { return localStorage.getItem('cos.' + k) || ''; } catch { return ''; } },
-    set(k, v) { try { localStorage.setItem('cos.' + k, v); } catch { /* private mode */ } },
-    del(k) { try { localStorage.removeItem('cos.' + k); } catch { /* ignore */ } }
+    get(k) { try { return localStorage.getItem('wilma.' + k) || ''; } catch { return ''; } },
+    set(k, v) { try { localStorage.setItem('wilma.' + k, v); } catch { /* private mode */ } },
+    del(k) { try { localStorage.removeItem('wilma.' + k); } catch { /* ignore */ } }
   };
 
   let user = store.get('user');
@@ -264,9 +264,9 @@
   function start() {
     $('#login').hidden = true;
     $('#app').hidden = false;
-    const name = cfg.householdName || 'Household';
-    $('#title').textContent = name;
-    document.title = name + ' Board';
+    $('#title').textContent = 'Wilma';
+    $('#subtitle').textContent = (cfg.householdName || 'Williams Household') + ' · Instant List & Master Assistant';
+    document.title = 'Wilma';
     $('#whoami').textContent = 'Signed in as ' + user;
     load();
   }
@@ -275,6 +275,6 @@
   setInterval(() => { if (!document.hidden && code) load(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && code) load(); });
 
-  $('#loginTitle').textContent = cfg.householdName || 'Household Board';
+  $('#loginTitle').textContent = 'Wilma';
   if (user && code) start(); else showLogin();
 })();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Household Board</title>
+  <title>Wilma</title>
   <link rel="stylesheet" href="style.css">
   <script src="config.js"></script>
 </head>
@@ -11,8 +11,9 @@
   <!-- Sign-in -->
   <section id="login" class="login" hidden>
     <div class="card">
-      <h1 id="loginTitle">Household Board</h1>
-      <p class="muted">Enter your first name and the household access code.</p>
+      <h1 id="loginTitle">Wilma</h1>
+      <p class="muted">Williams Instant List &amp; Master Assistant</p>
+      <p class="muted" style="margin-top:10px">Enter your first name and the household access code.</p>
       <form id="loginForm">
         <label>Your name<input id="loginName" required maxlength="40" autocomplete="given-name"></label>
         <label>Access code<input id="loginCode" type="password" required autocomplete="current-password"></label>
@@ -26,7 +27,8 @@
   <div id="app" hidden>
     <header class="top">
       <div>
-        <h1 id="title">Household Board</h1>
+        <h1 id="title">Wilma</h1>
+        <p class="muted" id="subtitle"></p>
         <p class="muted" id="whoami"></p>
       </div>
       <div class="top-actions">

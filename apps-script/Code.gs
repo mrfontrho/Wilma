@@ -1,5 +1,6 @@
 /**
- * Household Chief of Staff — Google Apps Script backend.
+ * Wilma — Williams Instant List & Master Assistant.
+ * Google Apps Script backend for the Williams household's AI chief of staff.
  *
  * What it does:
  *   1. processInbox()   — every 30 min: reads new emails in the dedicated household Gmail,
@@ -26,7 +27,7 @@
 // Constants
 // ---------------------------------------------------------------------------
 
-const PROCESSED_LABEL = 'cos/processed';
+const PROCESSED_LABEL = 'wilma/processed';
 const TASK_COLUMNS = [
   'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'owner',
   'needsDecision', 'source', 'sourceRef', 'createdAt', 'updatedAt',
@@ -54,7 +55,7 @@ function setup() {
   // Spreadsheet that holds the shared task list
   let sheetId = props.getProperty('SHEET_ID');
   if (!sheetId) {
-    const ss = SpreadsheetApp.create('Household Chief of Staff — Data');
+    const ss = SpreadsheetApp.create('Wilma — Williams Household Data');
     sheetId = ss.getId();
     props.setProperty('SHEET_ID', sheetId);
   }
@@ -251,7 +252,8 @@ const EXTRACTION_SCHEMA = {
 
 function systemPrompt_() {
   return [
-    'You are the chief of staff for a busy household. You read school emails, travel confirmations,',
+    'You are Wilma (Williams Instant List & Master Assistant), the chief of staff for the Williams household.',
+    'You read school emails, travel confirmations,',
     'activity schedules and invitations, and turn them into a clean task list and calendar.',
     'Only create tasks a parent actually needs to act on (sign, pay, buy, RSVP, pack, book, decide, reply).',
     'Do not create tasks for purely informational content. Do not duplicate tasks already on the open list.',
@@ -342,7 +344,7 @@ function addCalendarEvent_(ev, subject, ref) {
     norm(ev.title).indexOf(norm(e.getTitle()).slice(0, 12)) >= 0);
   if (exists) return;
 
-  const desc = (ev.notes ? ev.notes + '\n\n' : '') + 'Added by Household Chief of Staff from: ' + subject + '\n' + ref;
+  const desc = (ev.notes ? ev.notes + '\n\n' : '') + 'Added by Wilma from: ' + subject + '\n' + ref;
   const opts = { description: desc, location: ev.location || '' };
   if (ev.startTime) {
     const [sh, sm] = ev.startTime.split(':').map(Number);
@@ -433,7 +435,7 @@ function weeklyReport() {
   const doneThisWeek = tasks.filter(t => t.status === 'done' && t.completedAt >= weekAgo);
 
   const prompt = [
-    'Today is ' + today_() + '. Write the household\'s weekly "Week Ahead" briefing email as clean HTML',
+    'Today is ' + today_() + '. Write the Williams household\'s weekly "Week Ahead" briefing email, signed "— Wilma", as clean HTML',
     '(inline styles only, no <html>/<head>, mobile-friendly, warm but efficient tone).',
     'Structure:',
     '1. A 2-3 sentence overview of the week (busiest days, anything unusual).',
@@ -452,9 +454,9 @@ function weeklyReport() {
   const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 12000)
     .replace(/^```html?\s*/i, '').replace(/```\s*$/, '');
   const recipients = prop_('REPORT_RECIPIENTS');
-  const subject = 'Week Ahead — ' + Utilities.formatDate(new Date(), tz_(), 'MMM d');
+  const subject = 'Wilma\'s Week Ahead — ' + Utilities.formatDate(new Date(), tz_(), 'MMM d');
   GmailApp.sendEmail(recipients, subject, 'Your email client does not support HTML.', {
-    htmlBody: html, name: 'Household Chief of Staff'
+    htmlBody: html, name: 'Wilma'
   });
   log_('agent', 'report', '', 'Weekly report sent to ' + recipients);
 }
