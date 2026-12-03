@@ -35,7 +35,7 @@ Skylight Plus also has a forward-an-email-to-your-Skylight import feature. You d
 ## Setup (about 30 minutes)
 
 ### 1. Create the household Google account
-1. Create a new Gmail account, e.g. `williams.wilma@gmail.com`. **Everything below runs under this account.**
+1. Create a new Gmail account just for Wilma. **Everything below runs under this account.** Keep its address out of this repo, which is public.
 2. Give that address to the school, activities, airlines, and so on. You can also set up auto-forwarding from your personal inboxes (Gmail → Settings → Forwarding, or a filter that forwards school senders).
 
 ### 2. Create the shared calendar and connect Skylight

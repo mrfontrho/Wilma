@@ -16,6 +16,9 @@
 
   // ---------- API ----------
   async function api(action, params = {}) {
+    if (!cfg.apiUrl || cfg.apiUrl.includes('PASTE_YOUR_DEPLOYMENT_ID')) {
+      throw new Error('Wilma isn\'t connected yet: the Apps Script Web app URL still needs to be added to docs/config.js.');
+    }
     // text/plain avoids a CORS preflight, which Apps Script does not support
     const res = await fetch(cfg.apiUrl, {
       method: 'POST',
