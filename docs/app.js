@@ -318,5 +318,9 @@
   setInterval(() => { if (!document.hidden && code) load(); }, 120000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && code) load(); });
 
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+
   if (code) start(); else showLogin();
 })();
