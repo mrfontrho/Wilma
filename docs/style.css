@@ -320,3 +320,39 @@ button.danger:hover { background: rgba(255, 107, 107, .1); box-shadow: 0 0 12px 
   .top-actions button { padding: 5px 8px; min-height: 34px; font-size: .72rem; }
   #greeting { font-size: 1.25rem; }
 }
+
+/* ---------- Memory ---------- */
+.mem-bar { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+.mem-form { margin-bottom: 10px; display: grid; gap: 2px; }
+.mem-upcoming, .mem-card { margin-bottom: 10px; }
+.mem-upcoming .b-title { margin-top: 0; }
+.mem-subject { font: 600 .78rem var(--font-ui); letter-spacing: .18em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.mem-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.mem-row:first-of-type { border-top: 0; }
+.mem-text { flex: 1; min-width: 0; word-break: break-word; }
+.mem-icon { display: inline-block; width: 22px; color: var(--accent); }
+
+/* ---------- Trips ---------- */
+.trip { margin-bottom: 12px; }
+.trip-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.trip-name { font: 600 1.1rem var(--font-ui); letter-spacing: .04em; }
+.trip-tools { display: flex; gap: 6px; flex-shrink: 0; }
+.seg { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.seg-icon { width: 26px; text-align: center; font-size: 1.05rem; padding-top: 1px; }
+.seg-body { flex: 1; min-width: 0; }
+.seg-title { font-weight: 600; }
+.seg-details { font-size: .8rem; }
+button.conf {
+  min-height: 0; padding: 2px 8px; margin: 4px 6px 0 0; font-size: .72rem; letter-spacing: .1em;
+  color: var(--gold); border-color: rgba(255, 211, 106, .45); background: rgba(255, 211, 106, .06);
+}
+a.addr { display: block; font-size: .85rem; color: var(--accent); text-decoration: none; margin-top: 2px; }
+a.addr:hover { text-decoration: underline; }
+.packing { border-top: 1px solid var(--line-strong); margin-top: 6px; padding-top: 8px; }
+.packing .b-title { margin: 0; }
+.weather { font-size: .82rem; margin: 6px 0 2px !important; }
+.pack-sec { font: 600 .68rem var(--font-ui); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); margin: 10px 0 2px; }
+label.pack-item { text-transform: none; letter-spacing: 0; font: 400 .95rem var(--font-body); color: var(--text); margin: 4px 0; }
+label.pack-item.done { color: var(--muted); text-decoration: line-through; }
+details.past-trips summary { cursor: pointer; list-style: none; }
+details.past-trips summary::-webkit-details-marker { display: none; }

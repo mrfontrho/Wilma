@@ -16,6 +16,9 @@
   let health = { ok: true, issues: [] };
   let chat = [];            // Ask Wilma conversation (this session only)
   let attachments = [];     // files shared to Wilma / attached
+  let memory = null;        // { items, upcoming }
+  let trips = null;
+  let memQuery = '';
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -302,6 +305,8 @@
     $('#cUpcoming').textContent = upcoming.length || '';
     $('#cWaiting').textContent = waiting.length || '';
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    const activeTab = $('.tabs button.active');
+    if (activeTab && activeTab.scrollIntoView) activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
     if (tab === 'today') {
       if (events === null) loadEvents();
@@ -332,6 +337,10 @@
         .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || '')).slice(0, 50);
       if (!done.length) return empty(list, 'Nothing completed yet.');
       group('Recently completed', done, list);
+    } else if (tab === 'memory') {
+      renderMemory(list);
+    } else if (tab === 'trips') {
+      renderTrips(list);
     } else if (tab === 'calendar') {
       const bar = document.createElement('div'); bar.className = 'cal-bar';
       const add = document.createElement('button'); add.className = 'primary'; add.textContent = '+ Event';
@@ -343,6 +352,213 @@
       events.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
       Object.keys(byDay).sort().forEach(d => eventsCard(list, byDay[d], d === today ? 'Today · ' + fmtDate(d) : fmtDate(d)));
     }
+  }
+
+  // ---------- Memory ----------
+  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const KIND_ICON = { fact: '•', birthday: '🎂', anniversary: '💍', expiry: '📄', date: '📌' };
+
+  async function loadMemory() {
+    try { memory = await api('memory'); } catch (err) { memory = { items: [], upcoming: [] }; showStatus(err.message, true); }
+    if (tab === 'memory') render();
+  }
+
+  function fmtMemDate(m) {
+    if (!m.date) return '';
+    if (m.date.startsWith('0000')) return new Date('2000' + m.date.slice(4) + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return new Date(m.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function renderMemory(list) {
+    if (memory === null) { empty(list, 'Loading…'); loadMemory(); return; }
+    const bar = mk('div', 'mem-bar');
+    const search = mk('input'); search.placeholder = 'Search memory…'; search.value = memQuery; search.type = 'search';
+    search.addEventListener('input', () => { memQuery = search.value; const pos = search.selectionStart; render(); const s2 = $('.mem-bar input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
+    const add = mk('button', 'primary', '+ Remember');
+    add.addEventListener('click', () => { const f = $('#memForm'); f.hidden = !f.hidden; if (!f.hidden) f.elements.subject.focus(); });
+    bar.append(search, add); list.append(bar);
+
+    // Add form
+    const form = mk('form', 'card mem-form'); form.id = 'memForm'; form.hidden = true;
+    form.innerHTML = `
+      <div class="row2">
+        <label>Type<select name="kind"><option value="fact">Fact / note</option><option value="birthday">Birthday</option>
+          <option value="anniversary">Anniversary</option><option value="expiry">Expiry / renewal</option><option value="date">Other date</option></select></label>
+        <label>Date<input name="date" type="date"></label>
+      </div>
+      <label>About<input name="subject" required maxlength="120" placeholder="e.g. Leo, Passport (Matt), Plumber"></label>
+      <label>Detail<input name="detail" maxlength="1000" placeholder="e.g. Shoe size 5 · Joe 555-0100 · loves Lego"></label>
+      <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost mem-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
+    form.querySelector('.mem-cancel').addEventListener('click', () => { form.reset(); form.hidden = true; });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = form.elements;
+      try {
+        await api('remember', { kind: f.kind.value, subject: f.subject.value, detail: f.detail.value, date: f.date.value });
+        showStatus('Saved to memory.'); memory = null; render();
+      } catch (err) { showStatus(err.message, true); }
+    });
+    list.append(form);
+
+    const q = memQuery.trim().toLowerCase();
+    const items = memory.items.filter(m => !q || (m.subject + ' ' + m.detail).toLowerCase().includes(q));
+
+    if (!q && memory.upcoming.length) {
+      const card = mk('section', 'card mem-upcoming');
+      card.append(mk('h3', 'b-title', 'Coming up'));
+      memory.upcoming.slice(0, 8).forEach(u => {
+        const row = mk('div', 'ev');
+        row.append(mk('div', 'ev-time', u.inDays === 0 ? 'Today' : u.inDays === 1 ? 'Tomorrow' : 'In ' + u.inDays + 'd'));
+        const body = mk('div');
+        body.append(mk('div', '', (KIND_ICON[u.kind] || '') + ' ' + u.subject + (u.kind === 'birthday' ? '\'s birthday' : u.kind === 'anniversary' ? ' anniversary' : u.kind === 'expiry' ? ' expires' : '')));
+        const sub = [fmtDate(u.when), u.turning ? 'turning ' + u.turning : '', u.detail].filter(Boolean).join(' · ');
+        body.append(mk('div', 'muted', sub));
+        row.append(body); card.append(row);
+      });
+      list.append(card);
+    }
+
+    if (!items.length) {
+      empty(list, q ? 'Nothing matches.' : 'Nothing saved yet. Tell Wilma "remember Leo\'s shoe size is 5" or tap + Remember.');
+      return;
+    }
+    const bySubject = {};
+    items.forEach(m => (bySubject[m.subject] = bySubject[m.subject] || []).push(m));
+    Object.keys(bySubject).sort((a, b) => a.localeCompare(b)).forEach(subject => {
+      const card = mk('section', 'card mem-card');
+      card.append(mk('h3', 'mem-subject', subject));
+      bySubject[subject].forEach(m => {
+        const row = mk('div', 'mem-row');
+        const text = mk('div', 'mem-text');
+        text.append(mk('span', 'mem-icon', KIND_ICON[m.kind] || '•'));
+        const label = m.kind === 'fact' ? m.detail : [m.kind === 'birthday' ? 'Birthday' : m.kind === 'anniversary' ? 'Anniversary' : m.kind === 'expiry' ? 'Expires' : 'Date', fmtMemDate(m), m.detail].filter(Boolean).join(' · ');
+        text.append(document.createTextNode(label));
+        const del = mk('button', 'chip-x', '×'); del.title = 'Forget this'; del.setAttribute('aria-label', 'Forget this');
+        del.addEventListener('click', async () => {
+          if (!confirm('Forget this?')) return;
+          try { await api('forget', { id: m.id }); memory.items = memory.items.filter(x => x.id !== m.id); render(); showStatus('Forgotten.'); }
+          catch (err) { showStatus(err.message, true); }
+        });
+        row.append(text, del); card.append(row);
+      });
+      list.append(card);
+    });
+  }
+
+  // ---------- Trips ----------
+  const SEG_ICON = { flight: '✈️', hotel: '🏨', car: '🚗', train: '🚆', other: '📍' };
+
+  async function loadTrips() {
+    try { trips = (await api('trips')).trips; } catch (err) { trips = []; showStatus(err.message, true); }
+    if (tab === 'trips') render();
+  }
+
+  function fmtTime(hm) {
+    if (!hm) return '';
+    const [h, m] = hm.split(':').map(Number);
+    return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function renderTrips(list) {
+    if (trips === null) { empty(list, 'Loading…'); loadTrips(); return; }
+    const upcoming = trips.filter(t => (t.endDate || t.startDate) >= today);
+    const past = trips.filter(t => (t.endDate || t.startDate) < today).reverse();
+    if (!upcoming.length) {
+      empty(list, 'No upcoming trips. Forward flight, hotel or rental confirmations to Wilma, or tell her "add my flight UA 123 on Jan 5 at 8am".');
+    }
+    upcoming.forEach(t => list.append(tripCard(t)));
+    if (past.length) {
+      const d = mk('details', 'past-trips');
+      d.append(mk('summary', 'group-title', 'Past trips (' + past.length + ')'));
+      past.forEach(t => d.append(tripCard(t, true)));
+      list.append(d);
+    }
+  }
+
+  function tripCard(t, isPast) {
+    const card = mk('section', 'card trip');
+    const head = mk('div', 'trip-head');
+    const title = mk('div');
+    title.append(mk('h3', 'trip-name', t.name));
+    const days = daysBetween(today, t.startDate);
+    const range = fmtDate(t.startDate) + (t.endDate && t.endDate !== t.startDate ? ' – ' + fmtDate(t.endDate) : '');
+    title.append(mk('p', 'b-time', range + (isPast ? '' : days > 0 ? ' · in ' + days + ' day' + (days === 1 ? '' : 's') : ' · underway')));
+    const tools = mk('div', 'trip-tools');
+    tools.append(button('Rename', async () => {
+      const name = prompt('Trip name', t.name);
+      if (!name) return;
+      try { await api('tripRename', { id: t.id, name }); t.name = name; render(); } catch (err) { showStatus(err.message, true); }
+    }, 'ghost small'));
+    tools.append(button('Delete', async () => {
+      if (!confirm('Delete "' + t.name + '" and its bookings from Wilma? (Calendar entries stay.)')) return;
+      try { await api('tripDelete', { id: t.id }); trips = trips.filter(x => x.id !== t.id); render(); showStatus('Trip deleted.'); } catch (err) { showStatus(err.message, true); }
+    }, 'ghost small'));
+    head.append(title, tools); card.append(head);
+
+    // Bookings
+    t.segments.forEach(sg => {
+      const row = mk('div', 'seg');
+      row.append(mk('div', 'seg-icon', SEG_ICON[sg.type] || '📍'));
+      const body = mk('div', 'seg-body');
+      body.append(mk('div', 'seg-title', sg.title));
+      const when = [fmtDate(sg.startDate) + (sg.startTime ? ' ' + fmtTime(sg.startTime) : ''),
+        sg.endDate || sg.endTime ? '→ ' + (sg.endDate && sg.endDate !== sg.startDate ? fmtDate(sg.endDate) + ' ' : '') + fmtTime(sg.endTime) : ''].filter(Boolean).join(' ');
+      body.append(mk('div', 'muted', when));
+      if (sg.confirmation) {
+        const c = mk('button', 'conf', 'Conf ' + sg.confirmation + ' ⧉'); c.type = 'button'; c.title = 'Copy confirmation number';
+        c.addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(sg.confirmation); showStatus('Copied ' + sg.confirmation + '.'); } catch (e) { showStatus(sg.confirmation); }
+        });
+        body.append(c);
+      }
+      if (sg.address) {
+        const a = mk('a', 'addr', sg.address); a.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(sg.address); a.target = '_blank'; a.rel = 'noopener';
+        body.append(a);
+      }
+      if (sg.details) body.append(mk('div', 'muted seg-details', sg.details));
+      const del = mk('button', 'chip-x', '×'); del.title = 'Remove booking'; del.setAttribute('aria-label', 'Remove booking');
+      del.addEventListener('click', async () => {
+        if (!confirm('Remove this booking from the trip?')) return;
+        try { await api('segmentDelete', { id: sg.id }); trips = null; render(); } catch (err) { showStatus(err.message, true); }
+      });
+      row.append(body, del); card.append(row);
+    });
+
+    // Packing list
+    if (!isPast) {
+      const pk = mk('div', 'packing');
+      const p = t.packing;
+      const head2 = mk('div', 'briefing-head');
+      const total = p ? p.sections.reduce((n, s) => n + s.items.length, 0) : 0;
+      const done = p ? p.sections.reduce((n, s) => n + s.items.filter(i => i.done).length, 0) : 0;
+      head2.append(mk('h4', 'b-title', p ? 'Packing · ' + done + '/' + total : 'Packing list'));
+      head2.append(button(p ? 'Regenerate' : 'Create list', async () => {
+        if (p && !confirm('Replace the packing list (ticks will be cleared)?')) return;
+        showStatus('Wilma is building your packing list…');
+        try { t.packing = (await api('packing', { id: t.id })).packing; render(); showStatus('Packing list ready.'); } catch (err) { showStatus(err.message, true); }
+      }, 'ghost small'));
+      pk.append(head2);
+      if (!p) pk.append(mk('p', 'muted', 'Wilma creates this automatically a week before the trip.'));
+      else {
+        if (p.weatherNote) pk.append(mk('p', 'muted weather', '☁ ' + p.weatherNote + ' (typical, not a forecast)'));
+        p.sections.forEach((sec, si) => {
+          pk.append(mk('div', 'pack-sec', sec.name));
+          sec.items.forEach((it, ii) => {
+            const lab = mk('label', 'check pack-item' + (it.done ? ' done' : ''));
+            const cb = mk('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
+            cb.addEventListener('change', async () => {
+              it.done = cb.checked; lab.classList.toggle('done', cb.checked);
+              try { await api('packingToggle', { id: t.id, section: si, index: ii, done: cb.checked }); render(); }
+              catch (err) { showStatus(err.message, true); }
+            });
+            lab.append(cb, document.createTextNode(it.text));
+            pk.append(lab);
+          });
+        });
+      }
+      card.append(pk);
+    }
+    return card;
   }
 
   // ---------- Event editor ----------
@@ -421,7 +637,7 @@
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab; store.set('tab', tab); render();
   }));
-  $('#refreshBtn').addEventListener('click', () => { events = null; load(); loadBriefing(); });
+  $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; load(); loadBriefing(); });
 
   // ---------- Manual add ----------
   $('#moreBtn').addEventListener('click', () => {
@@ -500,7 +716,7 @@
     try {
       const data = await api('ask', { message, history, attachments: sending });
       chat.push({ role: 'assistant', text: data.reply });
-      if (data.changed) { events = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
+      if (data.changed) { events = null; memory = null; trips = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
     } catch (err) {
       chat.push({ role: 'assistant', text: '⚠ ' + err.message });
       attachments = sending; renderAttachments();

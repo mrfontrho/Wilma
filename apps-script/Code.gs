@@ -113,7 +113,7 @@ function tasksSheet_() {
   if (!tasksHeaderChecked_) {
     // Add any columns introduced by newer versions (e.g. "repeat") to the header row
     const width = sh.getLastColumn();
-    const header = sh.getRange(1, 1, 1, width).getValues()[0];
+    const header = width ? sh.getRange(1, 1, 1, width).getValues()[0] : [];
     if (header.length < TASK_COLUMNS.length) {
       sh.getRange(1, 1, 1, TASK_COLUMNS.length).setValues([TASK_COLUMNS]);
     }
@@ -277,10 +277,11 @@ const TASK_ITEM_SCHEMA = {
   }
 };
 
-const EXTRACTION_SCHEMA = {
+/** Built lazily so it can include schemas from Travel.gs / Memory.gs (files load in order). */
+function extractionSchema_() { return {
   type: 'object',
   additionalProperties: false,
-  required: ['relevant', 'summary', 'tasks', 'events'],
+  required: ['relevant', 'summary', 'tasks', 'events', 'travel', 'memories'],
   properties: {
     relevant: { type: 'boolean', description: 'False for spam or content with nothing to act on or remember.' },
     summary: { type: 'string', description: 'One sentence summary.' },
@@ -300,9 +301,23 @@ const EXTRACTION_SCHEMA = {
           notes: { type: 'string' }
         }
       }
+    },
+    travel: { type: 'array', items: TRAVEL_ITEM_SCHEMA, description: 'Flight, hotel, car rental or train bookings. Do NOT also list these as events or tasks.' },
+    memories: {
+      type: 'array',
+      description: 'Durable personal facts worth remembering. Usually empty. Only when the user asks ("remember...") or for clear lasting facts like a family member\'s birthday, a size, a policy/passport expiry date.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['kind', 'subject', 'detail', 'date'],
+        properties: {
+          kind: { type: 'string', enum: MEMORY_KINDS },
+          subject: { type: 'string', description: 'Who or what it is about, e.g. "Leo", "Passport (Matt)".' },
+          detail: { type: 'string' },
+          date: { type: 'string', description: 'YYYY-MM-DD (or MM-DD for a birthday without a year), else empty.' }
+        }
+      }
     }
   }
-};
+}; }
 
 function systemPrompt_() {
   return [
@@ -377,7 +392,9 @@ function processThread_(thread) {
       'Today is ' + today_() + ' (' + tz_() + ').',
       'This email arrived in your inbox. The user usually forwards or CCs things here, or writes to you directly.',
       'Any note the user wrote above a forwarded message is an instruction to you (e.g. "remind me Friday",',
-      '"waiting on this", "add to calendar") and takes priority over your own judgement.',
+      '"waiting on this", "add to calendar", "remember this") and takes priority over your own judgement.',
+      'Travel confirmations (flights, hotels, rental cars, trains) go in "travel" — Wilma builds the trip, calendar',
+      'entries, reminders and packing list from them, so do not duplicate them as events or tasks.',
       '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
       'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
       'Date: ' + msg.getDate(), 'Subject: ' + msg.getSubject(), '',
@@ -385,14 +402,20 @@ function processThread_(thread) {
     ].join('\n')
   });
 
-  const result = callClaude_(systemPrompt_(), content, EXTRACTION_SCHEMA, 8000);
+  const result = callClaude_(systemPrompt_(), content, extractionSchema_(), 8000);
   if (!result.relevant) return;
 
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
   const src = 'email: ' + msg.getSubject();
   const added = result.tasks.map(t => addTask_(Object.assign({}, t, { source: src, sourceRef: ref }))).filter(Boolean);
-  if ((added.length || result.events.length) && !inQuietHours_()) {
-    const parts = added.map(t => t.title).concat(result.events.map(e => '📅 ' + e.title + ' (' + e.date + ')'));
+  const trips = [];
+  (result.travel || []).forEach(seg => {
+    try { const r = addTravelSegment_(seg, ref); if (!r.duplicate) trips.push('🧳 ' + r.segment.title); }
+    catch (e) { log_('wilma', 'error', '', 'Travel booking: ' + e.message); }
+  });
+  (result.memories || []).forEach(m => { try { remember_(m, 'email'); } catch (e) { /* incomplete fact */ } });
+  if ((added.length || result.events.length || trips.length) && !inQuietHours_()) {
+    const parts = added.map(t => t.title).concat(result.events.map(e => '📅 ' + e.title + ' (' + e.date + ')'), trips);
     try {
       notify_('📥 ' + (parts.length === 1 ? 'New from email' : parts.length + ' new from email'),
         parts.slice(0, 4).join(' · '), { url: './?tab=today', tag: 'email-' + thread.getId() });
@@ -549,7 +572,13 @@ function deleteEvent_(p) {
   log_('me', 'event-delete', '', title);
 }
 
-function scanCalendar() { runJob_('scanCalendar', scanCalendar_); }
+function scanCalendar() {
+  runJob_('scanCalendar', () => {
+    const errors = [];
+    [memoryReminders_, travelDaily_, scanCalendar_].forEach(fn => { try { fn(); } catch (e) { errors.push(e.message); } });
+    if (errors.length) throw new Error(errors[0]);
+  });
+}
 function checkReminders() { runJob_('checkReminders', checkReminders_); }
 
 function scanCalendar_() {
@@ -568,6 +597,7 @@ function scanCalendar_() {
     'needs to prepare: meeting prep or an agenda, documents to review, travel booking or packing, a gift,',
     'an RSVP, arranging childcare or transport. Return only genuinely useful prep tasks, due a sensible',
     'time before the event. Routine recurring events (standing 1:1s, regular classes) usually need nothing.',
+    'Travel bookings (✈️ 🏨 🚗 🚆 entries) already get packing lists and reminders: no packing or check-in tasks for those.',
     '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
     'Events:', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, location: e.location, notes: e.notes })))
   ].join('\n');
@@ -675,7 +705,10 @@ function buildBriefing_() {
     '- tomorrow: one line if anything needs prep tonight, else empty.',
     'If the day is genuinely clear, say so in the headline and suggest one meaningful thing to move forward.',
     '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location }))),
-    '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_))
+    '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_)),
+    '', 'BIRTHDAYS, ANNIVERSARIES & DEADLINES (next 14 days):', JSON.stringify(safe_(() => upcomingMemoryDates_(14), [])),
+    '', 'TRIPS starting within 7 days:', JSON.stringify(safe_(() => upcomingTrips_().filter(t => daysUntil_(today, t.startDate) <= 7)
+      .map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate, packingDone: t.packing ? t.packing.sections.every(sec => sec.items.every(i => i.done)) : false })), []))
   ].join('\n');
 
   const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], BRIEFING_SCHEMA, 8000);
@@ -684,6 +717,8 @@ function buildBriefing_() {
   log_('wilma', 'briefing', '', 'Daily briefing prepared');
   return briefing;
 }
+
+function safe_(fn, fallback) { try { return fn(); } catch (e) { return fallback; } }
 
 function latestBriefing_() {
   const raw = prop_('LATEST_BRIEFING', '');
@@ -752,6 +787,27 @@ function handle_(p) {
         return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_() });
       case 'ask':
         return json_(Object.assign({ ok: true }, ask_(p)));
+      case 'memory':
+        return json_({ ok: true, items: readMemory_().map(m => { const c = Object.assign({}, m); delete c._row; return c; }), upcoming: upcomingMemoryDates_(60) });
+      case 'remember':
+        return json_({ ok: true, id: remember_(p, 'me').id });
+      case 'forget':
+        forget_(p.id); return json_({ ok: true });
+      case 'trips':
+        return json_({ ok: true, trips: readTrips_().map(t => { delete t._row; t.segments.forEach(s => delete s._row); return t; }), today: today_() });
+      case 'packing': {
+        const trip = readTrips_().find(t => t.id === p.id);
+        if (!trip) return json_({ ok: false, error: 'Trip not found' });
+        return json_({ ok: true, packing: buildPacking_(trip) });
+      }
+      case 'packingToggle':
+        togglePacking_(p.id, p.section, p.index, bool_(p.done)); return json_({ ok: true });
+      case 'tripRename':
+        renameTrip_(p.id, p.name); return json_({ ok: true });
+      case 'tripDelete':
+        deleteTrip_(p.id); return json_({ ok: true });
+      case 'segmentDelete':
+        deleteSegment_(p.id); return json_({ ok: true });
       case 'pushKey':
         return json_({ ok: true, publicKey: vapidKeys_().publicKey });
       case 'pushSubscribe':

@@ -273,7 +273,8 @@ function checkReminders_() {
     reminded[key] = Date.now();
     notify_('⏰ ' + e.title, 'Starts at ' + e.time + (e.location ? ' · ' + e.location : ''), { url: './?tab=today', tag: 'event-' + e.id });
   });
-  const cutoff = now - 2 * 864e5;
+  try { travelReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Travel reminders: ' + e.message); }
+  const cutoff = now - 3 * 864e5;
   Object.keys(reminded).forEach(k => { if (reminded[k] < cutoff) delete reminded[k]; });
   props.setProperty('REMINDED_EVENTS', JSON.stringify(reminded));
 }

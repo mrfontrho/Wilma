@@ -1,0 +1,169 @@
+/**
+ * Memory: people and things to remember (birthdays, sizes, gift ideas, phone numbers,
+ * document expiry dates...). Stored in the "Memory" sheet tab; Claude sees it when answering
+ * questions and planning, and dates turn into reminders.
+ *
+ * kinds:
+ *   fact      — anything to remember ("Leo's shoe size is 5")
+ *   birthday  — yearly; gift reminder task + notification ahead of the date
+ *   anniversary — yearly, like birthday
+ *   expiry    — one-off date (passport, insurance, warranty); renewal task ahead of it
+ *   date      — other one-off date worth a heads-up
+ */
+
+const MEMORY_COLUMNS = ['id', 'kind', 'subject', 'detail', 'date', 'createdAt', 'updatedAt', 'source', 'lastReminded'];
+const MEMORY_KINDS = ['fact', 'birthday', 'anniversary', 'expiry', 'date'];
+
+function memorySheet_() { return dataSheet_('Memory', MEMORY_COLUMNS); }
+
+function readMemory_() {
+  return rows_(memorySheet_()).map(r => {
+    if (r.date && String(r.date).length > 10) r.date = fmt_(new Date(r.date));
+    return r;
+  });
+}
+
+function writeMemoryRow_(sh, m) {
+  const row = MEMORY_COLUMNS.map(c => (m[c] === undefined ? '' : m[c]));
+  if (m._row) sh.getRange(m._row, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
+}
+
+function normDate_(d) {
+  d = String(d || '').trim();
+  if (!d) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  if (/^--\d{2}-\d{2}$/.test(d)) return '0000' + d.slice(1);     // month-day only, e.g. birthday without year
+  if (/^\d{2}-\d{2}$/.test(d)) return '0000-' + d;
+  throw new Error('Dates must look like YYYY-MM-DD (or MM-DD for a birthday without a year)');
+}
+
+/** Adds a memory, or updates the existing one with the same subject + detail. */
+function remember_(m, source) {
+  const kind = MEMORY_KINDS.indexOf(m.kind) >= 0 ? m.kind : 'fact';
+  const subject = String(m.subject || '').trim().slice(0, 120);
+  const detail = String(m.detail || '').trim().slice(0, 1000);
+  if (!subject && !detail) throw new Error('Nothing to remember');
+  const date = normDate_(m.date);
+  if ((kind === 'birthday' || kind === 'anniversary' || kind === 'expiry') && !date) throw new Error('A ' + kind + ' needs a date');
+  const sh = memorySheet_();
+  const all = readMemory_();
+  let existing = m.id ? all.find(x => x.id === m.id) : null;
+  if (!existing && (kind === 'birthday' || kind === 'anniversary')) {
+    existing = all.find(x => x.kind === kind && String(x.subject).toLowerCase() === subject.toLowerCase());
+  }
+  if (!existing) {
+    existing = all.find(x => String(x.subject).toLowerCase() === subject.toLowerCase() &&
+      String(x.detail).toLowerCase() === detail.toLowerCase());
+  }
+  const rec = existing || { id: Utilities.getUuid().slice(0, 8), createdAt: nowIso_(), lastReminded: '' };
+  Object.assign(rec, { kind: kind, subject: subject, detail: detail, date: date, updatedAt: nowIso_(), source: source || rec.source || 'me' });
+  writeMemoryRow_(sh, rec);
+  log_(source || 'me', 'remember', rec.id, subject + ': ' + detail.slice(0, 80));
+  return rec;
+}
+
+function forget_(id) {
+  const sh = memorySheet_();
+  const rec = readMemory_().find(x => x.id === id);
+  if (!rec) throw new Error('Memory not found');
+  sh.deleteRow(rec._row);
+  log_('me', 'forget', id, rec.subject);
+}
+
+function memoryForPrompt_() {
+  return readMemory_().slice(0, 400).map(m => {
+    const o = { id: m.id, kind: m.kind, subject: m.subject, detail: m.detail };
+    if (m.date) o.date = m.date;
+    return o;
+  });
+}
+
+/** Next occurrence (YYYY-MM-DD) of a yearly date on/after today. */
+function nextYearly_(date, today) {
+  const md = date.slice(5);
+  const y = Number(today.slice(0, 4));
+  let candidate = y + '-' + md;
+  if (md === '02-29') {
+    const leap = (yr) => (yr % 4 === 0 && yr % 100 !== 0) || yr % 400 === 0;
+    if (!leap(y)) candidate = y + '-02-28';
+  }
+  if (candidate < today) return nextYearly_(date, (y + 1) + '-01-01');
+  return candidate;
+}
+
+function daysUntil_(from, to) {
+  const a = new Date(from + 'T12:00:00Z'), b = new Date(to + 'T12:00:00Z');
+  return Math.round((b - a) / 864e5);
+}
+
+/** Upcoming dated memories within `days`, for briefings and the board. */
+function upcomingMemoryDates_(days) {
+  const today = today_();
+  const out = [];
+  readMemory_().forEach(m => {
+    if (!m.date) return;
+    const yearly = m.kind === 'birthday' || m.kind === 'anniversary';
+    if (!yearly && m.date.startsWith('0000')) return;
+    const when = yearly ? nextYearly_(m.date, today) : m.date;
+    const d = daysUntil_(today, when);
+    if (d < 0 || d > days) return;
+    const age = yearly && !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
+    out.push({ id: m.id, kind: m.kind, subject: m.subject, detail: m.detail, when: when, inDays: d, turning: age });
+  });
+  return out.sort((a, b) => a.inDays - b.inDays);
+}
+
+/**
+ * Daily: creates gift / renewal tasks and sends heads-up notifications.
+ * Birthdays & anniversaries: task 10 days ahead (gift/card), notification 10 days ahead and on the day.
+ * Expiry: renewal task 60 days ahead, notifications at 60 and 14 days.
+ */
+function memoryReminders_() {
+  const today = today_();
+  const sh = memorySheet_();
+  readMemory_().forEach(m => {
+    if (!m.date) return;
+    const yearly = m.kind === 'birthday' || m.kind === 'anniversary';
+    if (!yearly && (m.date.startsWith('0000') || (m.kind !== 'expiry' && m.kind !== 'date'))) return;
+    const when = yearly ? nextYearly_(m.date, today) : m.date;
+    const d = daysUntil_(today, when);
+    const stamp = when + ':' + d;
+    if (String(m.lastReminded) === stamp) return;
+    let sent = false;
+
+    if (yearly && (d === 10 || d === 0 || d === 3)) {
+      const label = m.kind === 'birthday' ? 'birthday' : 'anniversary';
+      const age = !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
+      if (d === 10) {
+        addTask_({
+          title: (m.kind === 'birthday' ? 'Gift / card for ' : 'Plan something for ') + m.subject + '\'s ' + label,
+          details: label.charAt(0).toUpperCase() + label.slice(1) + ' on ' + when + (age ? ' (turning ' + age + ')' : '') +
+            (m.detail ? '. Notes: ' + m.detail : ''),
+          due: fmt_(new Date(new Date(when + 'T12:00:00').getTime() - 3 * 864e5)), category: 'family', priority: 'normal',
+          needsDecision: false, waitingOn: '', source: 'memory'
+        }, 'wilma');
+      }
+      notify_(d === 0 ? '🎉 ' + m.subject + '\'s ' + label + ' is today' : '🎁 ' + m.subject + '\'s ' + label + ' in ' + d + ' days',
+        (age ? 'Turning ' + age + '. ' : '') + (m.detail || ''), { url: './?tab=memory', tag: 'mem-' + m.id });
+      sent = true;
+    }
+    if (m.kind === 'expiry' && (d === 60 || d === 14 || d === 0)) {
+      if (d === 60) {
+        addTask_({
+          title: 'Renew ' + m.subject, details: 'Expires ' + when + (m.detail ? '. ' + m.detail : ''),
+          due: fmt_(new Date(new Date(when + 'T12:00:00').getTime() - 21 * 864e5)), category: 'personal', priority: 'high',
+          needsDecision: false, waitingOn: '', source: 'memory'
+        }, 'wilma');
+      }
+      notify_(d === 0 ? '⚠️ ' + m.subject + ' expires today' : '📄 ' + m.subject + ' expires in ' + d + ' days',
+        m.detail || '', { url: './?tab=memory', tag: 'mem-' + m.id });
+      sent = true;
+    }
+    if (m.kind === 'date' && (d === 7 || d === 0)) {
+      notify_(d === 0 ? '📌 Today: ' + m.subject : '📌 In a week: ' + m.subject, m.detail || '', { url: './?tab=memory', tag: 'mem-' + m.id });
+      sent = true;
+    }
+    if (sent) { m.lastReminded = stamp; writeMemoryRow_(sh, m); }
+  });
+}

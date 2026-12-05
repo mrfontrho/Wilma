@@ -36,6 +36,19 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
 - **Status light:** "● online" next to the WILMA logo turns amber ("● attention") if something is wrong, such as Claude credit running out. Tap it to see why. Wilma also sends one email and notification per problem, at most every 12 hours.
 
+## Memory
+Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by telling Wilma ("remember Leo's shoe size is 5", "Sam's birthday is Dec 15, he wants a smoker"), with **+ Remember** on the board's **Memory** tab, or by forwarding an email with "remember this". Ask later ("what's Leo's shoe size?").
+- **Birthdays & anniversaries:** a notification and a "gift / card" task 10 days ahead, plus a reminder 3 days before and on the day. Add the birth year and Wilma knows the age.
+- **Expiry dates** (passport, insurance, warranty): a renewal task and notification 60 days ahead, and again at 14 days.
+- Wilma uses memory when answering questions and writing briefings. Don't store passwords or bank details here.
+
+## Trips
+Forward flight, hotel, rental car or train confirmations to Wilma, or tell her ("add my flight UA 123 Jan 5 8:15am Boston to Denver, confirmation ABC123"). Bookings with overlapping dates are grouped into a trip on the **Trips** tab, which shows times, confirmation numbers (tap to copy) and addresses (tap for Maps). Wilma also:
+- adds calendar entries (✈️ 🏨 🚗 🚆), which show on Skylight
+- creates a **packing list** a week before, based on the destination's typical weather for the season, trip length and who's travelling; tick items off as you pack
+- sends notifications: packing list ready, trip in 3 days, **check in** 24 hours before a flight, and **time to head to the airport** (`AIRPORT_HOURS`, default 2.5) or station
+- Limits (no paid travel APIs): times are as printed on the confirmation and assume your home time zone for reminders; no live delays or gate changes; weather is typical, not a forecast.
+
 ## How to feed Wilma
 - **Forward** an email and add a note on top if you want, e.g. "Need to reply by Thursday".
 - **CC or BCC** Wilma when you ask someone for something. She'll track it as a follow-up.

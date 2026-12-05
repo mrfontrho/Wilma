@@ -98,6 +98,32 @@ function askTools_() { return [
       properties: { id: { type: 'string' }, start: { type: 'string' } },
       required: ['id', 'start']
     }
+  },
+  {
+    name: 'remember',
+    description: 'Save (or update, by id) something to remember: facts about people, sizes, preferences, gift ideas, ' +
+      'numbers, birthdays/anniversaries (yearly reminders) or expiry dates (renewal reminders).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Existing memory id to update; omit for new.' },
+        kind: { type: 'string', enum: MEMORY_KINDS },
+        subject: { type: 'string', description: 'Who/what it is about, e.g. "Leo", "Passport (Matt)".' },
+        detail: { type: 'string' },
+        date: { type: 'string', description: 'YYYY-MM-DD, or MM-DD for a birthday without a year.' }
+      },
+      required: ['kind', 'subject', 'detail']
+    }
+  },
+  {
+    name: 'forget',
+    description: 'Delete a saved memory by id.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+  },
+  {
+    name: 'add_travel',
+    description: 'Save a travel booking (flight, hotel, car, train). It is grouped into a trip automatically, with calendar entries and reminders.',
+    input_schema: (function () { const sch = JSON.parse(JSON.stringify(TRAVEL_ITEM_SCHEMA)); sch.required = ['type', 'title', 'startDate']; delete sch.additionalProperties; return sch; })()
   }
 ]; }
 
@@ -158,6 +184,15 @@ function askTool_(name, input) {
     case 'delete_event':
       deleteEvent_(input);
       return { result: { ok: true }, changed: true };
+    case 'remember':
+      return { result: { ok: true, id: remember_(input, 'Ask Wilma').id }, changed: true };
+    case 'forget':
+      forget_(input.id);
+      return { result: { ok: true }, changed: true };
+    case 'add_travel': {
+      const r = addTravelSegment_(input, '');
+      return { result: { ok: true, trip: r.trip.name, duplicate: r.duplicate }, changed: true };
+    }
     default:
       throw new Error('Unknown tool ' + name);
   }
@@ -171,6 +206,8 @@ function askSystem_() {
     '- If a request is ambiguous (e.g. two events could match), ask one short question instead of guessing.',
     '- Recurring events and events on read-only calendars cannot be changed here; say so and suggest Google Calendar.',
     '- For shared content (screenshots, flyers, links, text), extract the real tasks and dated events, add them, then summarise.',
+    '- Travel bookings go through add_travel (not add_event). Facts to keep go through remember; check MEMORY first to update',
+    '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',
     '- Answer questions about the schedule or tasks from the context; use find_events for other date ranges.',
     '- Reply in plain text, 1-3 short sentences (a short list is fine for schedule questions). No markdown headings.',
     '  Confirm what you changed with natural dates ("Friday at 3 PM").'
@@ -186,7 +223,10 @@ function askContext_() {
   return [
     'Now: ' + fmt_(now, "EEEE, MMMM d, yyyy h:mm a") + ' (' + tz_() + '). Today is ' + today_() + '.',
     'OPEN TASKS: ' + JSON.stringify(tasks),
-    'CALENDAR, next 14 days: ' + JSON.stringify(upcomingEvents_(14).map(eventForAsk_))
+    'CALENDAR, next 14 days: ' + JSON.stringify(upcomingEvents_(14).map(eventForAsk_)),
+    'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
+    'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate,
+      bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))
   ].join('\n');
 }
 
