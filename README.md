@@ -87,3 +87,17 @@ The Claude API is the only ongoing cost: roughly $10–20/month on Opus with abo
 - The board's code is public, but it contains no data or secrets. The API key stays in Apps Script.
 - Wilma only *adds* calendar events. She never edits or deletes yours.
 - Emails in Wilma's inbox are sent to Claude for processing. Forward only what you want handled.
+
+## Automatic updates (GitHub → Apps Script)
+Once this is set up, every change to `apps-script/` pushed to `main` is copied into the Apps Script project, and a new version of the Web app is published automatically. The board URL stays the same. The workflow is in [`.github/workflows/deploy-apps-script.yml`](.github/workflows/deploy-apps-script.yml). It skips itself until the secrets below exist.
+
+One-time setup (needs a computer):
+1. Signed in as Wilma's Google account, open https://script.google.com/home/usersettings and turn **Google Apps Script API** on.
+2. Install Node.js (LTS) from nodejs.org. Then, in a terminal, run `npx @google/clasp@2.4.2 login`. Sign in as **Wilma's account** in the browser that opens, and click Allow.
+3. This creates a file called `.clasprc.json` in your home folder (Mac: `/Users/<you>/.clasprc.json`; Windows: `C:\Users\<you>\.clasprc.json`). Open it in a text editor and copy everything in it.
+4. In GitHub, go to repo **Settings → Secrets and variables → Actions → New repository secret**, and add:
+   - `CLASPRC_JSON`: the file contents you copied
+   - `SCRIPT_ID`: from Apps Script → Project Settings → IDs → **Script ID**
+5. In GitHub, go to **Actions → Deploy to Apps Script → Run workflow** to test it.
+
+Treat `CLASPRC_JSON` like a password: it lets the workflow change Wilma's script. Never paste it into chats or files. To revoke it, remove "clasp" under Wilma's Google Account → Security → Third-party connections.

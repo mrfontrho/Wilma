@@ -1,0 +1,68 @@
+# Copies apps-script/ into Wilma's Google Apps Script project and publishes a new
+# version of the existing Web app deployment (so the board URL never changes).
+#
+# One-time setup (see README → "Automatic updates"):
+#   Repository secrets:
+#     CLASPRC_JSON  – contents of ~/.clasprc.json after `clasp login` as Wilma's Google account
+#     SCRIPT_ID     – Apps Script project ID (Project Settings → IDs → Script ID)
+#   Optional repository variable:
+#     DEPLOYMENT_ID – overrides the Web app deployment ID below
+name: Deploy to Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/**']
+  workflow_dispatch:
+
+concurrency:
+  group: apps-script-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+      DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID || 'AKfycbyxxg4UTuVN0fcYfSXgZaTEPt1kIV0kmz2YNngJCdLs6nwGxlK-N0QvP0K4TxsGnNyO' }}
+    steps:
+      - name: Check secrets
+        id: check
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::notice::Automatic deploy skipped: add the CLASPRC_JSON and SCRIPT_ID repository secrets to enable it."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: '20'
+
+      - name: Install clasp
+        if: steps.check.outputs.ready == 'true'
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Configure clasp
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"apps-script"}' "$SCRIPT_ID" > .clasp.json
+
+      - name: Push code
+        if: steps.check.outputs.ready == 'true'
+        run: clasp push --force
+
+      - name: Publish new version of the Web app
+        if: steps.check.outputs.ready == 'true'
+        run: clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "auto ${GITHUB_SHA::7}"
+
+      - name: Clean up credentials
+        if: always()
+        run: rm -f ~/.clasprc.json .clasp.json

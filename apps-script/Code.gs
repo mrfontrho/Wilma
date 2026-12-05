@@ -455,9 +455,18 @@ function sendBriefing_(subject, html) {
 }
 
 const BRIEFING_STYLE = [
-  'Write clean HTML (inline styles only, no <html>/<head>), mobile-friendly, short and scannable.',
-  'Tone: a trusted chief of staff — warm, direct, no filler. Sign off "— Wilma".',
-  'End with a link line: Board: ' + '%BOARD%'
+  'Write the email as HTML with inline styles only (no <html>, <head>, <style> tags, scripts or images).',
+  'Mobile-friendly, short and scannable. Visual style: a minimal sci-fi heads-up display.',
+  '- Wrap everything in one outer <div> with background:#05080d; color:#dff6ff; padding:24px;',
+  '  font-family:Helvetica,Arial,sans-serif; font-size:15px; line-height:1.5; border:1px solid #1d3b4d.',
+  '- First line: "W I L M A" in color:#5fd8ff; letter-spacing:6px; font-size:13px; font-weight:bold,',
+  '  followed by a small muted line (color:#7b97a8; font-size:12px; letter-spacing:2px; uppercase) with the date.',
+  '- Section headings: uppercase, color:#5fd8ff, font-size:12px, letter-spacing:3px, font-weight:bold,',
+  '  with a 1px solid #1d3b4d bottom border and margin-top:22px.',
+  '- Times and key numbers in color:#5fd8ff. Overdue in #ffb357, decisions in #b9a4ff, focus items in #ffd36a.',
+  '- Secondary text in #7b97a8. Links in #5fd8ff. Keep generous spacing; no emoji clutter.',
+  'Tone: a trusted chief of staff — warm, direct, no filler. Sign off "— Wilma" in #5fd8ff.',
+  'End with a small link line: Board: ' + '%BOARD%'
 ].join('\n');
 
 function dailyBriefing() {
