@@ -1,9 +1,9 @@
 // Wilma service worker: makes the board installable and lets it open offline.
 // The app shell is served network-first (so updates appear right away) with a cached fallback.
 // API calls to Google Apps Script are never cached.
-const CACHE = 'wilma-shell-v2';
+const CACHE = 'wilma-shell-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
