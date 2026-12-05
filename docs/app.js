@@ -13,6 +13,9 @@
   let events = null;
   let briefing;            // undefined = not loaded yet, null = none stored
   let briefingBusy = false;
+  let health = { ok: true, issues: [] };
+  let chat = [];            // Ask Wilma conversation (this session only)
+  let attachments = [];     // files shared to Wilma / attached
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -74,6 +77,7 @@
     try {
       const data = await api('list');
       tasks = data.tasks; today = data.today || today;
+      if (data.health) { health = data.health; renderHealth(); }
       render();
     } catch (err) {
       if (/access code/i.test(err.message)) return showLogin(err.message);
@@ -150,6 +154,7 @@
       else {
         const i = tasks.findIndex(t => t.id === id);
         if (i >= 0) tasks[i] = data.task;
+        if (data.next) { tasks.push(data.next); msg = 'Done. Next one due ' + fmtDate(data.next.due) + '.'; }
       }
       render();
       showStatus(msg || 'Saved.');
@@ -215,6 +220,7 @@
       }
       if (snoozed(t)) badges.append(badge('Snoozed to ' + fmtDate(t.snoozeUntil)));
       if (t.priority === 'high') badges.append(badge('High', 'high'));
+      if (t.repeat) badges.append(badge('↻ ' + t.repeat, 'repeat'));
     }
     badges.append(badge(t.category));
 
@@ -417,13 +423,16 @@
   }));
   $('#refreshBtn').addEventListener('click', () => { events = null; load(); loadBriefing(); });
 
+  // ---------- Manual add ----------
   $('#moreBtn').addEventListener('click', () => {
-    const more = $('#moreFields');
-    more.hidden = !more.hidden;
-    $('#moreBtn').setAttribute('aria-expanded', String(!more.hidden));
+    const form = $('#manualAdd');
+    form.hidden = !form.hidden;
+    $('#moreBtn').setAttribute('aria-expanded', String(!form.hidden));
+    if (!form.hidden) setTimeout(() => form.elements.title.focus(), 50);
   });
+  $('#manualCancel').addEventListener('click', () => { $('#manualAdd').reset(); $('#manualAdd').hidden = true; });
 
-  $('#quickAdd').addEventListener('submit', async (e) => {
+  $('#manualAdd').addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target;
     const f = form.elements;
@@ -431,12 +440,236 @@
       const data = await api('add', {
         title: f.title.value, details: f.details.value, due: f.due.value,
         category: f.category.value, priority: f.priority.value, waitingOn: f.waitingOn.value,
-        focus: f.focus.checked, needsDecision: f.needsDecision.checked
+        repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked
       });
       tasks.push(data.task);
-      form.reset(); $('#moreFields').hidden = true;
+      form.reset(); form.hidden = true;
       render(); showStatus('Added.');
     } catch (err) { showStatus(err.message, true); }
+  });
+
+  // ---------- Ask Wilma ----------
+  const askForm = $('#askForm');
+  const askInput = askForm.elements.message;
+
+  function renderReply(busy) {
+    const box = $('#askReply');
+    box.replaceChildren();
+    const last = chat.slice(-2);
+    if (!last.length && !busy) { box.hidden = true; return; }
+    box.hidden = false;
+    last.forEach(m => {
+      const p = document.createElement('p');
+      p.className = m.role === 'user' ? 'you' : 'wilma';
+      p.textContent = m.text;
+      box.append(p);
+    });
+    if (busy) {
+      const p = document.createElement('p'); p.className = 'wilma thinking';
+      p.textContent = 'Working on it';
+      box.append(p);
+    }
+    const close = document.createElement('button');
+    close.type = 'button'; close.className = 'ghost small reply-close'; close.textContent = 'Clear';
+    close.addEventListener('click', () => { chat = []; renderReply(false); });
+    if (!busy) box.append(close);
+  }
+
+  function renderAttachments() {
+    const box = $('#askAttach');
+    box.replaceChildren();
+    box.hidden = !attachments.length;
+    attachments.forEach((a, i) => {
+      const chip = document.createElement('span'); chip.className = 'badge attach-chip';
+      chip.textContent = (a.kind === 'pdf' ? '📄 ' : '🖼 ') + (a.name || 'attachment');
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'chip-x'; x.textContent = '×';
+      x.setAttribute('aria-label', 'Remove attachment');
+      x.addEventListener('click', () => { attachments.splice(i, 1); renderAttachments(); });
+      chip.append(x); box.append(chip);
+    });
+  }
+
+  async function askWilma(message) {
+    if (!message && !attachments.length) return;
+    const history = chat.slice(-8);
+    const sending = attachments;
+    chat.push({ role: 'user', text: message || ('Shared ' + sending.map(a => a.name).join(', ')) });
+    attachments = []; renderAttachments();
+    askInput.value = ''; askInput.disabled = true;
+    renderReply(true);
+    try {
+      const data = await api('ask', { message, history, attachments: sending });
+      chat.push({ role: 'assistant', text: data.reply });
+      if (data.changed) { events = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
+    } catch (err) {
+      chat.push({ role: 'assistant', text: '⚠ ' + err.message });
+      attachments = sending; renderAttachments();
+    }
+    askInput.disabled = false;
+    renderReply(false);
+  }
+
+  askForm.addEventListener('submit', (e) => { e.preventDefault(); askWilma(askInput.value.trim()); });
+
+  // Voice input (Chrome on Android supports this; hidden where unavailable)
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (Speech) {
+    const mic = $('#micBtn');
+    mic.hidden = false;
+    let rec = null;
+    mic.addEventListener('click', () => {
+      if (rec) { rec.stop(); return; }
+      rec = new Speech();
+      rec.lang = navigator.language || 'en-US';
+      rec.interimResults = true;
+      mic.classList.add('listening');
+      rec.onresult = (ev) => {
+        const text = Array.from(ev.results).map(r => r[0].transcript).join('');
+        askInput.value = text;
+        if (ev.results[ev.results.length - 1].isFinal) askWilma(text.trim());
+      };
+      rec.onerror = (ev) => { if (ev.error !== 'no-speech' && ev.error !== 'aborted') showStatus('Microphone: ' + ev.error, true); };
+      rec.onend = () => { mic.classList.remove('listening'); rec = null; };
+      rec.start();
+    });
+  }
+
+  // ---------- Shared content ("Share to Wilma" from other apps) ----------
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(',')[1]);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+  async function shrinkImage(blob) {
+    // Keep uploads small: max 1600px, JPEG
+    try {
+      const bmp = await createImageBitmap(blob);
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+    } catch (e) { return blob; }
+  }
+  async function toAttachment(file) {
+    if (file.type === 'application/pdf') {
+      if (file.size > 8 * 1024 * 1024) throw new Error('PDF is larger than 8 MB');
+      return { kind: 'pdf', mediaType: 'application/pdf', name: file.name || 'document.pdf', data: await blobToBase64(file) };
+    }
+    if (!/^image\//.test(file.type)) throw new Error('Only images and PDFs can be shared');
+    const small = await shrinkImage(file);
+    return { kind: 'image', mediaType: small.type || 'image/jpeg', name: file.name || 'image', data: await blobToBase64(small) };
+  }
+  async function loadShared() {
+    try {
+      const cache = await caches.open('wilma-share');
+      const metaRes = await cache.match('shared/meta');
+      if (!metaRes) return;
+      const meta = await metaRes.json();
+      for (let i = 0; i < (meta.files || 0); i++) {
+        const res = await cache.match('shared/file-' + i);
+        if (!res) continue;
+        const blob = await res.blob();
+        try {
+          attachments.push(await toAttachment(new File([blob], res.headers.get('X-Name') || 'shared', { type: blob.type })));
+        } catch (e) { showStatus(e.message, true); }
+      }
+      await caches.delete('wilma-share');
+      const text = [meta.title, meta.text, meta.url].filter(Boolean).join(' — ');
+      askInput.value = text;
+      renderAttachments();
+      showStatus('Shared with Wilma. Add a note if you like, then send.');
+      askInput.focus();
+    } catch (e) { showStatus('Could not read the shared item.', true); }
+  }
+
+  // ---------- Health status light ----------
+  function renderHealth() {
+    const dot = $('#healthDot');
+    dot.classList.toggle('issue', !health.ok);
+    dot.textContent = health.ok ? '● online' : '● attention';
+    dot.title = health.ok ? 'All systems normal' : health.issues.map(i => i.label + ': ' + i.message).join('\n');
+  }
+  $('#healthDot').addEventListener('click', () => {
+    if (health.ok) showStatus('All systems normal.');
+    else showStatus(health.issues.map(i => i.label + ': ' + i.message).join(' · '), true);
+  });
+
+  // ---------- Push notifications ----------
+  const ndlg = $('#notifyDialog');
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  function b64ToBytes(b64) {
+    const pad = '='.repeat((4 - b64.length % 4) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, c => c.charCodeAt(0));
+  }
+  async function currentSubscription() {
+    if (!pushSupported) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return reg.pushManager.getSubscription();
+  }
+  async function savePushConfig(token) {
+    const cache = await caches.open('wilma-push');
+    await cache.put('push-config', new Response(JSON.stringify({ apiUrl: cfg.apiUrl, token })));
+  }
+  async function refreshNotifyDialog() {
+    const err = $('#notifyError'); err.hidden = true;
+    const state = $('#notifyState');
+    const sub = await currentSubscription().catch(() => null);
+    const on = !!sub && Notification.permission === 'granted';
+    $('#notifyOn').hidden = on;
+    $('#notifyOff').hidden = !on;
+    $('#notifyTest').hidden = !on;
+    $('#bellBtn').classList.toggle('on', on);
+    if (!pushSupported) {
+      state.textContent = 'This browser does not support notifications. Install Wilma as an app (Chrome on Android, or Add to Home Screen on iPhone) and open it from the icon.';
+      $('#notifyOn').hidden = true;
+    } else if (Notification.permission === 'denied') {
+      state.textContent = 'Notifications are blocked for Wilma. Allow them in your phone\'s settings (Apps → Wilma → Notifications), then try again.';
+    } else {
+      state.textContent = on ? 'Notifications are ON for this device.' : 'Notifications are off for this device.';
+    }
+  }
+  $('#bellBtn').addEventListener('click', async () => {
+    await refreshNotifyDialog();
+    if (ndlg.showModal) ndlg.showModal(); else ndlg.setAttribute('open', '');
+  });
+  $('#notifyOn').addEventListener('click', async () => {
+    const err = $('#notifyError'); err.hidden = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('Permission was not granted.');
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await api('pushKey');
+      let sub = await reg.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+      const device = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'device';
+      const { token } = await api('pushSubscribe', { endpoint: sub.endpoint, device });
+      await savePushConfig(token);
+      store.set('pushOn', '1');
+      await refreshNotifyDialog();
+      showStatus('Notifications on.');
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  });
+  $('#notifyOff').addEventListener('click', async () => {
+    try {
+      const sub = await currentSubscription();
+      if (sub) { await api('pushUnsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+      store.del('pushOn');
+      await refreshNotifyDialog();
+      showStatus('Notifications off.');
+    } catch (e) { $('#notifyError').textContent = e.message; $('#notifyError').hidden = false; }
+  });
+  $('#notifyTest').addEventListener('click', async () => {
+    try {
+      const r = await api('pushTest');
+      showStatus(r.sent ? 'Test sent. It should arrive in a few seconds.' : 'No devices received it. Try turning notifications off and on.', !r.sent);
+    } catch (e) { $('#notifyError').textContent = e.message; $('#notifyError').hidden = false; }
   });
 
   function greeting() {
@@ -450,6 +683,12 @@
     $('#app').hidden = false;
     $('#greeting').textContent = greeting();
     loadBriefing();
+    const params = new URLSearchParams(location.search);
+    if (params.get('tab')) { tab = params.get('tab'); store.set('tab', tab); }
+    if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
+    if (params.get('shared')) loadShared();
+    if (location.search) history.replaceState(null, '', location.pathname);
+    if (pushSupported) currentSubscription().then(sub => $('#bellBtn').classList.toggle('on', !!sub)).catch(() => {});
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     load();
   }

@@ -25,8 +25,16 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | Priorities for the week, decisions, a day-by-day plan, follow-ups, what to defer or drop, and last week's wins. |
+| `checkReminders` | every 5 min | Sends a push notification before each event (15 minutes by default, `REMINDER_MINUTES`). |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 | Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
+
+## Talking to Wilma
+- **Ask or tell Wilma** (the box at the top of the board): plain language such as "move the dentist to Friday at 3", "what does next week look like?", "remind me to call Mom Sunday", or "make the water bill repeat monthly". Tap 🎙 to speak (Chrome on Android).
+- **＋** opens the manual task form, which also has a **Repeat** option.
+- **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send.
+- **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
+- **Status light:** "● online" next to the WILMA logo turns amber ("● attention") if something is wrong, such as Claude credit running out. Tap it to see why. Wilma also sends one email and notification per problem, at most every 12 hours.
 
 ## How to feed Wilma
 - **Forward** an email and add a note on top if you want, e.g. "Need to reply by Thursday".

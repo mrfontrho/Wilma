@@ -1,0 +1,249 @@
+/**
+ * "Ask Wilma" — plain-language requests from the board ("move the dentist to Friday at 3",
+ * "what does next week look like?", shared screenshots/links). Claude acts through the tools below.
+ */
+
+// Built lazily: Apps Script loads files in order, so top-level code here can't rely on Code.gs constants.
+function askTools_() { return [
+  {
+    name: 'add_task',
+    description: 'Create a new task on the user\'s list.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Short imperative title.' },
+        details: { type: 'string' },
+        due: { type: 'string', description: 'YYYY-MM-DD, or omit.' },
+        category: { type: 'string', enum: CATEGORIES },
+        priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+        focus: { type: 'boolean', description: 'Put on today\'s focus list.' },
+        needsDecision: { type: 'boolean' },
+        waitingOn: { type: 'string', description: 'If the user is waiting on someone, who/what.' },
+        repeat: { type: 'string', enum: REPEAT_OPTIONS, description: 'Repeating schedule; requires a due date.' }
+      },
+      required: ['title']
+    }
+  },
+  {
+    name: 'update_task',
+    description: 'Change an existing task. Include only the fields to change. snoozeUntil (YYYY-MM-DD) hides it until then; ' +
+      'status "waiting" plus waitingOn marks it as waiting on someone; status "open" stops waiting.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' }, details: { type: 'string' }, due: { type: 'string' },
+        category: { type: 'string', enum: CATEGORIES }, priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+        focus: { type: 'boolean' }, needsDecision: { type: 'boolean' },
+        snoozeUntil: { type: 'string' }, waitingOn: { type: 'string' },
+        status: { type: 'string', enum: ['open', 'waiting'] },
+        repeat: { type: 'string', enum: REPEAT_OPTIONS }
+      },
+      required: ['id']
+    }
+  },
+  {
+    name: 'complete_task',
+    description: 'Mark a task done. Repeating tasks automatically get their next occurrence.',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+  },
+  {
+    name: 'delete_task',
+    description: 'Delete a task permanently (use complete_task for finished work).',
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
+  },
+  {
+    name: 'find_events',
+    description: 'List calendar events between two dates (inclusive), for dates outside the 14 days already provided.',
+    input_schema: {
+      type: 'object',
+      properties: { from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' } },
+      required: ['from', 'to']
+    }
+  },
+  {
+    name: 'add_event',
+    description: 'Add an event to the user\'s main calendar (syncs to Skylight).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD' },
+        allDay: { type: 'boolean' },
+        startTime: { type: 'string', description: 'HH:MM 24h (omit for all-day)' },
+        endTime: { type: 'string', description: 'HH:MM 24h; defaults to one hour after start' },
+        location: { type: 'string' }, notes: { type: 'string' }
+      },
+      required: ['title', 'date']
+    }
+  },
+  {
+    name: 'update_event',
+    description: 'Change an existing non-recurring event on the main calendar. id and start come from the event list. ' +
+      'Include only the fields to change.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' }, start: { type: 'string', description: 'The event\'s current start (ISO) from the list.' },
+        title: { type: 'string' }, date: { type: 'string' }, allDay: { type: 'boolean' },
+        startTime: { type: 'string' }, endTime: { type: 'string' }, location: { type: 'string' }, notes: { type: 'string' }
+      },
+      required: ['id', 'start']
+    }
+  },
+  {
+    name: 'delete_event',
+    description: 'Delete a non-recurring event from the main calendar.',
+    input_schema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, start: { type: 'string' } },
+      required: ['id', 'start']
+    }
+  }
+]; }
+
+function eventForAsk_(e) {
+  return { id: e.id, start: e.start, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay,
+    title: e.title, location: e.location, calendar: e.calendar, editable: e.editable, recurring: e.recurring };
+}
+
+function askTool_(name, input) {
+  input = input || {};
+  switch (name) {
+    case 'add_task': {
+      const r = mutate_(Object.assign({}, input, { action: 'add', source: 'Ask Wilma' }));
+      if (!r.ok) throw new Error(r.error);
+      return { result: { ok: true, id: r.task.id }, changed: true };
+    }
+    case 'update_task': {
+      const r = mutate_(Object.assign({}, input, { action: 'update' }));
+      if (!r.ok) throw new Error(r.error);
+      return { result: { ok: true }, changed: true };
+    }
+    case 'complete_task': case 'delete_task': {
+      const r = mutate_({ action: name === 'complete_task' ? 'complete' : 'delete', id: input.id });
+      if (!r.ok) throw new Error(r.error);
+      return { result: { ok: true, next: r.next ? { id: r.next.id, due: r.next.due } : null }, changed: true };
+    }
+    case 'find_events': {
+      const from = parseDate_(input.from), to = parseDate_(input.to);
+      const start = new Date(from.y, from.m - 1, from.d);
+      const days = Math.min(Math.max(Math.round((new Date(to.y, to.m - 1, to.d) - start) / 864e5) + 1, 1), 120);
+      return { result: upcomingEvents_(days, start).map(eventForAsk_), changed: false };
+    }
+    case 'add_event':
+      return { result: { ok: true, id: addEvent_(input) }, changed: true };
+    case 'update_event': {
+      const ev = findEvent_(input.id, input.start);
+      const allDay = ev.isAllDayEvent();
+      const merged = {
+        id: input.id, start: input.start,
+        title: input.title !== undefined ? input.title : ev.getTitle(),
+        date: input.date || fmt_(allDay ? ev.getAllDayStartDate() : ev.getStartTime()),
+        allDay: input.allDay !== undefined ? input.allDay : allDay,
+        startTime: input.startTime || (allDay ? '09:00' : fmt_(ev.getStartTime(), 'HH:mm')),
+        endTime: input.endTime || '',
+        location: input.location !== undefined ? input.location : ev.getLocation(),
+        notes: input.notes !== undefined ? input.notes : ev.getDescription()
+      };
+      // keep the original duration when only the start moves
+      if (!input.endTime && !merged.allDay && !allDay) {
+        const dur = ev.getEndTime().getTime() - ev.getStartTime().getTime();
+        const dt = parseDate_(merged.date);
+        const newStart = at_(dt, merged.startTime);
+        merged.endTime = fmt_(new Date(newStart.getTime() + dur), 'HH:mm');
+      }
+      updateEvent_(merged);
+      return { result: { ok: true }, changed: true };
+    }
+    case 'delete_event':
+      deleteEvent_(input);
+      return { result: { ok: true }, changed: true };
+    default:
+      throw new Error('Unknown tool ' + name);
+  }
+}
+
+function askSystem_() {
+  return systemPrompt_() + '\n\n' + [
+    'You are now talking with the user directly in the Wilma app.',
+    '- Act on requests with the tools; do not just describe what you would do.',
+    '- Use ids exactly as given in the context or tool results. Never invent ids.',
+    '- If a request is ambiguous (e.g. two events could match), ask one short question instead of guessing.',
+    '- Recurring events and events on read-only calendars cannot be changed here; say so and suggest Google Calendar.',
+    '- For shared content (screenshots, flyers, links, text), extract the real tasks and dated events, add them, then summarise.',
+    '- Answer questions about the schedule or tasks from the context; use find_events for other date ranges.',
+    '- Reply in plain text, 1-3 short sentences (a short list is fine for schedule questions). No markdown headings.',
+    '  Confirm what you changed with natural dates ("Friday at 3 PM").'
+  ].join('\n');
+}
+
+function askContext_() {
+  const now = new Date();
+  const tasks = readTasks_().filter(t => t.status !== 'done').slice(0, 150).map(t => ({
+    id: t.id, title: t.title, due: t.due, status: t.status, focus: t.focus, priority: t.priority,
+    waitingOn: t.waitingOn, snoozeUntil: t.snoozeUntil, repeat: t.repeat, category: t.category
+  }));
+  return [
+    'Now: ' + fmt_(now, "EEEE, MMMM d, yyyy h:mm a") + ' (' + tz_() + '). Today is ' + today_() + '.',
+    'OPEN TASKS: ' + JSON.stringify(tasks),
+    'CALENDAR, next 14 days: ' + JSON.stringify(upcomingEvents_(14).map(eventForAsk_))
+  ].join('\n');
+}
+
+/**
+ * p: { message, history: [{role:'user'|'assistant', text}], attachments: [{kind:'image'|'pdf', mediaType, data(base64), name}] }
+ */
+function ask_(p) {
+  const message = String(p.message || '').trim().slice(0, 4000);
+  const attachments = Array.isArray(p.attachments) ? p.attachments.slice(0, 4) : [];
+  if (!message && !attachments.length) throw new Error('Type a request first');
+
+  // Prior conversation as plain text, alternating and starting with the user
+  const history = [];
+  (Array.isArray(p.history) ? p.history.slice(-8) : []).forEach(h => {
+    if (!h || !h.text || (h.role !== 'user' && h.role !== 'assistant')) return;
+    if (!history.length && h.role !== 'user') return;
+    if (history.length && history[history.length - 1].role === h.role) return;
+    history.push({ role: h.role, content: String(h.text).slice(0, 4000) });
+  });
+  if (history.length && history[history.length - 1].role === 'user') history.pop();
+
+  const content = [];
+  attachments.forEach(a => {
+    if (!a || !a.data) return;
+    if (a.kind === 'pdf') {
+      content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: a.data }, title: a.name || 'shared.pdf' });
+    } else if (/^image\/(jpeg|png|gif|webp)$/.test(a.mediaType || '')) {
+      content.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType, data: a.data } });
+    }
+  });
+  content.push({ type: 'text', text: askContext_() + '\n\nUSER: ' + (message || 'I shared this with you — handle it.') });
+
+  const messages = history.concat([{ role: 'user', content: content }]);
+  let changed = false;
+  for (let i = 0; i < 8; i++) {
+    const body = callClaudeRaw_({
+      system: askSystem_(), messages: messages, tools: askTools_(), max_tokens: 8000,
+      output_config: { effort: 'low' }
+    });
+    messages.push({ role: 'assistant', content: body.content });
+    if (body.stop_reason === 'tool_use') {
+      const results = body.content.filter(b => b.type === 'tool_use').map(b => {
+        try {
+          const r = askTool_(b.name, b.input);
+          if (r.changed) changed = true;
+          return { type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(r.result) };
+        } catch (e) {
+          return { type: 'tool_result', tool_use_id: b.id, content: 'Error: ' + e.message, is_error: true };
+        }
+      });
+      messages.push({ role: 'user', content: results });
+      continue;
+    }
+    if (body.stop_reason === 'refusal') return { reply: 'I can\'t help with that one.', changed: changed };
+    const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+    log_('me', 'ask', '', message.slice(0, 200));
+    return { reply: text || 'Done.', changed: changed };
+  }
+  return { reply: 'That took more steps than expected. Check the board to see what changed.', changed: changed };
+}

@@ -1,0 +1,292 @@
+/**
+ * Web Push for Wilma's installed app.
+ *
+ * How it works:
+ *   - Wilma creates her own VAPID key pair on first use and keeps it in Script Properties.
+ *   - The board subscribes (browser push service) and registers the endpoint here; it gets back a token.
+ *   - notify_() queues a message for each subscription and sends an empty "tickle" push.
+ *   - The app's service worker wakes up, fetches its queued messages with its token, and shows them.
+ *
+ * Apps Script has no built-in ECDSA, so the P-256 signing used for VAPID is implemented below
+ * (RFC 6979 deterministic nonces, HMAC-SHA256 from Utilities).
+ */
+
+// ---------------------------------------------------------------------------
+// P-256 / ECDSA (ES256)
+// ---------------------------------------------------------------------------
+
+// Initialised lazily so the rest of Wilma still loads even if this runtime lacked BigInt.
+let EC_P, EC_A, EC_N, EC_G, N0, N1, N2, N3, N8, N255;
+function ecInit_() {
+  if (EC_P) return;
+  N0 = BigInt(0); N1 = BigInt(1); N2 = BigInt(2); N3 = BigInt(3); N8 = BigInt(8); N255 = BigInt(255);
+  EC_P = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+  EC_A = EC_P - N3;
+  EC_N = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  EC_G = {
+    x: BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+    y: BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')
+  };
+}
+
+function ecMod_(a, m) { const r = a % m; return r >= N0 ? r : r + m; }
+function ecInv_(a, m) {
+  let [r0, r1] = [ecMod_(a, m), m], [s0, s1] = [N1, N0];
+  while (r1 !== N0) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
+  return ecMod_(s0, m);
+}
+function ecAdd_(P, Q) {
+  if (!P) return Q; if (!Q) return P;
+  let l;
+  if (P.x === Q.x) {
+    if (ecMod_(P.y + Q.y, EC_P) === N0) return null;
+    l = ecMod_((N3 * P.x * P.x + EC_A) * ecInv_(N2 * P.y, EC_P), EC_P);
+  } else {
+    l = ecMod_((Q.y - P.y) * ecInv_(Q.x - P.x, EC_P), EC_P);
+  }
+  const x = ecMod_(l * l - P.x - Q.x, EC_P);
+  return { x: x, y: ecMod_(l * (P.x - x) - P.y, EC_P) };
+}
+function ecMul_(k, P) {
+  let R = null, A = P;
+  while (k > N0) { if (k & N1) R = ecAdd_(R, A); A = ecAdd_(A, A); k >>= N1; }
+  return R;
+}
+
+// Byte helpers (Apps Script byte arrays are signed: -128..127)
+function u8_(bytes) { return bytes.map(b => b & 255); }
+function s8_(bytes) { return bytes.map(b => (b > 127 ? b - 256 : b)); }
+function bytesToBig_(bytes) {
+  ecInit_(); return u8_(bytes).reduce((acc, b) => (acc << N8) + BigInt(b), N0); }
+function bigToBytes_(n, len) {
+  ecInit_();
+  const out = new Array(len).fill(0);
+  for (let i = len - 1; i >= 0; i--) { out[i] = Number(n & N255); n >>= N8; }
+  return out;
+}
+function hmac256_(key, data) {
+  return u8_(Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256, s8_(data), s8_(key)));
+}
+function sha256_(bytes) {
+  return u8_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s8_(bytes)));
+}
+function b64url_(bytes) { return Utilities.base64EncodeWebSafe(s8_(bytes)).replace(/=+$/, ''); }
+function strBytes_(s) { return u8_(Utilities.newBlob(s).getBytes()); }
+
+/** RFC 6979 deterministic k for P-256 / SHA-256. */
+function rfc6979K_(d, hash) {
+  ecInit_();
+  const x = bigToBytes_(d, 32);
+  const h = bigToBytes_(ecMod_(bytesToBig_(hash), EC_N), 32);
+  let V = new Array(32).fill(1), K = new Array(32).fill(0);
+  K = hmac256_(K, V.concat([0], x, h)); V = hmac256_(K, V);
+  K = hmac256_(K, V.concat([1], x, h)); V = hmac256_(K, V);
+  for (;;) {
+    V = hmac256_(K, V);
+    const k = bytesToBig_(V);
+    if (k >= N1 && k < EC_N) return k;
+    K = hmac256_(K, V.concat([0])); V = hmac256_(K, V);
+  }
+}
+
+/** ES256 signature (r || s, 64 bytes) of message bytes with private key d. */
+function es256Sign_(d, messageBytes) {
+  ecInit_();
+  const hash = sha256_(messageBytes);
+  const z = bytesToBig_(hash);
+  for (;;) {
+    const k = rfc6979K_(d, hash);
+    const r = ecMod_(ecMul_(k, EC_G).x, EC_N);
+    if (r === N0) continue;
+    const s = ecMod_(ecInv_(k, EC_N) * (z + r * d), EC_N);
+    if (s === N0) continue;
+    return bigToBytes_(r, 32).concat(bigToBytes_(s, 32));
+  }
+}
+
+function es256Verify_(Q, messageBytes, sig) {
+  ecInit_();
+  const r = bytesToBig_(sig.slice(0, 32)), s = bytesToBig_(sig.slice(32));
+  if (r <= N0 || r >= EC_N || s <= N0 || s >= EC_N) return false;
+  const z = bytesToBig_(sha256_(messageBytes));
+  const w = ecInv_(s, EC_N);
+  const X = ecAdd_(ecMul_(ecMod_(z * w, EC_N), EC_G), ecMul_(ecMod_(r * w, EC_N), Q));
+  return !!X && ecMod_(X.x, EC_N) === r;
+}
+
+// ---------------------------------------------------------------------------
+// VAPID keys & JWT
+// ---------------------------------------------------------------------------
+
+function vapidKeys_() {
+  ecInit_();
+  const props = PropertiesService.getScriptProperties();
+  let raw = props.getProperty('VAPID_KEYS');
+  if (!raw) {
+    let seed = [];
+    for (let i = 0; i < 4; i++) seed = seed.concat(sha256_(strBytes_(Utilities.getUuid() + Date.now() + Math.random() + i)));
+    const d = ecMod_(bytesToBig_(sha256_(seed)), EC_N - N1) + N1;
+    const Q = ecMul_(d, EC_G);
+    raw = JSON.stringify({ d: d.toString(16), x: Q.x.toString(16), y: Q.y.toString(16) });
+    props.setProperty('VAPID_KEYS', raw);
+  }
+  const k = JSON.parse(raw);
+  const Q = { x: BigInt('0x' + k.x), y: BigInt('0x' + k.y) };
+  return {
+    d: BigInt('0x' + k.d),
+    Q: Q,
+    publicKey: b64url_([4].concat(bigToBytes_(Q.x, 32), bigToBytes_(Q.y, 32)))
+  };
+}
+
+function vapidJwt_(audience, keys) {
+  const enc = obj => b64url_(strBytes_(JSON.stringify(obj)));
+  const unsigned = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({
+    aud: audience,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: prop_('BOARD_URL', 'https://github.com').replace(/\/[^/]*$/, '').replace(/\/+$/, '') || 'https://github.com'
+  });
+  return unsigned + '.' + b64url_(es256Sign_(keys.d, strBytes_(unsigned)));
+}
+
+// ---------------------------------------------------------------------------
+// Subscriptions & outbox (Google Sheet tabs "Push" and "Outbox")
+// ---------------------------------------------------------------------------
+
+const PUSH_COLUMNS = ['token', 'endpoint', 'createdAt', 'lastSentAt', 'lastStatus', 'device'];
+const OUTBOX_COLUMNS = ['id', 'token', 'title', 'body', 'url', 'tag', 'createdAt', 'deliveredAt'];
+
+function dataSheet_(name, cols) {
+  return ensureSheet_(SpreadsheetApp.openById(prop_('SHEET_ID')), name, cols);
+}
+function rows_(sh) {
+  const values = sh.getDataRange().getValues();
+  const header = values.shift() || [];
+  return values.map((row, i) => {
+    const o = { _row: i + 2 };
+    header.forEach((h, j) => { o[h] = row[j] instanceof Date ? row[j].toISOString() : row[j]; });
+    return o;
+  });
+}
+
+function pushSubscribe_(endpoint, device) {
+  if (!/^https:\/\//.test(endpoint || '')) throw new Error('Invalid push subscription');
+  const sh = dataSheet_('Push', PUSH_COLUMNS);
+  const existing = rows_(sh).find(r => r.endpoint === endpoint);
+  if (existing) return existing.token;
+  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  sh.appendRow([token, endpoint, nowIso_(), '', '', String(device || '').slice(0, 120)]);
+  log_('me', 'push-subscribe', '', String(device || ''));
+  return token;
+}
+
+function pushUnsubscribe_(endpoint) {
+  const sh = dataSheet_('Push', PUSH_COLUMNS);
+  rows_(sh).filter(r => r.endpoint === endpoint).reverse().forEach(r => sh.deleteRow(r._row));
+}
+
+/** Messages queued for this device in the last 2 days that it hasn't fetched yet. */
+function pushPending_(token) {
+  if (!token) throw new Error('Missing token');
+  const subs = rows_(dataSheet_('Push', PUSH_COLUMNS));
+  if (!subs.some(s => s.token === token)) throw new Error('Unknown device');
+  const sh = dataSheet_('Outbox', OUTBOX_COLUMNS);
+  const cutoff = new Date(Date.now() - 2 * 864e5).toISOString();
+  const now = nowIso_();
+  const out = [];
+  rows_(sh).forEach(r => {
+    if (r.token !== token || r.deliveredAt || r.createdAt < cutoff) return;
+    out.push({ title: r.title, body: r.body, url: r.url, tag: r.tag });
+    sh.getRange(r._row, OUTBOX_COLUMNS.indexOf('deliveredAt') + 1).setValue(now);
+  });
+  return out;
+}
+
+/** Trim delivered/old outbox rows so the sheet stays small. */
+function pruneOutbox_() {
+  const sh = dataSheet_('Outbox', OUTBOX_COLUMNS);
+  const cutoff = new Date(Date.now() - 3 * 864e5).toISOString();
+  rows_(sh).filter(r => r.createdAt < cutoff).reverse().forEach(r => sh.deleteRow(r._row));
+}
+
+/**
+ * Sends a notification to every subscribed device.
+ * opts: { url: 'path within the board, e.g. ./?tab=calendar', tag: 'groups/replaces notifications' }
+ */
+function notify_(title, body, opts) {
+  opts = opts || {};
+  const subsSheet = dataSheet_('Push', PUSH_COLUMNS);
+  const subs = rows_(subsSheet);
+  if (!subs.length) return 0;
+  const outbox = dataSheet_('Outbox', OUTBOX_COLUMNS);
+  const keys = vapidKeys_();
+  let sent = 0;
+  const jwtByAud = {};
+  subs.reverse().forEach(s => {   // reverse so row deletions don't shift unvisited rows
+    outbox.appendRow([Utilities.getUuid().slice(0, 8), s.token, String(title).slice(0, 120),
+      String(body || '').slice(0, 400), opts.url || './', opts.tag || '', nowIso_(), '']);
+    const aud = s.endpoint.match(/^https:\/\/[^/]+/)[0];
+    const jwt = jwtByAud[aud] || (jwtByAud[aud] = vapidJwt_(aud, keys));
+    let status;
+    try {
+      const res = UrlFetchApp.fetch(s.endpoint, {
+        method: 'post',
+        headers: { TTL: '86400', Urgency: 'high', Authorization: 'vapid t=' + jwt + ', k=' + keys.publicKey },
+        payload: '',
+        muteHttpExceptions: true
+      });
+      status = res.getResponseCode();
+    } catch (e) {
+      status = 'error: ' + e.message;
+    }
+    if (status === 404 || status === 410) {           // device unsubscribed or app removed
+      subsSheet.deleteRow(s._row);
+      return;
+    }
+    subsSheet.getRange(s._row, 4, 1, 2).setValues([[nowIso_(), String(status)]]);
+    if (status >= 200 && status < 300) sent++;
+  });
+  return sent;
+}
+
+function inQuietHours_() {
+  const h = Number(fmt_(new Date(), 'H'));
+  const start = Number(prop_('QUIET_START', '22')), end = Number(prop_('QUIET_END', '7'));
+  return start > end ? (h >= start || h < end) : (h >= start && h < end);
+}
+
+// ---------------------------------------------------------------------------
+// Event reminders — runs every 5 minutes
+// ---------------------------------------------------------------------------
+
+function checkReminders_() {
+  const lead = Number(prop_('REMINDER_MINUTES', '15'));
+  const props = PropertiesService.getScriptProperties();
+  const reminded = JSON.parse(props.getProperty('REMINDED_EVENTS') || '{}');
+  const now = Date.now();
+  upcomingEvents_(1).forEach(e => {
+    if (e.allDay) return;
+    const start = new Date(e.start).getTime();
+    const mins = (start - now) / 60000;
+    const key = e.id + '|' + e.start;
+    if (mins <= 0 || mins > lead + 2 || reminded[key]) return;
+    reminded[key] = Date.now();
+    notify_('⏰ ' + e.title, 'Starts at ' + e.time + (e.location ? ' · ' + e.location : ''), { url: './?tab=today', tag: 'event-' + e.id });
+  });
+  const cutoff = now - 2 * 864e5;
+  Object.keys(reminded).forEach(k => { if (reminded[k] < cutoff) delete reminded[k]; });
+  props.setProperty('REMINDED_EVENTS', JSON.stringify(reminded));
+}
+
+// ---------------------------------------------------------------------------
+// Self-test — run from the editor: checks the signing code works in this runtime
+// ---------------------------------------------------------------------------
+
+function testPush() {
+  const keys = vapidKeys_();
+  const msg = strBytes_('wilma-self-test');
+  const ok = es256Verify_(keys.Q, msg, es256Sign_(keys.d, msg));
+  Logger.log('Signature self-test: ' + (ok ? 'OK' : 'FAILED'));
+  const n = notify_('Wilma test', 'Push notifications are working.', { tag: 'test' });
+  Logger.log('Sent to ' + n + ' device(s).');
+}

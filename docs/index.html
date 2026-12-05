@@ -39,21 +39,31 @@
       <div class="brand">
         <div class="reactor" aria-hidden="true"><span></span></div>
         <div>
-          <p class="logo small">WILMA <span class="online">● online</span></p>
+          <p class="logo small">WILMA <button type="button" id="healthDot" class="online">● online</button></p>
           <h1 id="greeting">Wilma</h1>
           <p class="muted" id="dateline"></p>
         </div>
       </div>
       <div class="top-actions">
+        <button id="bellBtn" title="Notifications" aria-label="Notifications">🔔</button>
         <button id="refreshBtn" title="Refresh" aria-label="Refresh">↻</button>
         <button id="logoutBtn" class="ghost">Lock</button>
       </div>
     </header>
 
-    <form id="quickAdd" class="quick">
-      <input name="title" placeholder="› New directive… (press Enter)" required maxlength="200" autocomplete="off">
-      <button type="button" id="moreBtn" class="ghost" aria-expanded="false" title="More options">⋯</button>
-      <div id="moreFields" class="more" hidden>
+    <form id="askForm" class="quick">
+      <div class="ask-input">
+        <input name="message" placeholder="› Ask or tell Wilma…" maxlength="4000" autocomplete="off" enterkeyhint="send">
+        <button type="button" id="micBtn" class="mic" title="Speak" aria-label="Speak" hidden>🎙</button>
+      </div>
+      <button type="button" id="moreBtn" class="ghost" aria-expanded="false" title="Add a task manually">＋</button>
+      <div id="askAttach" class="attach" hidden></div>
+      <div id="askReply" class="reply" hidden></div>
+    </form>
+
+    <form id="manualAdd" class="quick more-wrap" hidden>
+      <div class="more">
+        <input name="title" placeholder="Task title" required maxlength="200" autocomplete="off">
         <textarea name="details" placeholder="Details (optional)" rows="2"></textarea>
         <div class="row">
           <label>Due <input name="due" type="date"></label>
@@ -68,12 +78,25 @@
             <select name="priority"><option>high</option><option selected>normal</option><option>low</option></select>
           </label>
         </div>
-        <label>Waiting on (optional)<input name="waitingOn" placeholder="e.g. Dana's reply" maxlength="100"></label>
+        <div class="row">
+          <label>Repeat
+            <select name="repeat">
+              <option value="">never</option><option value="daily">daily</option><option value="weekdays">weekdays</option>
+              <option value="weekly">weekly</option><option value="biweekly">every 2 weeks</option>
+              <option value="monthly">monthly</option><option value="quarterly">every 3 months</option><option value="yearly">yearly</option>
+            </select>
+          </label>
+          <label class="span2">Waiting on (optional)<input name="waitingOn" placeholder="e.g. Dana's reply" maxlength="100"></label>
+        </div>
         <div class="checks">
           <label class="check"><input type="checkbox" name="focus"> Focus today</label>
           <label class="check"><input type="checkbox" name="needsDecision"> Needs a decision</label>
         </div>
-        <button class="primary" type="submit">Add task</button>
+        <div class="sheet-actions">
+          <span class="spacer"></span>
+          <button type="button" id="manualCancel" class="ghost">Cancel</button>
+          <button class="primary" type="submit">Add task</button>
+        </div>
       </div>
     </form>
 
@@ -111,6 +134,22 @@
         <span class="spacer"></span>
         <button type="button" id="eventCancel" class="ghost">Cancel</button>
         <button type="submit" id="eventSave" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="notifyDialog" class="sheet">
+    <form method="dialog">
+      <h3>Notifications</h3>
+      <p id="notifyState" class="muted"></p>
+      <p class="muted small-note">Wilma can alert you about your morning briefing, upcoming events, new tasks from email and problems that need attention.</p>
+      <p id="notifyError" class="error" hidden></p>
+      <div class="sheet-actions">
+        <button type="button" id="notifyOff" class="danger" hidden>Turn off</button>
+        <span class="spacer"></span>
+        <button type="button" id="notifyTest" class="ghost" hidden>Send test</button>
+        <button type="button" id="notifyOn" class="primary">Turn on</button>
+        <button type="submit" class="ghost">Close</button>
       </div>
     </form>
   </dialog>

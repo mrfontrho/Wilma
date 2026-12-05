@@ -115,7 +115,7 @@ label.check input { width: auto; margin: 0; accent-color: var(--accent); }
 
 .logo { font: 700 1.6rem/1 var(--font-logo); letter-spacing: .32em; color: var(--accent); text-shadow: var(--glow); margin: 0; }
 .logo.small { font-size: .7rem; letter-spacing: .38em; margin-bottom: 4px; }
-.online { font-family: var(--font-ui); letter-spacing: .12em; color: var(--ok); margin-left: 6px; text-shadow: 0 0 8px rgba(109, 255, 196, .5); animation: pulse 2.4s ease-in-out infinite; }
+.online { background: none; border: 0; padding: 0; min-height: 0; font-size: inherit; cursor: pointer; font-family: var(--font-ui); letter-spacing: .12em; color: var(--ok); margin-left: 6px; text-shadow: 0 0 8px rgba(109, 255, 196, .5); animation: pulse 2.4s ease-in-out infinite; }
 .tagline { font: 500 .78rem/1.4 var(--font-ui); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); margin: 10px 0 0; }
 
 /* ---------- Login ---------- */
@@ -272,3 +272,51 @@ input[type="time"] { color-scheme: dark; }
 .sheet-actions .spacer { flex: 1; }
 button.danger { color: var(--danger); border-color: rgba(255, 107, 107, .5); background: transparent; }
 button.danger:hover { background: rgba(255, 107, 107, .1); box-shadow: 0 0 12px rgba(255, 107, 107, .3); }
+
+/* ---------- Health light ---------- */
+.online:hover { background: none; box-shadow: none; }
+.online.issue { color: var(--warn); text-shadow: 0 0 8px rgba(255, 179, 87, .5); }
+#bellBtn { font-size: .95rem; padding: 6px 10px; filter: grayscale(1) brightness(1.4); }
+#bellBtn.on { filter: none; box-shadow: var(--glow); }
+
+/* ---------- Ask Wilma ---------- */
+.ask-input { position: relative; }
+.ask-input input { padding: 12px 46px 12px 14px; background: var(--panel); border-color: var(--line-strong); }
+.mic {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  min-height: 34px; height: 34px; width: 38px; padding: 0; border: 0; background: transparent; font-size: 1rem;
+  filter: grayscale(1) brightness(1.5);
+}
+.mic:hover { background: rgba(95, 216, 255, .1); box-shadow: none; }
+.mic.listening { filter: none; animation: pulse 1s ease-in-out infinite; }
+#moreBtn { font-size: 1.1rem; padding: 0 14px; }
+.attach { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.attach-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); border-color: var(--line-strong); }
+.chip-x { min-height: 0; padding: 0 4px; border: 0; background: none; color: var(--muted); font-size: .9rem; }
+.reply {
+  grid-column: 1 / -1; position: relative; background: var(--panel); border: 1px solid var(--line);
+  border-left: 2px solid var(--accent); border-radius: 6px; padding: 10px 14px 10px;
+}
+.reply p { margin: 4px 0; white-space: pre-wrap; }
+.reply .you { color: var(--muted); font-size: .85rem; }
+.reply .you::before { content: "› "; color: var(--accent); }
+.reply .wilma::before { content: "WILMA  "; font: 700 .62rem var(--font-logo); letter-spacing: .25em; color: var(--accent); }
+.reply .thinking::after { content: " ···"; animation: pulse 1s ease-in-out infinite; color: var(--accent); }
+.reply-close { margin-top: 6px; }
+.more-wrap { display: block; }
+.more-wrap .more { display: grid; }
+.more .row label.span2 { grid-column: span 2; }
+.badge.repeat { color: var(--ok); border-color: rgba(109, 255, 196, .4); }
+.small-note { margin-top: 8px !important; font-size: .82rem; }
+#notifyDialog p { margin: 0 0 6px; }
+
+/* ---------- Compact header on phones ---------- */
+.logo.small { white-space: nowrap; }
+@media (max-width: 520px) {
+  .top { gap: 8px; }
+  .brand { gap: 10px; }
+  .brand .reactor { --size: 34px; }
+  .top-actions { gap: 5px; }
+  .top-actions button { padding: 5px 8px; min-height: 34px; font-size: .72rem; }
+  #greeting { font-size: 1.25rem; }
+}

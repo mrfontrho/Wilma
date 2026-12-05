@@ -12,7 +12,10 @@
  *                         focus blocks, follow-ups) and saves it for the board's Today tab.
  *   4. weeklyReview()   — Sunday: plan for the week ahead, decisions, what to defer, wins.
  *   5. doGet / doPost   — a small JSON API used by the GitHub Pages board (tasks, briefing,
- *                         and adding/editing/deleting events on the main calendar).
+ *                         calendar editing, Ask Wilma, push notification registration).
+ *   6. checkReminders() — every 5 min: push reminders before events (Push.gs).
+ *
+ * Other files: Ask.gs (plain-language requests), Push.gs (web push), Health.gs (job monitoring).
  *
  * Script Properties (Project Settings → Script Properties):
  *   ANTHROPIC_API_KEY   (required) Claude API key
@@ -25,6 +28,8 @@
  *   EXTRA_CALENDAR_IDS  (optional) comma-separated calendars to read (not write), e.g. a work calendar
  *   CLAUDE_MODEL        (optional) defaults to claude-opus-5-5
  *   BRIEFING_HOUR       (optional) hour for the morning briefing, default 6
+ *   REMINDER_MINUTES    (optional) minutes before an event to send a reminder, default 15
+ *   QUIET_START/QUIET_END (optional) hours with no email notifications, default 22 and 7
  *   SHEET_ID            (set automatically by setup())
  *
  * Older property names HOUSEHOLD_CONTEXT and REPORT_RECIPIENTS still work as fallbacks.
@@ -38,8 +43,9 @@ const PROCESSED_LABEL = 'wilma/processed';
 const TASK_COLUMNS = [
   'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'focus',
   'snoozeUntil', 'waitingOn', 'needsDecision', 'source', 'sourceRef',
-  'createdAt', 'updatedAt', 'completedAt', 'fingerprint'
+  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat'
 ];
+const REPEAT_OPTIONS = ['', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 const LOG_COLUMNS = ['time', 'actor', 'action', 'taskId', 'note'];
 const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', 'travel', 'errands', 'learning', 'other'];
 const MAX_EMAIL_CHARS = 30000;          // long newsletters are trimmed to keep cost predictable
@@ -78,15 +84,11 @@ function setup() {
 
   if (!GmailApp.getUserLabelByName(PROCESSED_LABEL)) GmailApp.createLabel(PROCESSED_LABEL);
 
-  const jobs = ['processInbox', 'scanCalendar', 'dailyBriefing', 'weeklyReview', 'weeklyReport'];
+  const jobs = ['processInbox', 'scanCalendar', 'dailyBriefing', 'weeklyReview', 'weeklyReport', 'checkReminders'];
   ScriptApp.getProjectTriggers().forEach(t => {
     if (jobs.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
-  const hour = Number(prop_('BRIEFING_HOUR', '6'));
-  ScriptApp.newTrigger('processInbox').timeBased().everyMinutes(30).create();
-  ScriptApp.newTrigger('scanCalendar').timeBased().everyDays(1).atHour(Math.max(hour - 1, 0)).create();
-  ScriptApp.newTrigger('dailyBriefing').timeBased().everyDays(1).atHour(hour).create();
-  ScriptApp.newTrigger('weeklyReview').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(16).create();
+  ensureTriggers_();
 
   Logger.log('Setup complete. Data sheet: ' + ss.getUrl());
 }
@@ -105,8 +107,19 @@ function ensureSheet_(ss, name, cols) {
 // Task storage (Google Sheet)
 // ---------------------------------------------------------------------------
 
+let tasksHeaderChecked_ = false;
 function tasksSheet_() {
-  return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName('Tasks');
+  const sh = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName('Tasks');
+  if (!tasksHeaderChecked_) {
+    // Add any columns introduced by newer versions (e.g. "repeat") to the header row
+    const width = sh.getLastColumn();
+    const header = sh.getRange(1, 1, 1, width).getValues()[0];
+    if (header.length < TASK_COLUMNS.length) {
+      sh.getRange(1, 1, 1, TASK_COLUMNS.length).setValues([TASK_COLUMNS]);
+    }
+    tasksHeaderChecked_ = true;
+  }
+  return sh;
 }
 
 function readTasks_() {
@@ -163,11 +176,39 @@ function addTask_(t, actor) {
     createdAt: nowIso_(),
     updatedAt: nowIso_(),
     completedAt: '',
-    fingerprint: fp
+    fingerprint: fp,
+    repeat: REPEAT_OPTIONS.indexOf(t.repeat) > 0 ? t.repeat : ''
   };
+  if (task.repeat && !task.due) task.due = today_();
   writeTask_(task);
   log_(actor || 'wilma', 'create', task.id, task.title);
   return task;
+}
+
+/** Next due date for a repeating task, always after today. */
+function nextDue_(due, repeat) {
+  const [y, m, d] = (due || today_()).split('-').map(Number);
+  let dt = new Date(y, m - 1, d);
+  const today = today_();
+  const step = () => {
+    switch (repeat) {
+      case 'daily': dt.setDate(dt.getDate() + 1); break;
+      case 'weekdays': do { dt.setDate(dt.getDate() + 1); } while (dt.getDay() === 0 || dt.getDay() === 6); break;
+      case 'weekly': dt.setDate(dt.getDate() + 7); break;
+      case 'biweekly': dt.setDate(dt.getDate() + 14); break;
+      case 'monthly': case 'quarterly': case 'yearly': {
+        const add = repeat === 'monthly' ? 1 : repeat === 'quarterly' ? 3 : 12;
+        const target = new Date(dt.getFullYear(), dt.getMonth() + add, 1);
+        const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+        dt = new Date(target.getFullYear(), target.getMonth(), Math.min(d, last));
+        break;
+      }
+      default: dt.setDate(dt.getDate() + 1);
+    }
+  };
+  let guard = 0;
+  do { step(); } while (fmt_(dt) <= today && guard++ < 1000);
+  return fmt_(dt);
 }
 
 function openTaskSummary_() {
@@ -182,16 +223,27 @@ function openTaskSummary_() {
 // ---------------------------------------------------------------------------
 
 function callClaude_(system, content, schema, maxTokens) {
-  const payload = {
-    model: prop_('CLAUDE_MODEL', 'claude-opus-5-5'),
+  const req = {
     max_tokens: maxTokens || 8000,
     system: system,
     messages: [{ role: 'user', content: content }],
-    output_config: { effort: 'medium' },
+    output_config: { effort: 'medium' }
+  };
+  if (schema) req.output_config.format = { type: 'json_schema', schema: schema };
+  const body = callClaudeRaw_(req);
+  if (body.stop_reason === 'refusal') throw new Error('Claude declined this request.');
+  if (body.stop_reason === 'max_tokens') throw new Error('Claude response was cut off (max_tokens).');
+  const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  return schema ? JSON.parse(text) : text;
+}
+
+/** Sends one Messages API request (model, fallbacks and auth filled in) and returns the parsed response. */
+function callClaudeRaw_(req) {
+  const payload = Object.assign({
+    model: prop_('CLAUDE_MODEL', 'claude-opus-5-5'),
     // If the primary model declines for safety reasons, the API retries on a suitable fallback model.
     fallbacks: 'default'
-  };
-  if (schema) payload.output_config.format = { type: 'json_schema', schema: schema };
+  }, req);
 
   const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
     method: 'post',
@@ -205,18 +257,14 @@ function callClaude_(system, content, schema, maxTokens) {
     muteHttpExceptions: true
   });
   const code = res.getResponseCode();
-  if (code !== 200) throw new Error('Claude API error ' + code + ': ' + res.getContentText());
-  const body = JSON.parse(res.getContentText());
-  if (body.stop_reason === 'refusal') throw new Error('Claude declined this request.');
-  if (body.stop_reason === 'max_tokens') throw new Error('Claude response was cut off (max_tokens).');
-  const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('');
-  return schema ? JSON.parse(text) : text;
+  if (code !== 200) throw new Error('Claude API error ' + code + ': ' + res.getContentText().slice(0, 500));
+  return JSON.parse(res.getContentText());
 }
 
 const TASK_ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'details', 'due', 'category', 'priority', 'needsDecision', 'waitingOn'],
+  required: ['title', 'details', 'due', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat'],
   properties: {
     title: { type: 'string', description: 'Short imperative, e.g. "Send Q1 budget to Dana"' },
     details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act.' },
@@ -224,7 +272,8 @@ const TASK_ITEM_SCHEMA = {
     category: { type: 'string', enum: CATEGORIES },
     priority: { type: 'string', enum: ['high', 'normal', 'low'] },
     needsDecision: { type: 'boolean', description: 'True if the user must choose or approve something, not just do it.' },
-    waitingOn: { type: 'string', description: 'If the user is waiting on someone else (a reply, delivery, approval), who/what. Otherwise empty.' }
+    waitingOn: { type: 'string', description: 'If the user is waiting on someone else (a reply, delivery, approval), who/what. Otherwise empty.' },
+    repeat: { type: 'string', enum: REPEAT_OPTIONS, description: 'Only for genuinely recurring obligations (e.g. a monthly bill). Usually empty.' }
   }
 };
 
@@ -276,8 +325,15 @@ function systemPrompt_() {
 // ---------------------------------------------------------------------------
 
 function processInbox() {
+  try { ensureTriggers_(); } catch (e) { /* not fatal */ }
+  runJob_('processInbox', processInbox_);
+  try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
+}
+
+function processInbox_() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // a previous run is still going
+  const errors = [];
   try {
     const label = GmailApp.getUserLabelByName(PROCESSED_LABEL);
     const threads = GmailApp.search('in:inbox -label:' + PROCESSED_LABEL.replace('/', '-') + ' newer_than:30d', 0, 15);
@@ -289,11 +345,14 @@ function processInbox() {
         thread.addLabel(label);
       } catch (e) {
         log_('wilma', 'error', '', 'Email "' + thread.getFirstMessageSubject() + '": ' + e.message);
+        errors.push(e.message);
       }
     }
   } finally {
     lock.releaseLock();
   }
+  // Surface failures to the health check (successfully processed emails are already labelled)
+  if (errors.length) throw new Error(errors[0]);
 }
 
 function processThread_(thread) {
@@ -331,7 +390,14 @@ function processThread_(thread) {
 
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
   const src = 'email: ' + msg.getSubject();
-  result.tasks.forEach(t => addTask_(Object.assign({}, t, { source: src, sourceRef: ref })));
+  const added = result.tasks.map(t => addTask_(Object.assign({}, t, { source: src, sourceRef: ref }))).filter(Boolean);
+  if ((added.length || result.events.length) && !inQuietHours_()) {
+    const parts = added.map(t => t.title).concat(result.events.map(e => '📅 ' + e.title + ' (' + e.date + ')'));
+    try {
+      notify_('📥 ' + (parts.length === 1 ? 'New from email' : parts.length + ' new from email'),
+        parts.slice(0, 4).join(' · '), { url: './?tab=today', tag: 'email-' + thread.getId() });
+    } catch (e) { /* push not set up */ }
+  }
 
   if (prop_('AUTO_ADD_EVENTS', 'true') === 'true') {
     result.events.forEach(ev => addCalendarEvent_(ev, msg.getSubject(), ref));
@@ -483,7 +549,10 @@ function deleteEvent_(p) {
   log_('me', 'event-delete', '', title);
 }
 
-function scanCalendar() {
+function scanCalendar() { runJob_('scanCalendar', scanCalendar_); }
+function checkReminders() { runJob_('checkReminders', checkReminders_); }
+
+function scanCalendar_() {
   const props = PropertiesService.getScriptProperties();
   const seen = JSON.parse(props.getProperty('SCANNED_EVENT_IDS') || '{}');
   const events = upcomingEvents_(21).filter(e => !seen[e.id + e.date]);
@@ -572,8 +641,23 @@ const BRIEFING_SCHEMA = {
   }
 };
 
-/** Builds today's briefing and stores it for the board. Runs each morning; the board can also request it. */
+/** Scheduled each morning: builds the briefing and sends a push notification. */
 function dailyBriefing() {
+  runJob_('dailyBriefing', () => {
+    const b = buildBriefing_();
+    const today = today_();
+    const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > today));
+    const overdue = open.filter(t => t.due && t.due < today).length;
+    const dueToday = open.filter(t => t.due === today).length;
+    const counts = [dueToday ? dueToday + ' due today' : '', overdue ? overdue + ' overdue' : ''].filter(Boolean).join(' · ');
+    try {
+      notify_('☀️ Your briefing is ready', (counts ? counts + ' — ' : '') + (b.data.headline || ''), { url: './?tab=today', tag: 'briefing' });
+    } catch (e) { /* push not set up */ }
+  });
+}
+
+/** Builds today's briefing and stores it for the board. */
+function buildBriefing_() {
   const now = new Date();
   const today = today_();
   const events = upcomingEvents_(2);
@@ -606,7 +690,9 @@ function latestBriefing_() {
   return raw ? JSON.parse(raw) : null;
 }
 
-function weeklyReview() {
+function weeklyReview() { runJob_('weeklyReview', weeklyReview_); }
+
+function weeklyReview_() {
   const events = upcomingEvents_(14);
   const tasks = readTasks_();
   const open = tasks.filter(t => t.status !== 'done');
@@ -654,11 +740,26 @@ function json_(obj) {
 }
 
 function handle_(p) {
+  // The app's service worker fetches queued notifications with its own device token
+  if (p.action === 'pushPending') {
+    try { return json_({ ok: true, messages: pushPending_(p.token) }); }
+    catch (err) { return json_({ ok: false, error: err.message }); }
+  }
   if (!p.code || p.code !== prop_('ACCESS_CODE')) return json_({ ok: false, error: 'Invalid access code' });
   try {
     switch (p.action) {
       case 'list':
-        return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_() });
+        return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_() });
+      case 'ask':
+        return json_(Object.assign({ ok: true }, ask_(p)));
+      case 'pushKey':
+        return json_({ ok: true, publicKey: vapidKeys_().publicKey });
+      case 'pushSubscribe':
+        return json_({ ok: true, token: pushSubscribe_(p.endpoint, p.device) });
+      case 'pushUnsubscribe':
+        pushUnsubscribe_(p.endpoint); return json_({ ok: true });
+      case 'pushTest':
+        return json_({ ok: true, sent: notify_('👋 Wilma here', 'Notifications are working.', { tag: 'test' }) });
       case 'events':
         return json_({ ok: true, events: upcomingEvents_(Number(p.days) || 14) });
       case 'addEvent':
@@ -672,7 +773,7 @@ function handle_(p) {
       case 'refreshBriefing': {
         const lock = LockService.getScriptLock();
         if (!lock.tryLock(30000)) return json_({ ok: false, error: 'Wilma is busy, try again in a minute' });
-        try { return json_({ ok: true, briefing: dailyBriefing(), today: today_() }); }
+        try { return json_({ ok: true, briefing: buildBriefing_(), today: today_() }); }
         finally { lock.releaseLock(); }
       }
       case 'add': case 'complete': case 'reopen': case 'update': case 'delete':
@@ -701,7 +802,8 @@ function mutate_(p) {
         title: String(p.title).slice(0, 200), details: String(p.details || '').slice(0, 2000),
         due: p.due || '', category: p.category || 'other', priority: p.priority || 'normal',
         focus: bool_(p.focus), needsDecision: bool_(p.needsDecision),
-        waitingOn: String(p.waitingOn || '').slice(0, 100), source: 'added on board'
+        waitingOn: String(p.waitingOn || '').slice(0, 100), repeat: p.repeat || '',
+        source: p.source === 'Ask Wilma' ? 'Ask Wilma' : 'added on board'
       }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
     }
@@ -709,12 +811,23 @@ function mutate_(p) {
     const task = readTasks_().find(t => t.id === p.id);
     if (!task) return { ok: false, error: 'Task not found' };
 
+    let next = null;
     switch (p.action) {
       case 'complete':
-        task.status = 'done'; task.completedAt = nowIso_(); task.focus = false; break;
+        task.status = 'done'; task.completedAt = nowIso_(); task.focus = false;
+        if (task.repeat) {
+          next = addTask_({
+            title: task.title, details: task.details, due: nextDue_(task.due, task.repeat),
+            category: task.category, priority: task.priority, needsDecision: task.needsDecision,
+            repeat: task.repeat, source: task.source, sourceRef: task.sourceRef
+          }, 'wilma');
+        }
+        break;
       case 'reopen':
         task.status = task.waitingOn ? 'waiting' : 'open'; task.completedAt = ''; break;
       case 'update':
+        if (p.repeat !== undefined) task.repeat = REPEAT_OPTIONS.indexOf(p.repeat) > 0 ? p.repeat : '';
+        if (task.repeat && !task.due && p.due === undefined) task.due = today_();
         ['title', 'details', 'due', 'category', 'priority', 'snoozeUntil', 'waitingOn'].forEach(k => {
           if (p[k] !== undefined) task[k] = String(p[k]).slice(0, k === 'details' ? 2000 : 200);
         });
@@ -732,7 +845,7 @@ function mutate_(p) {
     task.updatedAt = nowIso_();
     writeTask_(task);
     log_('me', p.action, task.id, task.title);
-    return { ok: true, task: clean_(task) };
+    return { ok: true, task: clean_(task), next: next ? clean_(next) : null };
   } finally {
     lock.releaseLock();
   }
