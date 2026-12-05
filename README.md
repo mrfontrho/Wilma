@@ -2,7 +2,7 @@
 
 **W**illiams **I**nstant **L**ist & **M**aster **A**ssistant: a personal AI chief of staff.
 
-Wilma keeps your to-do list, watches your calendar, and briefs you every morning and every Sunday. You forward or CC her emails; she turns them into tasks, follow-ups and calendar events. A simple web board, which works well on a phone, lets you see and manage everything.
+Wilma keeps your to-do list, watches your calendar, and briefs you every morning in the app and every Sunday by email. You forward or CC her emails; she turns them into tasks, follow-ups and calendar events. A simple web board, which works well on a phone, lets you see and manage everything.
 
 ```
  Emails you forward / CC / write ──► Wilma's Gmail inbox
@@ -10,7 +10,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
                                           ▼
                          Google Apps Script ──► Claude API (tasks, follow-ups, events)
                           │        │      │
-     tasks ◄──────────────┘        │      ├──► ☀️ Daily briefing (each morning)
+     tasks ◄──────────────┘        │      ├──► ☀️ Daily briefing (in the app)
  (Google Sheet)                    ▼      └──► 🗓️ Week Ahead review (Sunday 4pm)
       ▲                 Your Google Calendar ──► syncs to Skylight
       │
@@ -23,7 +23,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 |---|---|---|
 | `processInbox` | every 30 min | Reads new mail in Wilma's inbox, including PDF attachments. It creates tasks, "waiting on" follow-ups, and calendar events. A note you add when forwarding ("remind me Friday", "waiting on this") is treated as an instruction. |
 | `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
-| `dailyBriefing` | every morning (6am by default) | Today's schedule, your top 3, overdue items, follow-ups to chase, and suggested focus blocks in your free time. |
+| `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | Priorities for the week, decisions, a day-by-day plan, follow-ups, what to defer or drop, and last week's wins. |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 
