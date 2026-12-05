@@ -8,8 +8,8 @@
  *                         A note you add when forwarding is treated as an instruction.
  *   2. scanCalendar()   — daily: looks at your upcoming events and creates prep tasks
  *                         (meeting prep, packing, gifts, RSVPs, bookings).
- *   3. dailyBriefing()  — every morning: today's schedule, top priorities, overdue items,
- *                         follow-ups, and suggested focus blocks in your free time.
+ *   3. dailyBriefing()  — every morning: prepares today's briefing (top priorities, schedule warnings,
+ *                         focus blocks, follow-ups) and saves it for the board's Today tab.
  *   4. weeklyReview()   — Sunday: plan for the week ahead, decisions, what to defer, wins.
  *   5. doGet / doPost   — a small JSON API used by the GitHub Pages board.
  *
@@ -469,29 +469,64 @@ const BRIEFING_STYLE = [
   'End with a small link line: Board: ' + '%BOARD%'
 ].join('\n');
 
+const BRIEFING_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['headline', 'headsUp', 'top3', 'focusBlocks', 'followUps', 'tomorrow'],
+  properties: {
+    headline: { type: 'string', description: 'One or two sentences on the shape of the day.' },
+    headsUp: { type: 'array', items: { type: 'string' }, description: 'Schedule warnings: back-to-backs, conflicts, travel time, prep needed. Empty if none.' },
+    top3: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['title', 'why'],
+        properties: { title: { type: 'string' }, why: { type: 'string' } }
+      }
+    },
+    focusBlocks: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['time', 'suggestion'],
+        properties: { time: { type: 'string', description: 'e.g. "10:30–12:00"' }, suggestion: { type: 'string' } }
+      }
+    },
+    followUps: { type: 'array', items: { type: 'string' }, description: 'Waiting-on items to chase today. Empty if none.' },
+    tomorrow: { type: 'string', description: 'One line about prep needed for tomorrow, or empty.' }
+  }
+};
+
+/** Builds today's briefing and stores it for the board. Runs each morning; the board can also request it. */
 function dailyBriefing() {
+  const now = new Date();
   const today = today_();
   const events = upcomingEvents_(2);
   const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > today));
   const prompt = [
-    'Today is ' + fmt_(new Date(), 'EEEE, MMMM d, yyyy') + ' (' + today + ').',
-    'Write the user\'s morning briefing. Keep it under ~250 words. Structure:',
-    '1. One line on the shape of the day (busy/light, first commitment, any early start).',
-    '2. "Schedule" — today\'s events with times; flag back-to-backs, conflicts, travel time, prep needed.',
-    '3. "Top 3" — the three things that most deserve attention today. Prefer items marked focus, overdue,',
-    '   due today, high priority, or needing a decision. One line each with why.',
-    '4. "Focus time" — suggest 1-2 specific free blocks today (from gaps between events, 9am-6pm) and what to do in them.',
-    '5. "Follow-ups" — waiting-on items that are due or overdue to chase. Skip if none.',
-    '6. "Tomorrow" — one line heads-up about anything needing prep tonight. Skip if nothing.',
-    'If the day is genuinely clear, say so briefly and suggest one meaningful thing to move forward.',
-    BRIEFING_STYLE.replace('%BOARD%', prop_('BOARD_URL', '(set BOARD_URL)')),
+    'It is now ' + fmt_(now, 'EEEE, MMMM d, yyyy h:mm a') + ' (' + today + ').',
+    'Prepare the user\'s briefing for the rest of today. It is shown in their app, so be concise:',
+    '- headline: one or two sentences on the shape of the day (busy/light, first commitment, anything unusual).',
+    '- headsUp: schedule warnings only (back-to-backs, conflicts, travel time, prep needed). Do not just list events.',
+    '- top3: the three things that most deserve attention today. Prefer items marked focus, overdue, due today,',
+    '  high priority, or needing a decision. Short title plus a brief why. Fewer than 3 if the list is short.',
+    '- focusBlocks: 1-2 specific free blocks later today (gaps between events, 9am-6pm, after the current time)',
+    '  and what to do in them. Empty if the day is full or already over.',
+    '- followUps: waiting-on items due or overdue to chase.',
+    '- tomorrow: one line if anything needs prep tonight, else empty.',
+    'If the day is genuinely clear, say so in the headline and suggest one meaningful thing to move forward.',
     '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location }))),
     '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_))
   ].join('\n');
 
-  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 8000);
-  sendBriefing_('☀️ Today — ' + fmt_(new Date(), 'EEE MMM d'), html);
-  log_('wilma', 'briefing', '', 'Daily briefing sent');
+  const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], BRIEFING_SCHEMA, 8000);
+  const briefing = { date: today, generatedAt: now.toISOString(), data: data };
+  PropertiesService.getScriptProperties().setProperty('LATEST_BRIEFING', JSON.stringify(briefing));
+  log_('wilma', 'briefing', '', 'Daily briefing prepared');
+  return briefing;
+}
+
+function latestBriefing_() {
+  const raw = prop_('LATEST_BRIEFING', '');
+  return raw ? JSON.parse(raw) : null;
 }
 
 function weeklyReview() {
@@ -549,6 +584,14 @@ function handle_(p) {
         return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_() });
       case 'events':
         return json_({ ok: true, events: upcomingEvents_(Number(p.days) || 14) });
+      case 'briefing':
+        return json_({ ok: true, briefing: latestBriefing_(), today: today_() });
+      case 'refreshBriefing': {
+        const lock = LockService.getScriptLock();
+        if (!lock.tryLock(30000)) return json_({ ok: false, error: 'Wilma is busy, try again in a minute' });
+        try { return json_({ ok: true, briefing: dailyBriefing(), today: today_() }); }
+        finally { lock.releaseLock(); }
+      }
       case 'add': case 'complete': case 'reopen': case 'update': case 'delete':
         return json_(mutate_(p));
       default:

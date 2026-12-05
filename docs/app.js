@@ -11,6 +11,8 @@
   let tab = store.get('tab') || 'today';
   let tasks = [];
   let events = null;
+  let briefing;            // undefined = not loaded yet, null = none stored
+  let briefingBusy = false;
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -77,6 +79,61 @@
       if (/access code/i.test(err.message)) return showLogin(err.message);
       showStatus(err.message, true);
     }
+  }
+
+  async function loadBriefing() {
+    try {
+      briefing = (await api('briefing')).briefing || null;
+      if (tab === 'today') render();
+    } catch (err) { briefing = null; }
+  }
+
+  async function refreshBriefing() {
+    briefingBusy = true; render();
+    try {
+      briefing = (await api('refreshBriefing')).briefing;
+      showStatus('Briefing updated.');
+    } catch (err) { showStatus(err.message, true); }
+    briefingBusy = false; render();
+  }
+
+  function briefingCard(list) {
+    const card = document.createElement('section');
+    card.className = 'card briefing';
+    const head = document.createElement('div'); head.className = 'briefing-head';
+    const h = document.createElement('h3'); h.textContent = 'Briefing';
+    const btn = document.createElement('button'); btn.className = 'ghost small';
+    btn.textContent = briefingBusy ? 'Thinking…' : (briefing ? 'Refresh' : 'Generate');
+    btn.disabled = briefingBusy;
+    btn.addEventListener('click', refreshBriefing);
+    head.append(h, btn); card.append(head);
+
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+    if (briefing === undefined) { card.append(el('p', 'muted', 'Loading…')); list.append(card); return; }
+    if (!briefing) {
+      card.append(el('p', 'muted', briefingBusy ? 'Wilma is reviewing your day…' : 'No briefing yet today. Tap Generate and Wilma will review your day.'));
+      list.append(card); return;
+    }
+    const b = briefing.data || {};
+    const when = new Date(briefing.generatedAt);
+    const stale = briefing.date !== today;
+    card.append(el('p', 'b-time', (stale ? 'From ' + fmtDate(briefing.date) + ' · ' : 'Updated ') +
+      when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
+    if (b.headline) card.append(el('p', 'b-headline', b.headline));
+
+    const section = (title, items, renderItem) => {
+      if (!items || !items.length) return;
+      card.append(el('h4', 'b-title', title));
+      const ul = el('ul', 'b-list');
+      items.forEach(it => { const li = el('li'); renderItem(li, it); ul.append(li); });
+      card.append(ul);
+    };
+    section('Top 3', b.top3, (li, it) => { li.append(el('strong', '', it.title)); if (it.why) li.append(el('span', 'muted', ' — ' + it.why)); });
+    section('Heads-up', b.headsUp, (li, it) => { li.textContent = it; });
+    section('Focus time', b.focusBlocks, (li, it) => { li.append(el('span', 'b-when', it.time + ' ')); li.append(document.createTextNode(it.suggestion)); });
+    section('Follow up', b.followUps, (li, it) => { li.textContent = it; });
+    if (b.tomorrow) { card.append(el('h4', 'b-title', 'Tomorrow')); card.append(el('p', '', b.tomorrow)); }
+    list.append(card);
   }
 
   async function loadEvents() {
@@ -238,6 +295,7 @@
 
     if (tab === 'today') {
       if (events === null) loadEvents();
+      briefingCard(list);
       const todays = (events || []).filter(e => e.date === today);
       if (todays.length) eventsCard(list, todays, 'Schedule');
       const chase = waiting.filter(t => t.due && t.due <= today);
@@ -277,7 +335,7 @@
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
     tab = b.dataset.tab; store.set('tab', tab); render();
   }));
-  $('#refreshBtn').addEventListener('click', () => { events = null; load(); });
+  $('#refreshBtn').addEventListener('click', () => { events = null; load(); loadBriefing(); });
 
   $('#moreBtn').addEventListener('click', () => {
     const more = $('#moreFields');
@@ -311,6 +369,7 @@
     $('#login').hidden = true;
     $('#app').hidden = false;
     $('#greeting').textContent = greeting();
+    loadBriefing();
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     load();
   }
