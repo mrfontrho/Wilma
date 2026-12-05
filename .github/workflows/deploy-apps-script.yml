@@ -54,6 +54,23 @@ jobs:
         run: |
           printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
           printf '{"scriptId":"%s","rootDir":"apps-script"}' "$SCRIPT_ID" > .clasp.json
+          # Sanity-check the credentials file without printing any values
+          python3 - <<'PY'
+          import json, os, sys
+          raw = open(os.path.expanduser('~/.clasprc.json')).read()
+          print(f"CLASPRC_JSON length: {len(raw)} characters; starts with {raw.strip()[:1]!r}, ends with {raw.strip()[-1:]!r}")
+          try:
+              data = json.loads(raw)
+          except Exception as e:
+              print(f"::error::CLASPRC_JSON is not valid JSON ({e.msg} at character {e.pos}). Re-copy the whole file, from the first {{ to the last }}.")
+              sys.exit(1)
+          print("Top-level keys:", sorted(data))
+          tok = data.get('token') or (data.get('tokens') or {}).get('default') or {}
+          print("Token fields present:", sorted(k for k in tok))
+          if not tok.get('refresh_token'):
+              print("::error::No refresh_token found in CLASPRC_JSON. Re-run clasp login and copy the file again.")
+              sys.exit(1)
+          PY
 
       - name: Push code
         if: steps.check.outputs.ready == 'true'
