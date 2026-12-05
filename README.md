@@ -1,100 +1,89 @@
 # Wilma
 
-**W**illiams **I**nstant **L**ist & **M**aster **A**ssistant: an AI chief of staff for the Williams household. It reads a dedicated Gmail inbox and your family calendar, keeps a shared task list, and emails a "Wilma's Week Ahead" briefing every Sunday. Anyone in the family can use the task board in a web browser. Nobody needs a Claude account.
+**W**illiams **I**nstant **L**ist & **M**aster **A**ssistant: a personal AI chief of staff.
+
+Wilma keeps your to-do list, watches your calendar, and briefs you every morning and every Sunday. You forward or CC her emails; she turns them into tasks, follow-ups and calendar events. A simple web board, which works well on a phone, lets you see and manage everything.
 
 ```
- School / travel / activity emails ──► household Gmail inbox
-                                              │  (every 30 min)
-                                              ▼
-                             Google Apps Script  ──► Claude API (extracts tasks, events, decisions)
-                              │         │      │
-            tasks ◄───────────┘         │      └──► Weekly "Week Ahead" email (Sun 4pm)
-   (Google Sheet)                       ▼
-        ▲                     Household Google Calendar ──► syncs to Skylight
-        │
- GitHub Pages task board (claim / complete / add) — shared by everyone
+ Emails you forward / CC / write ──► Wilma's Gmail inbox
+                                          │  (every 30 min)
+                                          ▼
+                         Google Apps Script ──► Claude API (tasks, follow-ups, events)
+                          │        │      │
+     tasks ◄──────────────┘        │      ├──► ☀️ Daily briefing (each morning)
+ (Google Sheet)                    ▼      └──► 🗓️ Week Ahead review (Sunday 4pm)
+      ▲                 Your Google Calendar ──► syncs to Skylight
+      │
+ Web board (GitHub Pages): Today · Upcoming · Waiting · Done · Calendar
 ```
 
 ## What it does
 
 | Job | When | What happens |
 |---|---|---|
-| `processInbox` | every 30 min | Reads new emails, including PDF attachments such as flyers and permission slips. It adds tasks, flags decisions, and puts dated events on the household calendar. |
-| `scanCalendar` | daily at 6am | Looks 3 weeks ahead and creates prep tasks: buy a gift, RSVP, arrange a ride, pack. |
-| `weeklyReport` | Sundays at 4pm | Emails an overview with decisions needed, key tasks (unclaimed ones flagged), a day-by-day schedule, conflicts, what's coming next, and what got done. |
-| Task board | any time | Everyone sees the same list and can claim tasks ("I'll do it"), mark them done, take one over, add new ones, and see the next 2 weeks of the calendar. |
+| `processInbox` | every 30 min | Reads new mail in Wilma's inbox, including PDF attachments. It creates tasks, "waiting on" follow-ups, and calendar events. A note you add when forwarding ("remind me Friday", "waiting on this") is treated as an instruction. |
+| `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
+| `dailyBriefing` | every morning (6am by default) | Today's schedule, your top 3, overdue items, follow-ups to chase, and suggested focus blocks in your free time. |
+| `weeklyReview` | Sundays at 4pm | Priorities for the week, decisions, a day-by-day plan, follow-ups, what to defer or drop, and last week's wins. |
+| Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 
-## Why Skylight is connected through Google Calendar
+## How to feed Wilma
+- **Forward** an email and add a note on top if you want, e.g. "Need to reply by Thursday".
+- **CC or BCC** Wilma when you ask someone for something. She'll track it as a follow-up.
+- **Email her directly**, e.g. subject "Dentist Tuesday 3pm" or "Remind me to renew passport in March".
+- **Auto-forward** with filters in your main Gmail (Settings → Forwarding, then a filter such as `from:(@school.org)` → forward).
+- **Add tasks** straight on the board.
 
-As far as I know, Skylight doesn't offer a public API. It does sync external calendars, so a **shared Google Calendar** acts as the bridge. The agent reads from and writes to that calendar, and Skylight shows it on the frame.
-
-Skylight Plus also has a forward-an-email-to-your-Skylight import feature. You don't need it with this setup, because the agent already puts events on the synced calendar.
-
----
-
-## Setup (about 30 minutes)
-
-### 1. Create the household Google account
-1. Create a new Gmail account just for Wilma. **Everything below runs under this account.** Keep its address out of this repo, which is public.
-2. Give that address to the school, activities, airlines, and so on. You can also set up auto-forwarding from your personal inboxes (Gmail → Settings → Forwarding, or a filter that forwards school senders).
-
-### 2. Create the shared calendar and connect Skylight
-1. Sign in to Google Calendar as the household account. Create a calendar called **"Family"** (Other calendars → + → Create new calendar).
-2. Under **Settings and sharing**, share it with each parent ("Make changes to events") and copy the **Calendar ID**.
-3. In the Skylight app, go to Calendar → Sync calendars → Google, sign in as the household account, and select **Family**.
-   - Already have a calendar synced to Skylight? Share that calendar with the household account (with edit rights) and use its ID instead.
-
-### 3. Get a Claude API key
-Create an API key at console.anthropic.com under Settings → API Keys. Add a small amount of credit and set a monthly spend limit. Typical use costs a few dollars a month at most.
-
-### 4. Create the Apps Script project
-1. Signed in as the household account, open https://script.google.com and create a **New project**. Name it "Wilma".
-2. Replace the contents of `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs).
-3. Go to Project Settings (gear icon), tick **Show "appsscript.json" manifest file**, then replace its contents with [`apps-script/appsscript.json`](apps-script/appsscript.json). **Change `timeZone`** to yours, e.g. `America/Chicago` or `America/Los_Angeles`.
-4. Under Project Settings → **Script Properties**, add:
-
-| Property | Example |
-|---|---|
-| `ANTHROPIC_API_KEY` | `sk-ant-...` |
-| `ACCESS_CODE` | a family passcode, e.g. `maple-tree-42` |
-| `CALENDAR_ID` | `abc123@group.calendar.google.com` |
-| `REPORT_RECIPIENTS` | `mom@gmail.com,dad@gmail.com` |
-| `HOUSEHOLD_CONTEXT` | `Kids: Emma (4th grade, Lincoln Elementary, Ms. Park), Leo (7th, Jefferson MS, soccer Tue/Thu). Parents: Sam and Alex. Grandma picks up Wednesdays.` |
-| `BOARD_URL` | your GitHub Pages URL (step 6) |
-| `AUTO_ADD_EVENTS` | `true` (or `false` to get "add to calendar" tasks instead) |
-| `EXTRA_CALENDAR_IDS` | *(optional)* other calendars to read for conflicts, e.g. work calendars shared with the household account |
-
-5. Pick **`setup`** in the function dropdown and click **Run**. Approve the permissions. Google will warn that the app is unverified, because it's your own script: click Advanced → Go to project.
-   This creates the data spreadsheet and schedules the three jobs.
-6. Run **`testClaude`** to check the API key works, then run **`processInbox`** once to see it work.
-
-### 5. Deploy the API for the task board
-1. Click **Deploy → New deployment → Web app**.
-2. Set Execute as **Me** and Who has access **Anyone**. (The access code protects your data; see Security below.)
-3. Copy the **Web app URL**. It ends in `/exec`.
-4. After changing `Code.gs` later, go to Deploy → Manage deployments → Edit → Version: **New version**, so the URL stays the same.
-
-### 6. Publish the task board on GitHub Pages
-1. Push this folder to a GitHub repository.
-2. Paste the Web app URL into `apiUrl` in [`docs/config.js`](docs/config.js) and set `householdName`.
-3. In the repository, go to Settings → Pages → Source: *Deploy from a branch*, choose `main` and `/docs`.
-4. Share the link (e.g. `https://yourname.github.io/household-chief-of-staff/`) and the access code with the family. On a phone, use "Add to Home Screen" to get an app-like icon.
+## Calendar and Skylight
+Wilma reads and writes one Google Calendar (`CALENDAR_ID`). Skylight syncs Google Calendars, so Wilma's events show on the frame. To check for conflicts, Wilma can also *read* other calendars (`EXTRA_CALENDAR_IDS`), such as a work calendar shared with Wilma's account.
 
 ---
 
-## Using it
-- **Board:** Each person enters their first name and the access code once. "I'll do it" claims a task so others know it's handled. "Done" closes it. "Take over" reassigns a task someone else claimed. The board refreshes every minute.
-- **Weekly email:** Arrives Sunday at 4pm. To change the time, edit the trigger in `setup()` and re-run it.
-- **Spreadsheet:** The "Wilma — Williams Household Data" sheet in the household account's Drive is the source of truth. You can edit it directly. The `Log` tab records who did what.
-- **Tuning:** If it creates too many or too few tasks, add guidance to `HOUSEHOLD_CONTEXT`, e.g. "Ignore PTA fundraising emails" or "Always create a task for anything that costs money".
+## Setup
+
+### 1. Wilma's Google account
+Create a Gmail account just for Wilma. **Everything below runs under that account.** Keep its address out of this repo, which is public.
+
+### 2. Calendar and Skylight
+- **Simplest option:** use Wilma's own main calendar. Its ID is Wilma's email address.
+- **Or** share your existing personal Google Calendar with Wilma's account ("Make changes to events") and use that calendar's ID. You'll find it in Calendar → ⋮ → Settings and sharing → Integrate calendar.
+- In the Skylight app, sync that calendar.
+
+### 3. Claude API key
+At console.anthropic.com, add a little credit, set a monthly spend limit, then go to Settings → API Keys → Create Key. **Paste the key only into Script Properties**, never into chats or files.
+
+### 4. Apps Script project
+1. At https://script.google.com (signed in as Wilma), create a New project named "Wilma".
+2. Replace `Code.gs` with [`apps-script/Code.gs`](apps-script/Code.gs).
+3. Under Project Settings, tick *Show "appsscript.json"*. Replace that file with [`apps-script/appsscript.json`](apps-script/appsscript.json) and set your `timeZone`.
+4. Add these **Script Properties**:
+
+| Property | Required | Value |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | ✓ | your key |
+| `ACCESS_CODE` | ✓ | a passcode for the board |
+| `CALENDAR_ID` | ✓ | the calendar from step 2 |
+| `REPORT_TO` | ✓ | your email address, where briefings go |
+| `ABOUT_ME` | recommended | a few lines about you: role, priorities, key people, routines, what to ignore |
+| `BOARD_URL` | | `https://mrfontrho.github.io/Wilma/` |
+| `CLAUDE_MODEL` | | blank = Opus 5.5; `claude-sonnet-5-5` costs about half |
+| `BRIEFING_HOUR` | | hour of the morning briefing, default `6` |
+| `EXTRA_CALENDAR_IDS` | | other calendars to read for conflicts, comma-separated |
+| `AUTO_ADD_EVENTS` | | `true` (default) or `false` to get "add to calendar" tasks instead |
+
+5. Run **`setup`** and approve Google's permission screen. (It will say the app is unverified, because it's your own script: Advanced → Go to project.) Then run **`testClaude`**, then **`processInbox`**.
+
+### 5. Deploy the API
+Click Deploy → New deployment → **Web app**, with Execute as **Me** and access set to **Anyone**. Copy the `/exec` URL. After changing the code later, use Manage deployments → Edit → **New version** to keep the same URL.
+
+### 6. Board
+Paste the URL into `apiUrl` in [`docs/config.js`](docs/config.js). Optionally add your first name in `userName` for the greeting. Turn on GitHub Pages (Settings → Pages → `main` / `/docs`). On your phone, use "Add to Home Screen".
+
+## Costs
+The Claude API is the only ongoing cost: roughly $10–20/month on Opus with about 10 emails a day, about half that on Sonnet. Your spend limit caps it. Google Apps Script, Gmail, Calendar, Sheets and GitHub Pages are free.
 
 ## Security notes
-- Data is only returned when the request carries the correct `ACCESS_CODE`. Anyone with the code can read and change tasks, so treat it like a Wi-Fi password and change it in Script Properties if needed.
-- The board's code is public on GitHub Pages, but it contains no data or secrets. The Claude API key never leaves Apps Script.
-- The agent only *adds* calendar events. It never edits or deletes existing ones.
-- Emails are sent to Claude for processing. Use the household inbox for household mail only.
-
-## Limits & ideas for later
-- Very long emails are trimmed to 30,000 characters. PDF attachments over 8 MB are skipped.
-- Apps Script quotas (free Gmail account): ~20,000 web requests/day and 90 min/day of trigger runtime. That's plenty for a household.
-- Possible next steps: SMS or push reminders for tasks due tomorrow, Google sign-in instead of a passcode, a "reply to the agent" email command ("add dentist Tuesday 3pm"), and recurring chores.
+- The board only returns data when given `ACCESS_CODE`. Change the code in Script Properties at any time.
+- The board's code is public, but it contains no data or secrets. The API key stays in Apps Script.
+- Wilma only *adds* calendar events. She never edits or deletes yours.
+- Emails in Wilma's inbox are sent to Claude for processing. Forward only what you want handled.

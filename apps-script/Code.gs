@@ -1,62 +1,72 @@
 /**
  * Wilma — Williams Instant List & Master Assistant.
- * Google Apps Script backend for the Williams household's AI chief of staff.
+ * A personal productivity assistant running on Google Apps Script.
  *
  * What it does:
- *   1. processInbox()   — every 30 min: reads new emails in the dedicated household Gmail,
- *                         asks Claude to pull out tasks, decisions and events, adds tasks to the
- *                         shared Sheet and events to the household Google Calendar (which Skylight syncs).
- *   2. scanCalendar()   — daily: looks at upcoming calendar events and creates prep tasks
- *                         (permission slips, packing, RSVPs, gifts...).
- *   3. weeklyReport()   — weekly: emails a "week ahead" briefing to everyone in REPORT_RECIPIENTS.
- *   4. doGet / doPost   — a small JSON API used by the GitHub Pages task board.
+ *   1. processInbox()   — every 30 min: reads emails you forward/CC/send to Wilma's inbox,
+ *                         turns them into tasks, follow-ups and calendar events.
+ *                         A note you add when forwarding is treated as an instruction.
+ *   2. scanCalendar()   — daily: looks at your upcoming events and creates prep tasks
+ *                         (meeting prep, packing, gifts, RSVPs, bookings).
+ *   3. dailyBriefing()  — every morning: today's schedule, top priorities, overdue items,
+ *                         follow-ups, and suggested focus blocks in your free time.
+ *   4. weeklyReview()   — Sunday: plan for the week ahead, decisions, what to defer, wins.
+ *   5. doGet / doPost   — a small JSON API used by the GitHub Pages board.
  *
- * All configuration lives in Script Properties (Project Settings → Script Properties):
+ * Script Properties (Project Settings → Script Properties):
  *   ANTHROPIC_API_KEY   (required) Claude API key
- *   ACCESS_CODE         (required) shared household passcode the web board must send
- *   CALENDAR_ID         (required) ID of the household Google Calendar that Skylight syncs
- *   REPORT_RECIPIENTS   (required) comma-separated emails for the weekly report
- *   HOUSEHOLD_CONTEXT   (optional) free text: family members, schools, grades, teachers, activities
- *   AUTO_ADD_EVENTS     (optional) "true" (default) to write found events to the calendar, "false" to only suggest
- *   EXTRA_CALENDAR_IDS  (optional) comma-separated extra calendars to read (not write) e.g. work calendars
+ *   ACCESS_CODE         (required) passcode the board must send
+ *   CALENDAR_ID         (required) your main Google Calendar ID (the one Skylight syncs)
+ *   REPORT_TO           (required) your email address for briefings
+ *   ABOUT_ME            (optional) free text: your name, job, priorities, people, routines
+ *   BOARD_URL           (optional) link to your board, included in briefings
+ *   AUTO_ADD_EVENTS     (optional) "true" (default) writes found events to the calendar; "false" makes tasks instead
+ *   EXTRA_CALENDAR_IDS  (optional) comma-separated calendars to read (not write), e.g. a work calendar
  *   CLAUDE_MODEL        (optional) defaults to claude-opus-5-5
+ *   BRIEFING_HOUR       (optional) hour for the morning briefing, default 6
  *   SHEET_ID            (set automatically by setup())
+ *
+ * Older property names HOUSEHOLD_CONTEXT and REPORT_RECIPIENTS still work as fallbacks.
  */
 
 // ---------------------------------------------------------------------------
-// Constants
+// Constants & helpers
 // ---------------------------------------------------------------------------
 
 const PROCESSED_LABEL = 'wilma/processed';
 const TASK_COLUMNS = [
-  'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'owner',
-  'needsDecision', 'source', 'sourceRef', 'createdAt', 'updatedAt',
-  'completedBy', 'completedAt', 'fingerprint'
+  'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'focus',
+  'snoozeUntil', 'waitingOn', 'needsDecision', 'source', 'sourceRef',
+  'createdAt', 'updatedAt', 'completedAt', 'fingerprint'
 ];
 const LOG_COLUMNS = ['time', 'actor', 'action', 'taskId', 'note'];
+const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', 'travel', 'errands', 'learning', 'other'];
 const MAX_EMAIL_CHARS = 30000;          // long newsletters are trimmed to keep cost predictable
-const MAX_PDF_BYTES = 8 * 1024 * 1024;  // PDF flyers/attachments up to 8 MB are sent to Claude
+const MAX_PDF_BYTES = 8 * 1024 * 1024;  // PDF attachments up to 8 MB are sent to Claude
 
 function prop_(key, fallback) {
   const v = PropertiesService.getScriptProperties().getProperty(key);
   return (v === null || v === '') ? fallback : v;
 }
 function tz_() { return Session.getScriptTimeZone(); }
-function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
+function fmt_(d, pattern) { return Utilities.formatDate(d, tz_(), pattern || 'yyyy-MM-dd'); }
+function today_() { return fmt_(new Date()); }
 function nowIso_() { return new Date().toISOString(); }
+function aboutMe_() { return prop_('ABOUT_ME', prop_('HOUSEHOLD_CONTEXT', '(nothing provided yet)')); }
+function reportTo_() { return prop_('REPORT_TO', prop_('REPORT_RECIPIENTS')); }
+function bool_(v) { return v === true || v === 'TRUE' || v === 'true'; }
 
 // ---------------------------------------------------------------------------
-// One-time setup: run this from the Apps Script editor once.
+// One-time setup: run this from the Apps Script editor once (safe to re-run).
 // ---------------------------------------------------------------------------
 
 function setup() {
   const props = PropertiesService.getScriptProperties();
 
-  // Spreadsheet that holds the shared task list
   let sheetId = props.getProperty('SHEET_ID');
   if (!sheetId) {
-    const ss = SpreadsheetApp.create('Wilma — Williams Household Data');
-    sheetId = ss.getId();
+    const created = SpreadsheetApp.create('Wilma — Data');
+    sheetId = created.getId();
     props.setProperty('SHEET_ID', sheetId);
   }
   const ss = SpreadsheetApp.openById(sheetId);
@@ -65,19 +75,17 @@ function setup() {
   const def = ss.getSheetByName('Sheet1');
   if (def && ss.getSheets().length > 1) ss.deleteSheet(def);
 
-  // Gmail label used to mark emails already read by the agent
   if (!GmailApp.getUserLabelByName(PROCESSED_LABEL)) GmailApp.createLabel(PROCESSED_LABEL);
 
-  // Scheduled jobs (remove old copies first so setup can be re-run safely)
+  const jobs = ['processInbox', 'scanCalendar', 'dailyBriefing', 'weeklyReview', 'weeklyReport'];
   ScriptApp.getProjectTriggers().forEach(t => {
-    if (['processInbox', 'scanCalendar', 'weeklyReport'].indexOf(t.getHandlerFunction()) >= 0) {
-      ScriptApp.deleteTrigger(t);
-    }
+    if (jobs.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
+  const hour = Number(prop_('BRIEFING_HOUR', '6'));
   ScriptApp.newTrigger('processInbox').timeBased().everyMinutes(30).create();
-  ScriptApp.newTrigger('scanCalendar').timeBased().everyDays(1).atHour(6).create();
-  ScriptApp.newTrigger('weeklyReport').timeBased()
-    .onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(16).create();
+  ScriptApp.newTrigger('scanCalendar').timeBased().everyDays(1).atHour(Math.max(hour - 1, 0)).create();
+  ScriptApp.newTrigger('dailyBriefing').timeBased().everyDays(1).atHour(hour).create();
+  ScriptApp.newTrigger('weeklyReview').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(16).create();
 
   Logger.log('Setup complete. Data sheet: ' + ss.getUrl());
 }
@@ -101,17 +109,17 @@ function tasksSheet_() {
 }
 
 function readTasks_() {
-  const sh = tasksSheet_();
-  const values = sh.getDataRange().getValues();
+  const values = tasksSheet_().getDataRange().getValues();
   const header = values.shift();
   return values.map((row, i) => {
     const t = { _row: i + 2 };
     header.forEach((h, j) => {
       let v = row[j];
-      if (v instanceof Date) v = Utilities.formatDate(v, tz_(), 'yyyy-MM-dd');
+      if (v instanceof Date) v = fmt_(v);
       t[h] = v;
     });
-    t.needsDecision = t.needsDecision === true || t.needsDecision === 'TRUE' || t.needsDecision === 'true';
+    t.focus = bool_(t.focus);
+    t.needsDecision = bool_(t.needsDecision);
     return t;
   });
 }
@@ -119,11 +127,8 @@ function readTasks_() {
 function writeTask_(task) {
   const sh = tasksSheet_();
   const row = TASK_COLUMNS.map(c => task[c] === undefined ? '' : task[c]);
-  if (task._row) {
-    sh.getRange(task._row, 1, 1, row.length).setValues([row]);
-  } else {
-    sh.appendRow(row);
-  }
+  if (task._row) sh.getRange(task._row, 1, 1, row.length).setValues([row]);
+  else sh.appendRow(row);
 }
 
 function log_(actor, action, taskId, note) {
@@ -136,39 +141,38 @@ function fingerprint_(title, due) {
   return norm.split(' ').slice(0, 8).join(' ') + '|' + (due || '');
 }
 
-/** Adds a task unless an open/claimed task with the same fingerprint already exists. */
+/** Adds a task unless an unfinished task with the same fingerprint already exists. */
 function addTask_(t, actor) {
-  const existing = readTasks_();
   const fp = fingerprint_(t.title, t.due);
-  const dup = existing.find(x => x.fingerprint === fp && x.status !== 'done');
-  if (dup) return null;
+  if (readTasks_().some(x => x.fingerprint === fp && x.status !== 'done')) return null;
   const task = {
     id: Utilities.getUuid().slice(0, 8),
     title: t.title,
     details: t.details || '',
     due: t.due || '',
-    category: t.category || 'other',
+    category: CATEGORIES.indexOf(t.category) >= 0 ? t.category : 'other',
     priority: t.priority || 'normal',
-    status: 'open',
-    owner: '',
+    status: t.waitingOn ? 'waiting' : 'open',
+    focus: !!t.focus,
+    snoozeUntil: '',
+    waitingOn: t.waitingOn || '',
     needsDecision: !!t.needsDecision,
     source: t.source || 'manual',
     sourceRef: t.sourceRef || '',
     createdAt: nowIso_(),
     updatedAt: nowIso_(),
-    completedBy: '',
     completedAt: '',
     fingerprint: fp
   };
   writeTask_(task);
-  log_(actor || 'agent', 'create', task.id, task.title);
+  log_(actor || 'wilma', 'create', task.id, task.title);
   return task;
 }
 
 function openTaskSummary_() {
   return readTasks_()
     .filter(t => t.status !== 'done')
-    .map(t => `- ${t.title}${t.due ? ' (due ' + t.due + ')' : ''}${t.owner ? ' [' + t.owner + ']' : ''}`)
+    .map(t => `- ${t.title}${t.due ? ' (due ' + t.due + ')' : ''}${t.status === 'waiting' ? ' [waiting on ' + (t.waitingOn || '?') + ']' : ''}`)
     .join('\n') || '(none)';
 }
 
@@ -200,37 +204,37 @@ function callClaude_(system, content, schema, maxTokens) {
     muteHttpExceptions: true
   });
   const code = res.getResponseCode();
-  const body = JSON.parse(res.getContentText());
   if (code !== 200) throw new Error('Claude API error ' + code + ': ' + res.getContentText());
+  const body = JSON.parse(res.getContentText());
   if (body.stop_reason === 'refusal') throw new Error('Claude declined this request.');
   if (body.stop_reason === 'max_tokens') throw new Error('Claude response was cut off (max_tokens).');
   const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('');
   return schema ? JSON.parse(text) : text;
 }
 
+const TASK_ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['title', 'details', 'due', 'category', 'priority', 'needsDecision', 'waitingOn'],
+  properties: {
+    title: { type: 'string', description: 'Short imperative, e.g. "Send Q1 budget to Dana"' },
+    details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act.' },
+    due: { type: 'string', description: 'YYYY-MM-DD or empty string if none.' },
+    category: { type: 'string', enum: CATEGORIES },
+    priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+    needsDecision: { type: 'boolean', description: 'True if the user must choose or approve something, not just do it.' },
+    waitingOn: { type: 'string', description: 'If the user is waiting on someone else (a reply, delivery, approval), who/what. Otherwise empty.' }
+  }
+};
+
 const EXTRACTION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['relevant', 'summary', 'tasks', 'events'],
   properties: {
-    relevant: { type: 'boolean', description: 'False for pure marketing/spam with nothing actionable.' },
-    summary: { type: 'string', description: 'One sentence summary of the email.' },
-    tasks: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['title', 'details', 'due', 'category', 'priority', 'needsDecision'],
-        properties: {
-          title: { type: 'string', description: 'Short imperative, e.g. "Sign Emma\'s field trip permission slip"' },
-          details: { type: 'string', description: 'Key specifics: cost, what to bring, link, who asked.' },
-          due: { type: 'string', description: 'YYYY-MM-DD or empty string if none.' },
-          category: { type: 'string', enum: ['school', 'travel', 'event', 'health', 'finance', 'home', 'activities', 'other'] },
-          priority: { type: 'string', enum: ['high', 'normal', 'low'] },
-          needsDecision: { type: 'boolean', description: 'True if a parent must choose/approve something, not just do it.' }
-        }
-      }
-    },
+    relevant: { type: 'boolean', description: 'False for spam or content with nothing to act on or remember.' },
+    summary: { type: 'string', description: 'One sentence summary.' },
+    tasks: { type: 'array', items: TASK_ITEM_SCHEMA },
     events: {
       type: 'array',
       items: {
@@ -252,13 +256,17 @@ const EXTRACTION_SCHEMA = {
 
 function systemPrompt_() {
   return [
-    'You are Wilma (Williams Instant List & Master Assistant), the chief of staff for the Williams household.',
-    'You read school emails, travel confirmations,',
-    'activity schedules and invitations, and turn them into a clean task list and calendar.',
-    'Only create tasks a parent actually needs to act on (sign, pay, buy, RSVP, pack, book, decide, reply).',
-    'Do not create tasks for purely informational content. Do not duplicate tasks already on the open list.',
-    'Only create events with a specific date. Resolve relative dates ("next Friday") using today\'s date.',
-    'Household context: ' + prop_('HOUSEHOLD_CONTEXT', '(none provided)')
+    'You are Wilma (Williams Instant List & Master Assistant), a sharp, discreet personal assistant',
+    'and chief of staff for one person. Your job is to protect their time and attention: capture every',
+    'real commitment, surface what matters, and keep everything else out of the way.',
+    'Rules:',
+    '- Only create tasks the user actually needs to act on (reply, decide, pay, book, buy, prepare, follow up).',
+    '- Never create tasks for purely informational content, newsletters or marketing.',
+    '- When the user is waiting on someone else, record it as a follow-up via waitingOn, with a sensible',
+    '  due date to chase it if nothing arrives.',
+    '- Do not duplicate tasks already on the open list.',
+    '- Only create calendar events with a specific date. Resolve relative dates using today\'s date.',
+    'About the user: ' + aboutMe_()
   ].join('\n');
 }
 
@@ -279,7 +287,7 @@ function processInbox() {
         processThread_(thread);
         thread.addLabel(label);
       } catch (e) {
-        log_('agent', 'error', '', 'Email "' + thread.getFirstMessageSubject() + '": ' + e.message);
+        log_('wilma', 'error', '', 'Email "' + thread.getFirstMessageSubject() + '": ' + e.message);
       }
     }
   } finally {
@@ -307,8 +315,12 @@ function processThread_(thread) {
     type: 'text',
     text: [
       'Today is ' + today_() + ' (' + tz_() + ').',
-      'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
-      'EMAIL', 'From: ' + msg.getFrom(), 'Date: ' + msg.getDate(), 'Subject: ' + msg.getSubject(), '',
+      'This email arrived in your inbox. The user usually forwards or CCs things here, or writes to you directly.',
+      'Any note the user wrote above a forwarded message is an instruction to you (e.g. "remind me Friday",',
+      '"waiting on this", "add to calendar") and takes priority over your own judgement.',
+      '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
+      'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
+      'Date: ' + msg.getDate(), 'Subject: ' + msg.getSubject(), '',
       body
     ].join('\n')
   });
@@ -317,7 +329,8 @@ function processThread_(thread) {
   if (!result.relevant) return;
 
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
-  result.tasks.forEach(t => addTask_(Object.assign({}, t, { source: 'email: ' + msg.getSubject(), sourceRef: ref })));
+  const src = 'email: ' + msg.getSubject();
+  result.tasks.forEach(t => addTask_(Object.assign({}, t, { source: src, sourceRef: ref })));
 
   if (prop_('AUTO_ADD_EVENTS', 'true') === 'true') {
     result.events.forEach(ev => addCalendarEvent_(ev, msg.getSubject(), ref));
@@ -325,8 +338,8 @@ function processThread_(thread) {
     result.events.forEach(ev => addTask_({
       title: 'Add to calendar: ' + ev.title + ' (' + ev.date + ')',
       details: [ev.startTime, ev.location, ev.notes].filter(Boolean).join(' · '),
-      due: ev.date, category: 'event', priority: 'normal', needsDecision: false,
-      source: 'email: ' + msg.getSubject(), sourceRef: ref
+      due: ev.date, category: 'other', priority: 'normal', needsDecision: false, waitingOn: '',
+      source: src, sourceRef: ref
     }));
   }
 }
@@ -337,7 +350,6 @@ function addCalendarEvent_(ev, subject, ref) {
   const [y, m, d] = ev.date.split('-').map(Number);
   const day = new Date(y, m - 1, d);
 
-  // Skip if a similar event already exists that day
   const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const exists = cal.getEventsForDay(day).some(e =>
     norm(e.getTitle()).indexOf(norm(ev.title).slice(0, 12)) >= 0 ||
@@ -359,17 +371,17 @@ function addCalendarEvent_(ev, subject, ref) {
   } else {
     cal.createAllDayEvent(ev.title, day, opts);
   }
-  log_('agent', 'calendar', '', 'Added event: ' + ev.title + ' on ' + ev.date);
+  log_('wilma', 'calendar', '', 'Added event: ' + ev.title + ' on ' + ev.date);
 }
 
 // ---------------------------------------------------------------------------
 // 2. Calendar scan — prep tasks for upcoming events
 // ---------------------------------------------------------------------------
 
-function upcomingEvents_(days) {
-  const start = new Date();
+function upcomingEvents_(days, fromDate) {
+  const start = fromDate ? new Date(fromDate) : new Date();
   start.setHours(0, 0, 0, 0);
-  const end = new Date(start.getTime() + days * 24 * 3600 * 1000);
+  const end = new Date(start.getTime() + days * 864e5);
   const ids = [prop_('CALENDAR_ID')].concat(
     prop_('EXTRA_CALENDAR_IDS', '').split(',').map(s => s.trim()).filter(Boolean));
   const out = [];
@@ -383,8 +395,9 @@ function upcomingEvents_(days) {
       allDay: e.isAllDayEvent(),
       start: e.getStartTime().toISOString(),
       end: e.getEndTime().toISOString(),
-      date: Utilities.formatDate(e.getStartTime(), tz_(), 'yyyy-MM-dd'),
-      time: e.isAllDayEvent() ? '' : Utilities.formatDate(e.getStartTime(), tz_(), 'h:mm a'),
+      date: fmt_(e.getStartTime()),
+      time: e.isAllDayEvent() ? '' : fmt_(e.getStartTime(), 'h:mm a'),
+      endTime: e.isAllDayEvent() ? '' : fmt_(e.getEndTime(), 'h:mm a'),
       location: e.getLocation() || '',
       notes: (e.getDescription() || '').slice(0, 500)
     }));
@@ -401,14 +414,14 @@ function scanCalendar() {
 
   const schema = {
     type: 'object', additionalProperties: false, required: ['tasks'],
-    properties: { tasks: EXTRACTION_SCHEMA.properties.tasks }
+    properties: { tasks: { type: 'array', items: TASK_ITEM_SCHEMA } }
   };
   const prompt = [
     'Today is ' + today_() + '.',
-    'Here are upcoming calendar events that have not been reviewed yet. For each, decide whether the',
-    'household needs to prepare (buy a gift, RSVP, pack, arrange a ride or babysitter, sign forms, book travel).',
-    'Return only genuinely useful prep tasks with sensible due dates before the event. Routine recurring',
-    'events (regular practice, school days) usually need nothing.',
+    'Here are upcoming calendar events that have not been reviewed yet. For each, decide whether the user',
+    'needs to prepare: meeting prep or an agenda, documents to review, travel booking or packing, a gift,',
+    'an RSVP, arranging childcare or transport. Return only genuinely useful prep tasks, due a sensible',
+    'time before the event. Routine recurring events (standing 1:1s, regular classes) usually need nothing.',
     '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
     'Events:', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, location: e.location, notes: e.notes })))
   ].join('\n');
@@ -417,17 +430,62 @@ function scanCalendar() {
   result.tasks.forEach(t => addTask_(Object.assign({}, t, { source: 'calendar' })));
 
   events.forEach(e => { seen[e.id + e.date] = today_(); });
-  // keep the memo small: drop entries older than 60 days
-  const cutoff = Utilities.formatDate(new Date(Date.now() - 60 * 864e5), tz_(), 'yyyy-MM-dd');
+  const cutoff = fmt_(new Date(Date.now() - 60 * 864e5));
   Object.keys(seen).forEach(k => { if (seen[k] < cutoff) delete seen[k]; });
   props.setProperty('SCANNED_EVENT_IDS', JSON.stringify(seen));
 }
 
 // ---------------------------------------------------------------------------
-// 3. Weekly report
+// 3 & 4. Briefings
 // ---------------------------------------------------------------------------
 
-function weeklyReport() {
+function taskForPrompt_(t) {
+  return {
+    title: t.title, due: t.due, priority: t.priority, status: t.status, focus: t.focus,
+    waitingOn: t.waitingOn, needsDecision: t.needsDecision, category: t.category,
+    snoozedUntil: t.snoozeUntil, details: String(t.details || '').slice(0, 300)
+  };
+}
+
+function sendBriefing_(subject, html) {
+  html = html.replace(/^```html?\s*/i, '').replace(/```\s*$/, '');
+  GmailApp.sendEmail(reportTo_(), subject, 'Your email client does not support HTML.', {
+    htmlBody: html, name: 'Wilma'
+  });
+}
+
+const BRIEFING_STYLE = [
+  'Write clean HTML (inline styles only, no <html>/<head>), mobile-friendly, short and scannable.',
+  'Tone: a trusted chief of staff — warm, direct, no filler. Sign off "— Wilma".',
+  'End with a link line: Board: ' + '%BOARD%'
+].join('\n');
+
+function dailyBriefing() {
+  const today = today_();
+  const events = upcomingEvents_(2);
+  const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > today));
+  const prompt = [
+    'Today is ' + fmt_(new Date(), 'EEEE, MMMM d, yyyy') + ' (' + today + ').',
+    'Write the user\'s morning briefing. Keep it under ~250 words. Structure:',
+    '1. One line on the shape of the day (busy/light, first commitment, any early start).',
+    '2. "Schedule" — today\'s events with times; flag back-to-backs, conflicts, travel time, prep needed.',
+    '3. "Top 3" — the three things that most deserve attention today. Prefer items marked focus, overdue,',
+    '   due today, high priority, or needing a decision. One line each with why.',
+    '4. "Focus time" — suggest 1-2 specific free blocks today (from gaps between events, 9am-6pm) and what to do in them.',
+    '5. "Follow-ups" — waiting-on items that are due or overdue to chase. Skip if none.',
+    '6. "Tomorrow" — one line heads-up about anything needing prep tonight. Skip if nothing.',
+    'If the day is genuinely clear, say so briefly and suggest one meaningful thing to move forward.',
+    BRIEFING_STYLE.replace('%BOARD%', prop_('BOARD_URL', '(set BOARD_URL)')),
+    '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location }))),
+    '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_))
+  ].join('\n');
+
+  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 8000);
+  sendBriefing_('☀️ Today — ' + fmt_(new Date(), 'EEE MMM d'), html);
+  log_('wilma', 'briefing', '', 'Daily briefing sent');
+}
+
+function weeklyReview() {
   const events = upcomingEvents_(14);
   const tasks = readTasks_();
   const open = tasks.filter(t => t.status !== 'done');
@@ -435,34 +493,32 @@ function weeklyReport() {
   const doneThisWeek = tasks.filter(t => t.status === 'done' && t.completedAt >= weekAgo);
 
   const prompt = [
-    'Today is ' + today_() + '. Write the Williams household\'s weekly "Week Ahead" briefing email, signed "— Wilma", as clean HTML',
-    '(inline styles only, no <html>/<head>, mobile-friendly, warm but efficient tone).',
-    'Structure:',
-    '1. A 2-3 sentence overview of the week (busiest days, anything unusual).',
-    '2. "Decisions needed" — items flagged needsDecision or that clearly require a choice, with the deadline.',
-    '3. "Key tasks" — overdue and due-this-week tasks first; show who has claimed each, flag UNCLAIMED ones.',
-    '4. "Day by day" — Monday through Sunday of the coming week with events and times.',
-    '5. "Looking further ahead" — notable items in the following week that need prep now.',
-    '6. "Done last week" — a short celebratory list.',
-    'Point out conflicts (overlapping events, two places at once) and logistics gaps (rides, childcare).',
-    'End with a link line: Task board: ' + prop_('BOARD_URL', '(set BOARD_URL script property)'),
+    'Today is ' + today_() + '. Write the user\'s Sunday "Week Ahead" plan. Structure:',
+    '1. A 2-3 sentence overview: busiest days, biggest commitments, anything unusual.',
+    '2. "Decisions to make" — with deadlines.',
+    '3. "Priorities this week" — the 3-5 outcomes that would make this a good week, drawn from tasks and events.',
+    '4. "Day by day" — Monday to Sunday: events with times, plus which tasks fit best on lighter days.',
+    '5. "Follow-ups" — everything the user is waiting on, and when to chase.',
+    '6. "Defer or drop?" — overdue or stale tasks to reschedule, delegate or delete. Be candid.',
+    '7. "Looking further ahead" — items in the following week that need prep now.',
+    '8. "Done last week" — a short list of wins.',
+    'Point out conflicts, overloaded days and travel/logistics gaps.',
+    BRIEFING_STYLE.replace('%BOARD%', prop_('BOARD_URL', '(set BOARD_URL)')),
     '', 'EVENTS (next 14 days):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, allDay: e.allDay, location: e.location, calendar: e.calendar }))),
-    '', 'OPEN TASKS:', JSON.stringify(open.map(t => ({ title: t.title, due: t.due, owner: t.owner || 'UNCLAIMED', status: t.status, needsDecision: t.needsDecision, priority: t.priority, details: t.details }))),
-    '', 'COMPLETED LAST 7 DAYS:', JSON.stringify(doneThisWeek.map(t => ({ title: t.title, by: t.completedBy })))
+    '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_)),
+    '', 'COMPLETED LAST 7 DAYS:', JSON.stringify(doneThisWeek.map(t => t.title))
   ].join('\n');
 
-  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 12000)
-    .replace(/^```html?\s*/i, '').replace(/```\s*$/, '');
-  const recipients = prop_('REPORT_RECIPIENTS');
-  const subject = 'Wilma\'s Week Ahead — ' + Utilities.formatDate(new Date(), tz_(), 'MMM d');
-  GmailApp.sendEmail(recipients, subject, 'Your email client does not support HTML.', {
-    htmlBody: html, name: 'Wilma'
-  });
-  log_('agent', 'report', '', 'Weekly report sent to ' + recipients);
+  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 12000);
+  sendBriefing_('🗓️ Week Ahead — ' + fmt_(new Date(), 'MMM d'), html);
+  log_('wilma', 'review', '', 'Weekly review sent');
 }
 
+// Kept so a trigger created by an earlier version still works.
+function weeklyReport() { weeklyReview(); }
+
 // ---------------------------------------------------------------------------
-// 4. Web API for the GitHub Pages task board
+// 5. Web API for the GitHub Pages board
 // ---------------------------------------------------------------------------
 
 function doGet(e) { return handle_(e.parameter || {}); }
@@ -478,22 +534,14 @@ function json_(obj) {
 
 function handle_(p) {
   if (!p.code || p.code !== prop_('ACCESS_CODE')) return json_({ ok: false, error: 'Invalid access code' });
-  const user = String(p.user || '').trim().slice(0, 40);
   try {
     switch (p.action) {
       case 'list':
         return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_() });
       case 'events':
         return json_({ ok: true, events: upcomingEvents_(Number(p.days) || 14) });
-      case 'add':
-      case 'claim':
-      case 'unclaim':
-      case 'complete':
-      case 'reopen':
-      case 'update':
-      case 'delete':
-        if (!user) return json_({ ok: false, error: 'Please set your name first' });
-        return json_(mutate_(p, user));
+      case 'add': case 'complete': case 'reopen': case 'update': case 'delete':
+        return json_(mutate_(p));
       default:
         return json_({ ok: false, error: 'Unknown action' });
     }
@@ -508,7 +556,7 @@ function clean_(t) {
   return c;
 }
 
-function mutate_(p, user) {
+function mutate_(p) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -517,44 +565,38 @@ function mutate_(p, user) {
       const t = addTask_({
         title: String(p.title).slice(0, 200), details: String(p.details || '').slice(0, 2000),
         due: p.due || '', category: p.category || 'other', priority: p.priority || 'normal',
-        needsDecision: p.needsDecision === true || p.needsDecision === 'true',
-        source: 'added by ' + user
-      }, user);
+        focus: bool_(p.focus), needsDecision: bool_(p.needsDecision),
+        waitingOn: String(p.waitingOn || '').slice(0, 100), source: 'added on board'
+      }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
     }
 
     const task = readTasks_().find(t => t.id === p.id);
     if (!task) return { ok: false, error: 'Task not found' };
-    const now = nowIso_();
 
     switch (p.action) {
-      case 'claim':
-        if (task.status === 'claimed' && task.owner && task.owner !== user && !p.force) {
-          return { ok: false, error: task.owner + ' already claimed this' };
-        }
-        task.status = 'claimed'; task.owner = user; break;
-      case 'unclaim':
-        task.status = 'open'; task.owner = ''; break;
       case 'complete':
-        task.status = 'done'; task.completedBy = user; task.completedAt = now;
-        if (!task.owner) task.owner = user; break;
+        task.status = 'done'; task.completedAt = nowIso_(); task.focus = false; break;
       case 'reopen':
-        task.status = task.owner ? 'claimed' : 'open'; task.completedBy = ''; task.completedAt = ''; break;
+        task.status = task.waitingOn ? 'waiting' : 'open'; task.completedAt = ''; break;
       case 'update':
-        ['title', 'details', 'due', 'category', 'priority'].forEach(k => {
+        ['title', 'details', 'due', 'category', 'priority', 'snoozeUntil', 'waitingOn'].forEach(k => {
           if (p[k] !== undefined) task[k] = String(p[k]).slice(0, k === 'details' ? 2000 : 200);
         });
-        if (p.needsDecision !== undefined) task.needsDecision = p.needsDecision === true || p.needsDecision === 'true';
+        if (p.focus !== undefined) task.focus = bool_(p.focus);
+        if (p.needsDecision !== undefined) task.needsDecision = bool_(p.needsDecision);
+        if (p.status === 'waiting' || p.status === 'open') task.status = p.status;
+        if (task.status === 'open' && p.status === 'open') task.waitingOn = '';
         task.fingerprint = fingerprint_(task.title, task.due);
         break;
       case 'delete':
         tasksSheet_().deleteRow(task._row);
-        log_(user, 'delete', task.id, task.title);
+        log_('me', 'delete', task.id, task.title);
         return { ok: true };
     }
-    task.updatedAt = now;
+    task.updatedAt = nowIso_();
     writeTask_(task);
-    log_(user, p.action, task.id, task.title);
+    log_('me', p.action, task.id, task.title);
     return { ok: true, task: clean_(task) };
   } finally {
     lock.releaseLock();
@@ -566,5 +608,5 @@ function mutate_(p, user) {
 // ---------------------------------------------------------------------------
 
 function testClaude() {
-  Logger.log(callClaude_('Reply briefly.', [{ type: 'text', text: 'Say hello to the household.' }], null, 2000));
+  Logger.log(callClaude_('Reply briefly.', [{ type: 'text', text: 'Introduce yourself as Wilma in one sentence.' }], null, 2000));
 }

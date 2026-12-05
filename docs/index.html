@@ -11,13 +11,11 @@
   <!-- Sign-in -->
   <section id="login" class="login" hidden>
     <div class="card">
-      <h1 id="loginTitle">Wilma</h1>
+      <h1>Wilma</h1>
       <p class="muted">Williams Instant List &amp; Master Assistant</p>
-      <p class="muted" style="margin-top:10px">Enter your first name and the household access code.</p>
       <form id="loginForm">
-        <label>Your name<input id="loginName" required maxlength="40" autocomplete="given-name"></label>
         <label>Access code<input id="loginCode" type="password" required autocomplete="current-password"></label>
-        <button type="submit" class="primary">Open board</button>
+        <button type="submit" class="primary">Open</button>
         <p id="loginError" class="error" hidden></p>
       </form>
     </div>
@@ -27,62 +25,66 @@
   <div id="app" hidden>
     <header class="top">
       <div>
-        <h1 id="title">Wilma</h1>
-        <p class="muted" id="subtitle"></p>
-        <p class="muted" id="whoami"></p>
+        <h1 id="greeting">Wilma</h1>
+        <p class="muted" id="dateline"></p>
       </div>
       <div class="top-actions">
-        <button id="refreshBtn" title="Refresh">↻</button>
-        <button id="logoutBtn" class="ghost">Sign out</button>
+        <button id="refreshBtn" title="Refresh" aria-label="Refresh">↻</button>
+        <button id="logoutBtn" class="ghost">Lock</button>
       </div>
     </header>
 
+    <form id="quickAdd" class="quick">
+      <input name="title" placeholder="Add a task… (press Enter)" required maxlength="200" autocomplete="off">
+      <button type="button" id="moreBtn" class="ghost" aria-expanded="false" title="More options">⋯</button>
+      <div id="moreFields" class="more" hidden>
+        <textarea name="details" placeholder="Details (optional)" rows="2"></textarea>
+        <div class="row">
+          <label>Due <input name="due" type="date"></label>
+          <label>Category
+            <select name="category">
+              <option>work</option><option>personal</option><option>family</option><option>health</option>
+              <option>finance</option><option>home</option><option>travel</option><option>errands</option>
+              <option>learning</option><option selected>other</option>
+            </select>
+          </label>
+          <label>Priority
+            <select name="priority"><option>high</option><option selected>normal</option><option>low</option></select>
+          </label>
+        </div>
+        <label>Waiting on (optional)<input name="waitingOn" placeholder="e.g. Dana's reply" maxlength="100"></label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" name="focus"> Focus today</label>
+          <label class="check"><input type="checkbox" name="needsDecision"> Needs a decision</label>
+        </div>
+        <button class="primary" type="submit">Add task</button>
+      </div>
+    </form>
+
     <nav class="tabs" role="tablist">
-      <button data-tab="open" class="active">Open <span class="count" id="cOpen"></span></button>
-      <button data-tab="mine">Mine <span class="count" id="cMine"></span></button>
-      <button data-tab="claimed">Claimed <span class="count" id="cClaimed"></span></button>
+      <button data-tab="today" class="active">Today <span class="count" id="cToday"></span></button>
+      <button data-tab="upcoming">Upcoming <span class="count" id="cUpcoming"></span></button>
+      <button data-tab="waiting">Waiting <span class="count" id="cWaiting"></span></button>
       <button data-tab="done">Done</button>
       <button data-tab="calendar">Calendar</button>
     </nav>
 
     <main>
       <div id="status" class="status" hidden></div>
-
-      <details class="add card" id="addBox">
-        <summary>+ Add a task</summary>
-        <form id="addForm">
-          <input name="title" placeholder="What needs doing?" required maxlength="200">
-          <textarea name="details" placeholder="Details (optional)" rows="2"></textarea>
-          <div class="row">
-            <label>Due <input name="due" type="date"></label>
-            <label>Category
-              <select name="category">
-                <option>school</option><option>travel</option><option>event</option><option>health</option>
-                <option>finance</option><option>home</option><option>activities</option><option selected>other</option>
-              </select>
-            </label>
-            <label>Priority
-              <select name="priority"><option>high</option><option selected>normal</option><option>low</option></select>
-            </label>
-          </div>
-          <label class="check"><input type="checkbox" name="needsDecision"> Needs a decision</label>
-          <button class="primary" type="submit">Add task</button>
-        </form>
-      </details>
-
       <section id="list"></section>
     </main>
   </div>
 
   <template id="taskTpl">
     <article class="task card">
+      <button class="check-btn" aria-label="Mark done"></button>
       <div class="task-main">
-        <div class="badges"></div>
         <h3 class="t-title"></h3>
+        <div class="badges"></div>
         <p class="t-details muted"></p>
         <p class="t-meta muted"></p>
+        <div class="task-actions"></div>
       </div>
-      <div class="task-actions"></div>
     </article>
   </template>
 
