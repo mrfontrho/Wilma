@@ -26,6 +26,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | Priorities for the week, decisions, a day-by-day plan, follow-ups, what to defer or drop, and last week's wins. |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
+| Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
 
 ## How to feed Wilma
 - **Forward** an email and add a note on top if you want, e.g. "Need to reply by Thursday".
@@ -85,7 +86,7 @@ The Claude API is the only ongoing cost: roughly $10–20/month on Opus with abo
 ## Security notes
 - The board only returns data when given `ACCESS_CODE`. Change the code in Script Properties at any time.
 - The board's code is public, but it contains no data or secrets. The API key stays in Apps Script.
-- Wilma only *adds* calendar events. She never edits or deletes yours.
+- Wilma's automatic processing only *adds* calendar events. Editing and deleting happen only when you do it yourself on the board, and only on the main calendar's non-recurring events. Change recurring events in Google Calendar.
 - Emails in Wilma's inbox are sent to Claude for processing. Forward only what you want handled.
 
 ## Automatic updates (GitHub → Apps Script)

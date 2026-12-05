@@ -11,7 +11,8 @@
  *   3. dailyBriefing()  — every morning: prepares today's briefing (top priorities, schedule warnings,
  *                         focus blocks, follow-ups) and saves it for the board's Today tab.
  *   4. weeklyReview()   — Sunday: plan for the week ahead, decisions, what to defer, wins.
- *   5. doGet / doPost   — a small JSON API used by the GitHub Pages board.
+ *   5. doGet / doPost   — a small JSON API used by the GitHub Pages board (tasks, briefing,
+ *                         and adding/editing/deleting events on the main calendar).
  *
  * Script Properties (Project Settings → Script Properties):
  *   ANTHROPIC_API_KEY   (required) Claude API key
@@ -385,12 +386,16 @@ function upcomingEvents_(days, fromDate) {
   const ids = [prop_('CALENDAR_ID')].concat(
     prop_('EXTRA_CALENDAR_IDS', '').split(',').map(s => s.trim()).filter(Boolean));
   const out = [];
-  ids.forEach(id => {
+  ids.forEach((id, idx) => {
     const cal = CalendarApp.getCalendarById(id);
     if (!cal) return;
     cal.getEvents(start, end).forEach(e => out.push({
       id: e.getId(),
       calendar: cal.getName(),
+      recurring: e.isRecurringEvent(),
+      editable: idx === 0 && !e.isRecurringEvent(),
+      startHM: e.isAllDayEvent() ? '' : fmt_(e.getStartTime(), 'HH:mm'),
+      endHM: e.isAllDayEvent() ? '' : fmt_(e.getEndTime(), 'HH:mm'),
       title: e.getTitle(),
       allDay: e.isAllDayEvent(),
       start: e.getStartTime().toISOString(),
@@ -404,6 +409,78 @@ function upcomingEvents_(days, fromDate) {
   });
   out.sort((a, b) => a.start < b.start ? -1 : 1);
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Calendar editing from the board (main calendar only, non-recurring events only)
+// ---------------------------------------------------------------------------
+
+function parseDate_(d) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) throw new Error('Please choose a date');
+  const [y, m, day] = d.split('-').map(Number);
+  return { y: y, m: m, d: day };
+}
+function at_(dt, hm) {
+  if (!/^\d{1,2}:\d{2}$/.test(hm || '')) throw new Error('Please choose a time');
+  const [h, mi] = hm.split(':').map(Number);
+  return new Date(dt.y, dt.m - 1, dt.d, h, mi);
+}
+
+/** Works out start/end from board input. Returns { allDay, day } or { start, end }. */
+function eventTimes_(p) {
+  const dt = parseDate_(p.date);
+  if (bool_(p.allDay)) return { allDay: true, day: new Date(dt.y, dt.m - 1, dt.d) };
+  const start = at_(dt, p.startTime);
+  let end = p.endTime ? at_(dt, p.endTime) : null;
+  if (!end || end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
+  return { allDay: false, start: start, end: end };
+}
+
+function mainCalendar_() {
+  const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));
+  if (!cal) throw new Error('Calendar not found — check CALENDAR_ID');
+  return cal;
+}
+
+/** Finds an event on the main calendar by id, near its original start time. */
+function findEvent_(id, startIso) {
+  const cal = mainCalendar_();
+  const ref = startIso ? new Date(startIso) : new Date();
+  const from = new Date(ref.getTime() - 2 * 864e5), to = new Date(ref.getTime() + 2 * 864e5);
+  const ev = cal.getEvents(from, to).find(e => e.getId() === id) || cal.getEventById(id);
+  if (!ev) throw new Error('Event not found — it may have been changed elsewhere. Refresh and try again.');
+  if (ev.isRecurringEvent()) throw new Error('Recurring events can only be changed in Google Calendar.');
+  return ev;
+}
+
+function addEvent_(p) {
+  const title = String(p.title || '').trim().slice(0, 200);
+  if (!title) throw new Error('Please enter a title');
+  const t = eventTimes_(p);
+  const opts = { location: String(p.location || '').slice(0, 300), description: String(p.notes || '').slice(0, 4000) };
+  const cal = mainCalendar_();
+  const ev = t.allDay ? cal.createAllDayEvent(title, t.day, opts) : cal.createEvent(title, t.start, t.end, opts);
+  log_('me', 'event-add', '', title);
+  return ev.getId();
+}
+
+function updateEvent_(p) {
+  const ev = findEvent_(p.id, p.start);
+  const title = String(p.title || '').trim().slice(0, 200);
+  if (!title) throw new Error('Please enter a title');
+  const t = eventTimes_(p);
+  ev.setTitle(title);
+  if (t.allDay) ev.setAllDayDate(t.day); else ev.setTime(t.start, t.end);
+  ev.setLocation(String(p.location || '').slice(0, 300));
+  ev.setDescription(String(p.notes || '').slice(0, 4000));
+  log_('me', 'event-update', '', title);
+}
+
+function deleteEvent_(p) {
+  const ev = findEvent_(p.id, p.start);
+  const title = ev.getTitle();
+  ev.deleteEvent();
+  log_('me', 'event-delete', '', title);
 }
 
 function scanCalendar() {
@@ -584,6 +661,12 @@ function handle_(p) {
         return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_() });
       case 'events':
         return json_({ ok: true, events: upcomingEvents_(Number(p.days) || 14) });
+      case 'addEvent':
+        return json_({ ok: true, id: addEvent_(p) });
+      case 'updateEvent':
+        updateEvent_(p); return json_({ ok: true });
+      case 'deleteEvent':
+        deleteEvent_(p); return json_({ ok: true });
       case 'briefing':
         return json_({ ok: true, briefing: latestBriefing_(), today: today_() });
       case 'refreshBriefing': {

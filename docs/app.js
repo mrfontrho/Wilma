@@ -271,11 +271,15 @@
     card.className = 'card day';
     const h = document.createElement('h3'); h.textContent = label; card.append(h);
     dayEvents.forEach(e => {
-      const row = document.createElement('div'); row.className = 'ev';
+      const row = document.createElement('div'); row.className = 'ev' + (e.editable ? ' editable' : '');
+      row.tabIndex = 0; row.setAttribute('role', 'button');
+      row.addEventListener('click', () => openEvent(e));
+      row.addEventListener('keydown', (k) => { if (k.key === 'Enter') openEvent(e); });
       const time = document.createElement('div'); time.className = 'ev-time'; time.textContent = e.allDay ? 'All day' : e.time;
       const body = document.createElement('div');
       const title = document.createElement('div'); title.textContent = e.title; body.append(title);
       if (e.location) { const loc = document.createElement('div'); loc.className = 'muted'; loc.textContent = e.location; body.append(loc); }
+      if (!e.editable) { const ro = document.createElement('div'); ro.className = 'ev-ro'; ro.textContent = e.recurring ? 'Repeats' : e.calendar; body.append(ro); }
       row.append(time, body); card.append(row);
     });
     list.append(card);
@@ -323,6 +327,10 @@
       if (!done.length) return empty(list, 'Nothing completed yet.');
       group('Recently completed', done, list);
     } else if (tab === 'calendar') {
+      const bar = document.createElement('div'); bar.className = 'cal-bar';
+      const add = document.createElement('button'); add.className = 'primary'; add.textContent = '+ Event';
+      add.addEventListener('click', () => openEvent(null));
+      bar.append(add); list.append(bar);
       if (events === null) { empty(list, 'Loading calendar…'); loadEvents(); return; }
       if (!events.length) return empty(list, 'Nothing on the calendar for the next two weeks.');
       const byDay = {};
@@ -330,6 +338,78 @@
       Object.keys(byDay).sort().forEach(d => eventsCard(list, byDay[d], d === today ? 'Today · ' + fmtDate(d) : fmtDate(d)));
     }
   }
+
+  // ---------- Event editor ----------
+  const dlg = $('#eventDialog');
+  const ef = $('#eventForm').elements;
+  let editing = null;
+
+  function syncAllDay() {
+    $('.times', dlg).hidden = ef.allDay.checked;
+  }
+  ef.allDay.addEventListener('change', syncAllDay);
+
+  function openEvent(e) {
+    if (e && !e.editable) {
+      showStatus(e.recurring
+        ? 'Repeating events can only be changed in Google Calendar.'
+        : 'This event is on ' + e.calendar + ', which Wilma can only read.', true);
+      return;
+    }
+    editing = e;
+    $('#eventDialogTitle').textContent = e ? 'Edit event' : 'New event';
+    $('#eventDelete').hidden = !e;
+    $('#eventError').hidden = true;
+    ef.title.value = e ? e.title : '';
+    ef.date.value = e ? e.date : today;
+    ef.allDay.checked = e ? e.allDay : false;
+    ef.startTime.value = e && !e.allDay ? e.startHM : '09:00';
+    ef.endTime.value = e && !e.allDay ? e.endHM : '10:00';
+    ef.location.value = e ? e.location : '';
+    ef.notes.value = e ? (e.notes || '') : '';
+    syncAllDay();
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    if (!e) setTimeout(() => ef.title.focus(), 50);
+  }
+  function closeEvent() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); editing = null; }
+
+  // keep end after start when the start time moves
+  ef.startTime.addEventListener('change', () => {
+    if (ef.endTime.value && ef.endTime.value > ef.startTime.value) return;
+    const [h, m] = ef.startTime.value.split(':').map(Number);
+    const end = Math.min(h * 60 + m + 60, 23 * 60 + 59);
+    ef.endTime.value = String(Math.floor(end / 60)).padStart(2, '0') + ':' + String(end % 60).padStart(2, '0');
+  });
+
+  async function saveEvent(ev) {
+    ev.preventDefault();
+    const btn = $('#eventSave'); btn.disabled = true;
+    const payload = {
+      title: ef.title.value, date: ef.date.value, allDay: ef.allDay.checked,
+      startTime: ef.startTime.value, endTime: ef.endTime.value,
+      location: ef.location.value, notes: ef.notes.value
+    };
+    try {
+      if (editing) await api('updateEvent', { id: editing.id, start: editing.start, ...payload });
+      else await api('addEvent', payload);
+      closeEvent();
+      showStatus(editing ? 'Event updated.' : 'Event added.');
+      events = null; loadEvents();
+    } catch (err) {
+      $('#eventError').textContent = err.message; $('#eventError').hidden = false;
+    }
+    btn.disabled = false;
+  }
+  $('#eventForm').addEventListener('submit', saveEvent);
+  $('#eventCancel').addEventListener('click', closeEvent);
+  $('#eventDelete').addEventListener('click', async () => {
+    if (!editing || !confirm('Delete "' + editing.title + '"?')) return;
+    try {
+      await api('deleteEvent', { id: editing.id, start: editing.start });
+      closeEvent(); showStatus('Event deleted.');
+      events = null; loadEvents();
+    } catch (err) { $('#eventError').textContent = err.message; $('#eventError').hidden = false; }
+  });
 
   // ---------- Events ----------
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
