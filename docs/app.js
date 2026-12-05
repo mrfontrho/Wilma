@@ -140,7 +140,7 @@
     check.title = done ? 'Reopen' : 'Mark done';
     check.addEventListener('click', () => done
       ? act('reopen', t.id, {}, 'Reopened.')
-      : act('complete', t.id, {}, 'Done. Nice work.'));
+      : act('complete', t.id, {}, 'Task complete.'));
 
     $('.t-title', el).textContent = t.title;
 
@@ -311,7 +311,7 @@
     $('#login').hidden = true;
     $('#app').hidden = false;
     $('#greeting').textContent = greeting();
-    $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + ' · Wilma';
+    $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     load();
   }
 

@@ -4,18 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wilma</title>
+  <meta name="theme-color" content="#05080d">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="config.js"></script>
 </head>
 <body>
   <!-- Sign-in -->
   <section id="login" class="login" hidden>
-    <div class="card">
-      <h1>Wilma</h1>
-      <p class="muted">Williams Instant List &amp; Master Assistant</p>
+    <div class="card hud">
+      <div class="reactor big" aria-hidden="true"><span></span></div>
+      <h1 class="logo">WILMA</h1>
+      <p class="tagline">Williams Instant List &amp; Master Assistant</p>
       <form id="loginForm">
         <label>Access code<input id="loginCode" type="password" required autocomplete="current-password"></label>
-        <button type="submit" class="primary">Open</button>
+        <button type="submit" class="primary">Initialize</button>
         <p id="loginError" class="error" hidden></p>
       </form>
     </div>
@@ -24,9 +29,13 @@
   <!-- Main app -->
   <div id="app" hidden>
     <header class="top">
-      <div>
-        <h1 id="greeting">Wilma</h1>
-        <p class="muted" id="dateline"></p>
+      <div class="brand">
+        <div class="reactor" aria-hidden="true"><span></span></div>
+        <div>
+          <p class="logo small">WILMA <span class="online">● online</span></p>
+          <h1 id="greeting">Wilma</h1>
+          <p class="muted" id="dateline"></p>
+        </div>
       </div>
       <div class="top-actions">
         <button id="refreshBtn" title="Refresh" aria-label="Refresh">↻</button>
@@ -35,7 +44,7 @@
     </header>
 
     <form id="quickAdd" class="quick">
-      <input name="title" placeholder="Add a task… (press Enter)" required maxlength="200" autocomplete="off">
+      <input name="title" placeholder="› New directive… (press Enter)" required maxlength="200" autocomplete="off">
       <button type="button" id="moreBtn" class="ghost" aria-expanded="false" title="More options">⋯</button>
       <div id="moreFields" class="more" hidden>
         <textarea name="details" placeholder="Details (optional)" rows="2"></textarea>
