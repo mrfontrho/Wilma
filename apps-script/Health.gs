@@ -83,6 +83,7 @@ function healthSummary_() {
         (rec.lastOk ? fmt_(new Date(rec.lastOk), 'EEE h:mm a') : 'it was set up') + '.', since: rec.lastOk || '' });
     }
   });
+  safe_(calendarHealth_, []).forEach(i => issues.push(i));
   return { ok: issues.length === 0, issues: issues };
 }
 

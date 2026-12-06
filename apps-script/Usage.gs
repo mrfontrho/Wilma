@@ -135,7 +135,12 @@ function settings_() {
       briefingHour: Number(prop_('BRIEFING_HOUR', '6')), eveningHour: eveningHour_(),
       quietStart: Number(prop_('QUIET_START', '22')), quietEnd: Number(prop_('QUIET_END', '7')),
       reminderMinutes: Number(prop_('REMINDER_MINUTES', '15')), airportHours: Number(prop_('AIRPORT_HOURS', '2.5')),
-      skipPromotions: prop_('SKIP_PROMOTIONS', 'false') === 'true'
+      skipPromotions: prop_('SKIP_PROMOTIONS', 'false') === 'true',
+      weeklyEmail: prop_('WEEKLY_EMAIL', 'false') === 'true'
+    },
+    backup: {
+      last: prop_('LAST_BACKUP', ''),
+      url: prop_('BACKUP_SHEET_ID', '') ? 'https://docs.google.com/spreadsheets/d/' + prop_('BACKUP_SHEET_ID', '') : ''
     },
     health: healthSummary_()
   };
@@ -154,6 +159,7 @@ function saveSettings_(p) {
   if (pr.reminderMinutes !== undefined) props.setProperty('REMINDER_MINUTES', String(clamp(pr.reminderMinutes, 5, 120)));
   if (pr.airportHours !== undefined) props.setProperty('AIRPORT_HOURS', String(Math.min(Math.max(Number(pr.airportHours) || 2.5, 1), 5)));
   if (pr.skipPromotions !== undefined) props.setProperty('SKIP_PROMOTIONS', pr.skipPromotions ? 'true' : 'false');
+  if (pr.weeklyEmail !== undefined) props.setProperty('WEEKLY_EMAIL', pr.weeklyEmail ? 'true' : 'false');
   if (pr.eveningHour !== undefined && Number(pr.eveningHour) !== eveningHour_()) setEveningHour_(pr.eveningHour);
   if (pr.briefingHour !== undefined && Number(pr.briefingHour) !== Number(prop_('BRIEFING_HOUR', '6'))) {
     const h = clamp(pr.briefingHour, 4, 11);

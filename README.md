@@ -24,11 +24,22 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | `processInbox` | every 30 min | Reads new mail in Wilma's inbox, including PDF attachments. It creates tasks, "waiting on" follow-ups, and calendar events. A note you add when forwarding ("remind me Friday", "waiting on this") is treated as an instruction. |
 | `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
-| `weeklyReview` | Sundays at 4pm | Priorities for the week, decisions, a day-by-day plan, follow-ups, what to defer or drop, and last week's wins. |
+| `weeklyReview` | Sundays at 4pm | **Week ahead** in the app (tile + notification): priorities, decisions, a day-by-day plan with how busy each day is, follow-ups, last week's wins, and stale tasks with one-tap **Keep / Defer / Drop** (Undo available). Optional email copy in Settings. Also runs the weekly tidy-up and backup. |
 | `eveningPrep` | every evening (8pm default) | Prepares tomorrow: outfit to lay out, bag checklist, first commitment and leave time; sends one notification. |
 | `checkReminders` | every 5 min | Sends a push notification before each event (15 minutes by default, `REMINDER_MINUTES`). |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 | Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
+
+## Finding things
+- **Search** (magnifier in the header) looks across tasks (open and completed), your calendar (6 months back to a year ahead), memory, wardrobe, trips (including confirmation numbers), maintenance and archived tasks.
+- **Calendar → Month** shows a month grid with dots on busy days; tap a day to see its events, and use ‹ › to change month.
+- **Ask Wilma history:** your conversations are kept on this device. Tap **History** under a reply to scroll back; **Close** hides the current reply.
+- **Offline:** completing, snoozing, editing or adding tasks without signal is saved on the phone and synced automatically when you're back online. The home screen shows your last saved copy.
+- **Help & tips:** at the bottom of the home screen and in Settings.
+
+## Backups and calendar health
+- Every Sunday Wilma copies Tasks, Memory, Wardrobe, Trips and Decisions into dated tabs of a **"Wilma — Backups"** spreadsheet in her Drive, keeping 6 weeks (link and last backup date in ⚙ Settings). To restore, copy the rows you need back into the main data sheet.
+- The status light warns if Wilma loses access to your calendar (for example if sharing was removed), since events would then stop reaching Skylight. Wilma can't see inside Skylight itself; if events don't appear on the frame while the light is normal, re-select the calendar in the Skylight app's sync settings.
 
 ## Quick gestures
 - **Swipe a task right** to complete it, **left** to snooze it until tomorrow.

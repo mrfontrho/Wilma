@@ -532,3 +532,31 @@ section.card + section.card { margin-top: 12px; }
 }
 .task.swipe-ready.swipe-done::after { left: 14px; right: auto; color: var(--ok); }
 .task.swipe-ready.swipe-snooze::after { color: var(--gold); }
+
+/* ---------- Week, search, month, help, history ---------- */
+#searchBtn { padding: 6px 10px; display: inline-grid; place-items: center; }
+.triage { padding: 10px 0; border-top: 1px solid var(--line); }
+.triage:first-of-type { border-top: 0; }
+.triage .wx-fb-row { margin-top: 6px; }
+.home-foot { text-align: center; margin: 16px 0 0 !important; }
+.search-input { padding: 12px 14px; margin-bottom: 12px; border-color: var(--line-strong); background: var(--panel); }
+.search-hit { cursor: pointer; }
+.cal-bar { justify-content: space-between; align-items: center; }
+.seg-toggle { display: flex; gap: 4px; }
+.month-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.month-title { font: 600 .9rem var(--font-ui); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
+.month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 12px; }
+.month-dow { text-align: center; font: 600 .66rem var(--font-ui); letter-spacing: .14em; color: var(--muted); padding: 2px 0; }
+.month-cell { min-height: 46px; padding: 4px 0; display: flex; flex-direction: column; align-items: center; gap: 3px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 4px; color: var(--text); font: 500 .9rem var(--font-ui); letter-spacing: 0; text-transform: none; }
+.month-cell.blank { background: transparent; border: 0; }
+.month-cell.today { border-color: var(--accent); }
+.month-cell.today .month-num { color: var(--accent); text-shadow: var(--glow); }
+.month-cell.sel { background: rgba(95, 216, 255, .14); box-shadow: var(--glow); }
+.month-dots { display: flex; gap: 2px; }
+.month-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 4px rgba(95, 216, 255, .7); }
+.help li { margin: 6px 0; }
+.reply.history { max-height: 55vh; overflow: auto; }
+.chat-day { margin: 10px 0 2px; }
+.reply-tools { display: flex; gap: 6px; margin-top: 6px; }
+.ghost-link { color: var(--accent); font: 600 .74rem var(--font-ui); letter-spacing: .12em; text-transform: uppercase; text-decoration: none; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }

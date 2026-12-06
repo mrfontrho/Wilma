@@ -16,7 +16,11 @@
   let briefing;            // undefined = not loaded yet, null = none stored
   let briefingBusy = false;
   let health = { ok: true, issues: [] };
-  let chat = [];            // Ask Wilma conversation (this session only)
+  let chat = [];            // Ask Wilma conversation (kept on this device)
+  try { chat = JSON.parse(localStorage.getItem('wilma.chat') || '[]'); } catch (e) { chat = []; }
+  const saveChat = () => { chat = chat.slice(-60); try { localStorage.setItem('wilma.chat', JSON.stringify(chat)); } catch (e) { /* ignore */ } };
+  let showHistory = false;
+  let replyHiddenAt = Number(store.get('replyHidden')) || 0;   // 'Close' hides the current exchange (it stays in History)
   let attachments = [];     // files shared to Wilma / attached
   let memory = null;        // { items, upcoming }
   let trips = null;
@@ -26,7 +30,10 @@
   let maint = null;         // maintenance summary
   let brainReply = '';      // last brain-dump result, kept across re-renders
   let manualSource = '';
-  let settingsData = null;  // usage, models, schedule prefs    // 'maintenance' when the manual form is opened from Maintenance
+  let settingsData = null;  // usage, models, schedule prefs
+  let weekly;               // latest weekly review (undefined = not loaded)
+  let searchQ = '', searchRemote = null, searchTimer = null;
+  let calMode = store.get('calMode') || 'list', calMonth = '', monthEvents = {}, calDay = '';    // 'maintenance' when the manual form is opened from Maintenance
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -178,9 +185,42 @@
     } catch (err) { showStatus(err.message, true); }
   }
 
+  // ---------- Offline queue: task actions made without signal sync later ----------
+  const isNetErr = (err) => err instanceof TypeError || /Failed to fetch|NetworkError|Load failed|network/i.test(String(err && err.message));
+  const readQueue = () => { try { return JSON.parse(localStorage.getItem('wilma.queue') || '[]'); } catch (e) { return []; } };
+  const writeQueue = (q) => { try { localStorage.setItem('wilma.queue', JSON.stringify(q)); } catch (e) { /* ignore */ } };
+  function enqueue(action, params) { const q = readQueue(); q.push({ action, params, at: Date.now() }); writeQueue(q); }
+  let flushing = false;
+  async function flushQueue() {
+    if (flushing || !navigator.onLine) return;
+    const q = readQueue(); if (!q.length) return;
+    flushing = true;
+    let done = 0, dropped = 0;
+    while (q.length) {
+      const item = q[0];
+      try { await api(item.action, item.params); done++; q.shift(); writeQueue(q); }
+      catch (err) { if (isNetErr(err)) break; q.shift(); writeQueue(q); dropped++; }
+    }
+    flushing = false;
+    if (done || dropped) { showStatus('Synced ' + done + ' offline change' + (done === 1 ? '' : 's') + (dropped ? ' (' + dropped + ' no longer applied)' : '') + '.'); load(); }
+  }
+  window.addEventListener('online', flushQueue);
+  setInterval(flushQueue, 60000);
+  function applyLocally(action, id, extra) {
+    const t = tasks.find(x => x.id === id);
+    if (action === 'delete') tasks = tasks.filter(x => x.id !== id);
+    else if (t && action === 'complete') { t.status = 'done'; t.completedAt = new Date().toISOString(); t.focus = false; }
+    else if (t && action === 'reopen') { t.status = t.waitingOn ? 'waiting' : 'open'; t.completedAt = ''; }
+    else if (t && action === 'update') Object.assign(t, extra);
+  }
+
   async function act(action, id, extra = {}, msg) {
     const before = tasks.find(t => t.id === id);
     const prev = before ? Object.assign({}, before) : null;
+    if (!navigator.onLine) {
+      enqueue(action, { id, ...extra }); applyLocally(action, id, extra); render();
+      return showStatus('Saved offline. It will sync when you\'re back online.');
+    }
     try {
       const data = await api(action, { id, ...extra });
       if (action === 'delete') tasks = tasks.filter(t => t.id !== id);
@@ -206,6 +246,10 @@
         showStatus(msg || 'Saved.');
       }
     } catch (err) {
+      if (isNetErr(err)) {
+        enqueue(action, { id, ...extra }); applyLocally(action, id, extra); render();
+        return showStatus('No connection. Saved offline; it will sync automatically.');
+      }
       showStatus(err.message, true);
       load();
     }
@@ -434,6 +478,12 @@
       renderWardrobe(list);
     } else if (tab === 'settings') {
       renderSettings(list);
+    } else if (tab === 'week') {
+      renderWeek(list);
+    } else if (tab === 'search') {
+      renderSearch(list);
+    } else if (tab === 'help') {
+      renderHelp(list);
     } else if (tab === 'tomorrow') {
       renderTomorrow(list);
     } else if (tab === 'maintenance') {
@@ -448,9 +498,16 @@
       renderTrips(list);
     } else if (tab === 'calendar') {
       const bar = document.createElement('div'); bar.className = 'cal-bar';
+      const seg = document.createElement('div'); seg.className = 'seg-toggle';
+      [['list', 'List'], ['month', 'Month']].forEach(([m, l]) => {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.className = 'chip' + (calMode === m ? ' on' : '');
+        b.addEventListener('click', () => { calMode = m; store.set('calMode', m); render(); });
+        seg.append(b);
+      });
       const add = document.createElement('button'); add.className = 'primary'; add.textContent = '+ Event';
       add.addEventListener('click', () => openEvent(null));
-      bar.append(add); list.append(bar);
+      bar.append(seg, add); list.append(bar);
+      if (calMode === 'month') { renderMonth(list); return; }
       if (events === null) { empty(list, 'Loading calendar…'); loadEvents(); return; }
       if (!events.length) return empty(list, 'Nothing on the calendar for the next two weeks.');
       const byDay = {};
@@ -468,6 +525,7 @@
     trips: '<path d="M2.5 16.5l19-7.5-4-2.5-5.5 2.2L6.5 5 4.8 6l3.4 4.6-3.7 1.5-2-1.3-1.3.7 1.8 3.4z"/><path d="M3 20.5h18"/>',
     memory: '<path d="M9.5 3.5a3.5 3.5 0 0 0-3.4 4.3A3.5 3.5 0 0 0 4 14a3.6 3.6 0 0 0 3 5.4 3 3 0 0 0 5-1V5.5a2.5 2.5 0 0 0-2.5-2z"/><path d="M14.5 3.5a3.5 3.5 0 0 1 3.4 4.3A3.5 3.5 0 0 1 20 14a3.6 3.6 0 0 1-3 5.4 3 3 0 0 1-5-1"/><path d="M12 8h-1.5M12 13h-2M12 13h2M12 8h1.5"/>',
     done: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>',
+    week: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M7 14h10M7 17.5h6"/>',
     tomorrow: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/><path d="M16 3.5v2M15 4.5h2M19.5 8v1.6M18.7 8.8h1.6"/>',
     maintenance: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.8 16.9a1.6 1.6 0 0 0 2.3 2.3l5.5-5.5a4 4 0 0 0 5.1-5.4l-2.4 2.4-2.1-.4-.4-2.1z"/>',
     decisions: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
@@ -478,6 +536,7 @@
     home: { label: 'Home' },
     today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
     weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' }, settings: { label: 'Settings' },
+    week: { label: 'Week ahead' }, search: { label: 'Search' }, help: { label: 'Help & tips' },
     tomorrow: { label: 'Tomorrow' }, maintenance: { label: 'Maintenance' }, decisions: { label: 'Decisions' },
     calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, done: { label: 'Done' }
   };
@@ -576,6 +635,15 @@
     }));
 
     if (!isEvening) grid.append(tomorrowTile);
+    if (weekly === undefined) loadWeekly();
+    if (weekly) {
+      const pending = (weekly.data.stale || []).filter(x => !(weekly.triaged || {})[x.taskId]).length;
+      const dow = new Date().getDay();
+      grid.append(tile('week', { wide: dow === 0 || dow === 1, count: pending || '', alert: pending > 0,
+        sub: (pending ? pending + ' to triage · ' : '') + weekly.data.overview }));
+    } else {
+      grid.append(tile('week', { sub: 'Arrives Sunday afternoon · tap to prepare now' }));
+    }
     const decisionsOpen = tasks.filter(t => t.status !== 'done' && t.needsDecision);
     if (decisionsOpen.length) {
       grid.append(tile('decisions', { count: decisionsOpen.length, alert: decisionsOpen.some(t => t.due && t.due <= today),
@@ -598,6 +666,10 @@
     grid.append(tile('done', { count: doneWeek || '', sub: doneWeek ? doneWeek + ' finished this week' : 'Nothing finished this week' }));
 
     list.append(grid);
+    const foot = elx('p', 'home-foot');
+    const hl = elx('button', 'ghost small', 'Help & tips'); hl.type = 'button'; hl.addEventListener('click', () => go('help'));
+    foot.append(hl);
+    list.append(foot);
   }
 
   // ---------- Weather & what to wear ----------
@@ -1258,6 +1330,224 @@
     }
   }
 
+  // ---------- Week ahead ----------
+  async function loadWeekly() {
+    weekly = weekly || null;
+    try { weekly = (await api('weekly')).review || null; } catch (err) { weekly = null; }
+    if (tab === 'week' || tab === 'home') render();
+  }
+  function renderWeek(list) {
+    const el = elx;
+    if (weekly === undefined) { empty(list, 'Loading…'); loadWeekly(); return; }
+    const make = button(weekly ? 'Rebuild' : 'Prepare my week now', async () => {
+      showStatus('Wilma is planning your week…');
+      try { weekly = (await api('weeklyNow')).review; render(); showStatus('Week ahead ready.'); } catch (err) { showStatus(err.message, true); }
+    }, weekly ? 'ghost small' : 'primary');
+    if (!weekly) {
+      const c = el('section', 'card'); c.append(el('p', 'b-headline', 'Wilma prepares your week ahead every Sunday afternoon and notifies you.'), make); list.append(c); return;
+    }
+    const d = weekly.data;
+    const head = el('section', 'card briefing');
+    const hh = el('div', 'briefing-head'); hh.append(el('h3', '', 'Week of ' + fmtDate(weekly.weekOf)), make); head.append(hh);
+    head.append(el('p', 'b-headline', d.overview));
+    const sec = (card, title, items) => { if (!items || !items.length) return; card.append(el('h4', 'b-title', title)); const ul = el('ul', 'b-list'); items.forEach(x => ul.append(el('li', '', x))); card.append(ul); };
+    sec(head, 'Priorities', d.priorities);
+    list.append(head);
+
+    // Triage
+    const stale = d.stale || [];
+    if (stale.length) {
+      const tc = el('section', 'card');
+      tc.append(el('h3', 'b-title', 'Keep, defer or drop?'));
+      stale.forEach(x => {
+        const row = el('div', 'triage');
+        const done = (weekly.triaged || {})[x.taskId];
+        const exists = tasks.some(t => t.id === x.taskId && t.status !== 'done');
+        row.append(el('div', 'wd-name', x.title));
+        row.append(el('div', 'muted set-hint', 'Wilma suggests ' + x.suggestion + (x.suggestion === 'defer' && x.deferTo ? ' to ' + fmtDate(x.deferTo) : '') + ' · ' + x.reason));
+        if (done || !exists) { row.append(badge(done ? (done === 'keep' ? 'Kept' : done === 'defer' ? 'Deferred' : 'Dropped') : 'Already handled', 'repeat')); }
+        else {
+          const btns = el('div', 'wx-fb-row');
+          const triage = async (choice) => {
+            try {
+              const prevTask = Object.assign({}, tasks.find(t => t.id === x.taskId) || {});
+              await api('triage', { id: x.taskId, choice, deferTo: x.deferTo });
+              weekly.triaged = Object.assign({}, weekly.triaged, { [x.taskId]: choice });
+              if (choice === 'drop') {
+                tasks = tasks.filter(t => t.id !== x.taskId); render();
+                showUndo('Dropped "' + x.title + '".', () => api('restore', { task: prevTask }));
+              } else { load(); render(); showStatus(choice === 'defer' ? 'Deferred.' : 'Kept.'); }
+            } catch (err) { showStatus(err.message, true); }
+          };
+          [['keep', 'Keep'], ['defer', 'Defer' + (x.deferTo ? ' to ' + fmtDate(x.deferTo) : ' a week')], ['drop', 'Drop']].forEach(([c, l]) =>
+            btns.append(button(l, () => triage(c), x.suggestion === c ? 'primary small' : 'ghost small')));
+          row.append(btns);
+        }
+        tc.append(row);
+      });
+      list.append(tc);
+    }
+    if (d.decisions && d.decisions.length) {
+      const dc = el('section', 'card');
+      dc.append(el('h3', 'b-title', 'Decisions this week'));
+      d.decisions.forEach(x => {
+        const t = tasks.find(tt => tt.id === x.taskId && tt.status !== 'done');
+        const row = el('div', 'mem-row');
+        row.append(el('div', 'mem-text', x.title + (x.due ? ' · by ' + fmtDate(x.due) : '')));
+        if (t) row.append(button('🧭 Decide', () => openDecision(t), 'ghost small'));
+        dc.append(row);
+      });
+      list.append(dc);
+    }
+    if (d.days && d.days.length) {
+      const days = el('section', 'card');
+      days.append(el('h3', 'b-title', 'Day by day'));
+      d.days.forEach(x => {
+        const r2 = el('div', 'ev');
+        const lab = el('div', 'ev-time'); lab.append(el('div', '', x.label), badge(x.load, x.load === 'heavy' ? 'overdue' : x.load === 'light' ? 'repeat' : ''));
+        const body = el('div'); (x.items || []).forEach(i => body.append(el('div', '', i)));
+        if (!x.items || !x.items.length) body.append(el('div', 'muted', 'Nothing scheduled'));
+        r2.append(lab, body); days.append(r2);
+      });
+      list.append(days);
+    }
+    const more = el('section', 'card');
+    sec(more, 'Follow-ups', d.followUps); sec(more, 'Looking further ahead', d.ahead); sec(more, 'Done last week 🎉', d.wins);
+    if (more.childNodes.length) list.append(more);
+  }
+
+  // ---------- Search ----------
+  function renderSearch(list) {
+    const el = elx;
+    const box = el('input', 'search-input'); box.type = 'search'; box.placeholder = 'Search tasks, calendar, memory, wardrobe, trips…'; box.value = searchQ;
+    box.addEventListener('input', () => {
+      searchQ = box.value; searchRemote = null;
+      clearTimeout(searchTimer);
+      const pos = box.selectionStart; render();
+      const b2 = $('.search-input'); if (b2) { b2.focus(); b2.setSelectionRange(pos, pos); }
+      if (searchQ.trim().length >= 3) searchTimer = setTimeout(async () => {
+        try { const q0 = searchQ; const r2 = await api('search', { q: q0 }); if (q0 === searchQ) { searchRemote = r2; render(); const b3 = $('.search-input'); if (b3) { b3.focus(); b3.setSelectionRange(b3.value.length, b3.value.length); } } }
+        catch (e) { /* offline: local results only */ }
+      }, 450);
+    });
+    list.append(box);
+    setTimeout(() => { const b2 = $('.search-input'); if (b2 && document.activeElement !== b2) b2.focus(); }, 50);
+    const q = searchQ.trim().toLowerCase();
+    if (q.length < 2) { empty(list, 'Type at least 2 letters.'); return; }
+    const has = (...xs) => xs.filter(Boolean).join(' ').toLowerCase().indexOf(q) >= 0;
+    let count = 0;
+    const section = (title) => { const h = el('h2', 'group-title', title); list.append(h); };
+    const openT = tasks.filter(t => t.status !== 'done' && has(t.title, t.details, t.waitingOn, t.category));
+    if (openT.length) { group('Tasks', openT.sort(sortTasks).slice(0, 15), list); count += openT.length; }
+    const doneT = tasks.filter(t => t.status === 'done' && has(t.title, t.details)).slice(0, 8);
+    if (doneT.length) { group('Completed', doneT, list); count += doneT.length; }
+    const evs = (events || []).filter(e => has(e.title, e.location, e.notes));
+    const remoteEvs = searchRemote ? searchRemote.events.filter(e => !evs.some(x => x.id === e.id && x.date === e.date)) : [];
+    if (evs.length || remoteEvs.length) {
+      section('Calendar'); count += evs.length + remoteEvs.length;
+      const c = el('section', 'card');
+      evs.concat(remoteEvs).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 25).forEach(e => {
+        const row = el('div', 'ev' + (e.editable ? ' editable' : ''));
+        row.append(el('div', 'ev-time', fmtDate(e.date)), el('div', '', (e.time ? e.time + ' · ' : '') + e.title + (e.location ? ' · ' + e.location : '')));
+        if (e.editable) row.addEventListener('click', () => openEvent(e));
+        c.append(row);
+      });
+      list.append(c);
+    }
+    const linkCard = (title, rows, view, onGo) => {
+      if (!rows.length) return;
+      section(title); count += rows.length;
+      const c = el('section', 'card');
+      rows.slice(0, 12).forEach(([main, sub]) => {
+        const row = el('div', 'mem-row search-hit'); const t = el('div', 'mem-text'); t.append(el('div', '', main)); if (sub) t.append(el('div', 'muted set-hint', sub));
+        row.append(t, el('span', 'muted', '›')); row.addEventListener('click', () => { if (onGo) onGo(); go(view); }); c.append(row);
+      });
+      list.append(c);
+    };
+    linkCard('Memory', (memory && memory.items || []).filter(m => has(m.subject, m.detail)).map(m => [m.subject, m.detail + (m.date ? ' · ' + m.date.replace(/^0000-/, '') : '')]), 'memory', () => { memQuery = searchQ; });
+    linkCard('Wardrobe', (wardrobe || []).filter(w => has(w.name, w.color, w.notes, w.category)).map(w => [w.name, [w.category, w.color].filter(Boolean).join(' · ')]), 'wardrobe');
+    const tripHits = [];
+    (trips || []).forEach(t => { if (has(t.name, t.destination)) tripHits.push([t.name, fmtDate(t.startDate)]); (t.segments || []).forEach(sg => { if (has(sg.title, sg.provider, sg.confirmation, sg.address)) tripHits.push([sg.title, t.name + (sg.confirmation ? ' · Conf ' + sg.confirmation : '')]); }); });
+    linkCard('Trips', tripHits, 'trips');
+    linkCard('Maintenance', (maint && maint.items || []).filter(i => has(i.title, i.details)).map(i => [i.title, 'Next ' + fmtDate(i.due) + (i.lastDone ? ' · last done ' + fmtDate(i.lastDone) : '')]), 'maintenance');
+    if (searchRemote && searchRemote.archived.length) {
+      section('Archived tasks'); count += searchRemote.archived.length;
+      const c = el('section', 'card');
+      searchRemote.archived.forEach(a => c.append(el('div', 'mem-row', a.title + (a.completedAt ? ' · done ' + new Date(a.completedAt).toLocaleDateString() : ''))));
+      list.append(c);
+    }
+    if (!count) empty(list, searchRemote || q.length < 3 ? 'No matches.' : 'Searching…');
+  }
+
+  // ---------- Calendar month view ----------
+  function monthKey(d) { return d.slice(0, 7); }
+  async function loadMonth(key) {
+    monthEvents[key] = 'loading';
+    const [y, m] = key.split('-').map(Number);
+    const first = key + '-01', last = key + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+    try { monthEvents[key] = (await api('eventsRange', { from: first, to: last })).events; }
+    catch (err) { monthEvents[key] = []; showStatus(err.message, true); }
+    if (tab === 'calendar') render();
+  }
+  function renderMonth(list) {
+    const el = elx;
+    calMonth = calMonth || monthKey(today);
+    calDay = calDay || today;
+    const [y, m] = calMonth.split('-').map(Number);
+    const nav = el('div', 'month-nav');
+    const shift = (n) => { const d = new Date(y, m - 1 + n, 1); calMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); render(); };
+    nav.append(button('‹', () => shift(-1), 'ghost small'), el('div', 'month-title', new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })), button('›', () => shift(1), 'ghost small'));
+    list.append(nav);
+    const evs = monthEvents[calMonth];
+    if (!evs || evs === 'loading') { if (!evs) loadMonth(calMonth); empty(list, 'Loading…'); return; }
+    const byDay = {}; evs.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
+    const grid = el('div', 'month-grid');
+    ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(d => grid.append(el('div', 'month-dow', d)));
+    const startDow = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
+    for (let i = 0; i < startDow; i++) grid.append(el('div', 'month-cell blank'));
+    for (let d = 1; d <= days; d++) {
+      const ds = calMonth + '-' + String(d).padStart(2, '0');
+      const cell = el('button', 'month-cell' + (ds === today ? ' today' : '') + (ds === calDay ? ' sel' : ''));
+      cell.type = 'button';
+      cell.append(el('span', 'month-num', String(d)));
+      const n = (byDay[ds] || []).length;
+      if (n) { const dots = el('span', 'month-dots'); for (let k = 0; k < Math.min(n, 3); k++) dots.append(el('i')); cell.append(dots); }
+      cell.addEventListener('click', () => { calDay = ds; render(); });
+      grid.append(cell);
+    }
+    list.append(grid);
+    const sel = byDay[calDay] || [];
+    if (monthKey(calDay) === calMonth) {
+      if (sel.length) eventsCard(list, sel, calDay === today ? 'Today · ' + fmtDate(calDay) : fmtDate(calDay));
+      else empty(list, 'Nothing on ' + fmtDate(calDay) + '.');
+    }
+  }
+
+  // ---------- Help ----------
+  function renderHelp(list) {
+    const el = elx;
+    const sections = [
+      ['Getting things to Wilma', ['Forward or CC emails to Wilma\'s Gmail. A note on top ("remind me Friday", "waiting on this", "remember this") is treated as an instruction.',
+        'Type or speak (🎙) in "Ask or tell Wilma": "move the dentist to Friday at 3", "what\'s on next week?", "I paid the water bill".',
+        'Share photos of flyers, screenshots, links or PDFs to Wilma from any app\'s Share menu.',
+        'Brain dump on the Tomorrow screen: type everything on your mind and Wilma sorts it.']],
+      ['Gestures & shortcuts', ['Swipe a task right to complete it, left to snooze it until tomorrow.', 'Undo appears for a few seconds after completing, snoozing or deleting.',
+        'Long-press the Wilma app icon for Ask Wilma, Tomorrow, Weather & wear and Calendar.', '⌕ searches everything; ↻ refreshes; ⚙ opens settings and costs.']],
+      ['Your day', ['Morning: briefing on the Today tile and a notification.', 'Evening: "Tomorrow is handled", with outfit to lay out, bag checklist and brain dump.',
+        'Sunday: Week ahead, with one-tap keep / defer / drop for stale tasks.']],
+      ['Tiles', ['Today: briefing, schedule and what\'s due.', 'Weather & wear: forecast, outfit advice, selfie review, locations.', 'Calendar: list or month view; tap an event to edit.',
+        'Upcoming / Waiting on / Done: your lists.', 'Trips: bookings, confirmation numbers, packing lists.', 'Memory: people, birthdays, sizes, expiry dates; import birthdays from contacts.',
+        'Decisions: briefs with options and a recommendation.', 'Maintenance: home, car and health schedule with "last done".', 'Wardrobe: built from outfit selfies.']],
+      ['If something looks wrong', ['The light next to WILMA turns amber with the reason (e.g. Claude credit ran out). Tap it.',
+        'Changes made without signal are saved and sync automatically.', 'Emails Wilma can\'t process after 3 tries get the Gmail label wilma/skipped.',
+        'Weekly backups of your data are in the "Wilma — Backups" spreadsheet (link in Settings).']]
+    ];
+    sections.forEach(([title, items]) => {
+      const c = el('section', 'card help'); c.append(el('h3', 'b-title', title));
+      const ul = el('ul', 'b-list'); items.forEach(i => ul.append(el('li', '', i))); c.append(ul); list.append(c);
+    });
+  }
+
   // ---------- Settings: usage & costs, models, schedule ----------
   const MODEL_LABEL = { 'claude-opus-5-5': 'Best · Opus 5.5', 'claude-sonnet-5-5': 'Balanced · Sonnet 5.5 (≈½ cost)', 'claude-haiku-5-5': 'Economy · Haiku 5.5 (≈¹⁄₄₀ cost)' };
   const MODEL_FACTOR = { 'claude-opus-5-5': 1, 'claude-sonnet-5-5': 0.5, 'claude-haiku-5-5': 0.025 };
@@ -1364,6 +1654,9 @@
     ap.addEventListener('change', () => saveSettings({ prefs: { airportHours: Number(ap.value) } }));
     sc.append(settingRow('Head-to-airport alert', ap));
     sc.append(settingRow('Push notifications', button('Manage', () => $('#bellBtn').click(), 'ghost small')));
+    const we = el('input'); we.type = 'checkbox'; we.checked = !!pr.weeklyEmail;
+    we.addEventListener('change', () => saveSettings({ prefs: { weeklyEmail: we.checked } }, we.checked ? 'Week ahead will also be emailed.' : 'Week ahead: app only.'));
+    sc.append(settingRow('Also email the Week ahead', we, 'It always appears in the app on Sunday afternoon.'));
     const ts = el('select');
     [['1', 'Normal'], ['1.12', 'Large'], ['1.25', 'Extra large']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; ts.append(o); });
     ts.value = store.get('textScale') || '1';
@@ -1377,6 +1670,13 @@
     const h = settingsData.health || { ok: true, issues: [] };
     if (h.ok) st.append(el('p', '', '● All systems normal'));
     else h.issues.forEach(i => st.append(el('p', 'error', i.label + ': ' + i.message)));
+    const bk = settingsData.backup || {};
+    const bl = el('div', 'set-label'); bl.append(el('div', '', 'Weekly backup'), el('div', 'muted set-hint', bk.last ? 'Last backup ' + fmtDate(bk.last) + ' · 6 weeks kept' : 'First backup runs this Sunday'));
+    const brow = el('div', 'set-row'); brow.append(bl);
+    if (bk.url) { const a = el('a', 'ghost-link', 'Open'); a.href = bk.url; a.target = '_blank'; a.rel = 'noopener'; brow.append(a); }
+    st.append(brow);
+    st.append(el('p', 'muted set-hint', 'Skylight: Wilma checks she can still reach the calendar Skylight syncs from, but can\'t see inside Skylight itself. If events stop appearing on the frame while this says normal, open the Skylight app → Calendar → sync settings and re-select the calendar.'));
+    st.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
     st.append(settingRow('Lock Wilma on this device', button('Lock', () => $('#logoutBtn').click(), 'ghost small'), 'You\'ll need the access code to open it again.'));
     list.append(st);
   }
@@ -1805,6 +2105,7 @@
     loadHome();
   });
   $('#settingsBtn').addEventListener('click', () => go('settings'));
+  $('#searchBtn').addEventListener('click', () => go('search'));
 
   // ---------- Manual add ----------
   $('#moreBtn').addEventListener('click', () => {
@@ -1829,7 +2130,17 @@
       tasks.push(data.task);
       form.reset(); form.hidden = true;
       render(); showStatus('Added.');
-    } catch (err) { showStatus(err.message, true); }
+    } catch (err) {
+      if (isNetErr(err)) {
+        const params = { title: f.title.value, details: f.details.value, due: f.due.value, category: f.category.value, priority: f.priority.value,
+          waitingOn: f.waitingOn.value, repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked, source: manualSource || undefined };
+        enqueue('add', params);
+        tasks.push(Object.assign({ id: 'offline-' + Date.now(), status: params.waitingOn ? 'waiting' : 'open', source: 'added offline' }, params));
+        form.reset(); form.hidden = true; render();
+        return showStatus('Saved offline. It will sync when you\'re back online.');
+      }
+      showStatus(err.message, true);
+    }
   });
 
   // ---------- Ask Wilma ----------
@@ -1839,24 +2150,44 @@
   function renderReply(busy) {
     const box = $('#askReply');
     box.replaceChildren();
-    const last = chat.slice(-2);
-    if (!last.length && !busy) { box.hidden = true; return; }
+    const recent = chat.filter(m => m.at && m.at > replyHiddenAt && Date.now() - m.at < 3 * 3600e3);
+    const last = showHistory ? chat : recent.slice(-2);
+    if (!last.length && !busy && !showHistory) { box.hidden = true; return; }
     box.hidden = false;
+    let lastDay = '';
     last.forEach(m => {
+      if (showHistory && m.at) {
+        const day = new Date(m.at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        if (day !== lastDay) { box.append(elx('div', 'b-title chat-day', day)); lastDay = day; }
+      }
       const p = document.createElement('p');
       p.className = m.role === 'user' ? 'you' : 'wilma';
       p.textContent = m.text;
       box.append(p);
     });
+    box.classList.toggle('history', showHistory);
     if (busy) {
       const p = document.createElement('p'); p.className = 'wilma thinking';
       p.textContent = 'Working on it';
       box.append(p);
     }
-    const close = document.createElement('button');
-    close.type = 'button'; close.className = 'ghost small reply-close'; close.textContent = 'Clear';
-    close.addEventListener('click', () => { chat = []; renderReply(false); });
-    if (!busy) box.append(close);
+    if (!busy) {
+      const tools = elx('div', 'reply-tools');
+      const hist = elx('button', 'ghost small', showHistory ? 'Hide history' : 'History (' + chat.filter(m => m.role === 'user').length + ')');
+      hist.type = 'button'; hist.addEventListener('click', () => { showHistory = !showHistory; renderReply(false); if (showHistory) box.scrollTop = box.scrollHeight; });
+      const close = elx('button', 'ghost small', showHistory ? 'Clear history' : 'Close');
+      close.type = 'button';
+      close.addEventListener('click', () => {
+        if (showHistory) {
+          if (!confirm('Delete your Ask Wilma history on this device?')) return;
+          chat = []; saveChat(); showHistory = false;
+        } else {
+          replyHiddenAt = Date.now(); store.set('replyHidden', String(replyHiddenAt));
+        }
+        renderReply(false);
+      });
+      tools.append(hist, close); box.append(tools);
+    }
   }
 
   function renderAttachments() {
@@ -1875,21 +2206,24 @@
 
   async function askWilma(message) {
     if (!message && !attachments.length) return;
-    const history = chat.slice(-8);
+    // context: only the recent conversation (last 3 hours), so old chats don't confuse new requests
+    const history = chat.filter(m => m.at && Date.now() - m.at < 3 * 3600e3).slice(-8).map(m => ({ role: m.role, text: m.text }));
     const sending = attachments;
-    chat.push({ role: 'user', text: message || ('Shared ' + sending.map(a => a.name).join(', ')) });
+    showHistory = false;
+    chat.push({ role: 'user', text: message || ('Shared ' + sending.map(a => a.name).join(', ')), at: Date.now() });
     attachments = []; renderAttachments();
     askInput.value = ''; askInput.disabled = true;
     renderReply(true);
     try {
       const data = await api('ask', { message, history, attachments: sending });
-      chat.push({ role: 'assistant', text: data.reply });
+      chat.push({ role: 'assistant', text: data.reply, at: Date.now() });
       if (data.changed) { events = null; memory = null; trips = null; maint = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
     } catch (err) {
-      chat.push({ role: 'assistant', text: '⚠ ' + err.message });
+      chat.push({ role: 'assistant', text: '⚠ ' + err.message, at: Date.now() });
       attachments = sending; renderAttachments();
     }
     askInput.disabled = false;
+    saveChat();
     renderReply(false);
   }
 
@@ -2075,6 +2409,7 @@
     if (h.memory) memory = h.memory;
     if (h.trips) trips = h.trips;
     if (h.wardrobe) wardrobe = h.wardrobe;
+    if (h.weekly !== undefined) weekly = h.weekly;
   }
   async function loadHome() {
     $('#refreshBtn').classList.add('spin');
@@ -2083,9 +2418,10 @@
       applyHome(h);
       try { localStorage.setItem('wilma.home', JSON.stringify(h)); } catch (e) { /* storage full or unavailable */ }
       render();
+      flushQueue();
     } catch (err) {
       if (/access code/i.test(err.message)) return showLogin(err.message);
-      showStatus(err.message, true);
+      showStatus(isNetErr(err) ? 'Offline: showing your last saved copy.' : err.message, true);
     }
     $('#refreshBtn').classList.remove('spin');
   }
@@ -2109,6 +2445,7 @@
     if (pushSupported) currentSubscription().then(sub => $('#bellBtn').classList.toggle('on', !!sub)).catch(() => {});
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     loadHome();
+    renderReply(false);
   }
 
   setInterval(() => { if (!document.hidden && code) load(); }, 120000);

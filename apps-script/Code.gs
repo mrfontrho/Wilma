@@ -789,6 +789,7 @@ function latestBriefing_() {
 function weeklyReview() {
   runJob_('weeklyReview', weeklyReview_);
   try { housekeeping_(); } catch (e) { log_('wilma', 'error', '', 'Housekeeping: ' + e.message); }
+  try { weeklyBackup_(); } catch (e) { log_('wilma', 'error', '', 'Backup: ' + e.message); }
 }
 
 /**
@@ -833,32 +834,13 @@ function housekeeping_() {
 }
 
 function weeklyReview_() {
-  const events = upcomingEvents_(14);
-  const tasks = readTasks_();
-  const open = tasks.filter(t => t.status !== 'done');
-  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-  const doneThisWeek = tasks.filter(t => t.status === 'done' && t.completedAt >= weekAgo);
-
-  const prompt = [
-    'Today is ' + today_() + '. Write the user\'s Sunday "Week Ahead" plan. Structure:',
-    '1. A 2-3 sentence overview: busiest days, biggest commitments, anything unusual.',
-    '2. "Decisions to make" — with deadlines.',
-    '3. "Priorities this week" — the 3-5 outcomes that would make this a good week, drawn from tasks and events.',
-    '4. "Day by day" — Monday to Sunday: events with times, plus which tasks fit best on lighter days.',
-    '5. "Follow-ups" — everything the user is waiting on, and when to chase.',
-    '6. "Defer or drop?" — overdue or stale tasks to reschedule, delegate or delete. Be candid.',
-    '7. "Looking further ahead" — items in the following week that need prep now.',
-    '8. "Done last week" — a short list of wins.',
-    'Point out conflicts, overloaded days and travel/logistics gaps.',
-    BRIEFING_STYLE.replace('%BOARD%', prop_('BOARD_URL', '(set BOARD_URL)')),
-    '', 'EVENTS (next 14 days):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, allDay: e.allDay, location: e.location, calendar: e.calendar }))),
-    '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_)),
-    '', 'COMPLETED LAST 7 DAYS:', JSON.stringify(doneThisWeek.map(t => t.title))
-  ].join('\n');
-
-  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 12000, 'weekly-review');
-  sendBriefing_('🗓️ Week Ahead — ' + fmt_(new Date(), 'MMM d'), html);
-  log_('wilma', 'review', '', 'Weekly review sent');
+  const rec = buildWeeklyReview_();
+  const stale = (rec.data.stale || []).length;
+  try {
+    notify_('🗓️ Your week ahead is ready', rec.data.overview.slice(0, 160) + (stale ? '\n' + stale + ' task' + (stale === 1 ? '' : 's') + ' to triage' : ''),
+      { url: './?tab=week', tag: 'weekly' });
+  } catch (e) { /* push not set up */ }
+  if (prop_('WEEKLY_EMAIL', 'false') === 'true') { try { sendWeeklyEmail_(rec); } catch (e) { /* email optional */ } }
 }
 
 // Kept so a trigger created by an earlier version still works.
@@ -905,6 +887,25 @@ function handle_(p) {
         return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_() });
       case 'home':
         return json_(Object.assign({ ok: true }, homeData_()));
+      case 'weekly': {
+        const w = latestWeeklyReview_(); if (w) delete w._row;
+        return json_({ ok: true, review: w });
+      }
+      case 'weeklyNow':
+        return json_({ ok: true, review: buildWeeklyReview_() });
+      case 'triage': {
+        // keep / defer / drop a stale task from the weekly review
+        let res = { ok: true };
+        if (p.choice === 'defer') res = mutate_({ action: 'update', id: p.id, due: p.deferTo || fmt_(new Date(Date.now() + 7 * 864e5)), snoozeUntil: '' });
+        else if (p.choice === 'drop') res = mutate_({ action: 'delete', id: p.id });
+        if (res.ok === false) return json_(res);
+        markTriaged_(p.id, p.choice);
+        return json_({ ok: true, task: res.task || null });
+      }
+      case 'search':
+        return json_(Object.assign({ ok: true }, search_(p.q)));
+      case 'eventsRange':
+        return json_({ ok: true, events: eventsRange_(p.from, p.to) });
       case 'settings':
         return json_(Object.assign({ ok: true }, settings_()));
       case 'settingsSave':
@@ -1042,7 +1043,8 @@ function homeData_() {
     maintenance: safe_(maintenanceSummary_, null),
     memory: safe_(() => ({ items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60) }), null),
     trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); return t; }), null),
-    wardrobe: safe_(() => readWardrobe_().map(strip), null)
+    wardrobe: safe_(() => readWardrobe_().map(strip), null),
+    weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null)
   };
 }
 
