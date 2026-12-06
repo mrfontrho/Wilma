@@ -28,7 +28,8 @@ function friendlyError_(msg) {
   if (/Claude API error 429|rate_limit|spend limit/i.test(m)) return 'Claude usage limit reached (rate or monthly spend limit). Check limits at console.anthropic.com.';
   if (/Claude API error 5\d\d|overloaded/i.test(m)) return 'Claude was temporarily unavailable. Wilma will retry automatically.';
   if (/Calendar not found|CALENDAR_ID/i.test(m)) return 'Wilma cannot find the calendar. Check CALENDAR_ID in Script Properties.';
-  if (/authorization is required|Authorization is required|permission/i.test(m)) return 'Google needs Wilma to be re-authorized. Open the Apps Script editor and run setup once.';
+  if (/authorization is required/i.test(m)) return 'Google needs Wilma to be re-authorized. Open the Apps Script editor and run setup once.';
+  if (/permission/i.test(m)) return 'Google refused an action Wilma tried (a permission problem): ' + m.slice(0, 160);
   return m.slice(0, 300);
 }
 
@@ -43,6 +44,7 @@ function runJob_(job, fn) {
     return result;
   } catch (e) {
     rec.lastError = friendlyError_(e && e.message);
+    rec.detail = String(e && e.message || '').slice(0, 240);
     rec.errorAt = nowIso_();
     saveHealth_(job, rec);
     try { log_('wilma', 'error', '', (JOBS[job] ? JOBS[job].label : job) + ': ' + (e && e.message)); } catch (ignore) { /* sheet unavailable */ }
@@ -74,7 +76,7 @@ function healthSummary_() {
     const rec = healthRecord_(job);
     if (!rec.lastRun) return;                       // never run yet (e.g. just upgraded)
     if (rec.lastError && (!rec.lastOk || rec.errorAt > rec.lastOk)) {
-      issues.push({ job: job, label: JOBS[job].label, message: rec.lastError, since: rec.errorAt });
+      issues.push({ job: job, label: JOBS[job].label, message: rec.lastError, detail: rec.detail || '', since: rec.errorAt });
       return;
     }
     const lastOk = rec.lastOk ? new Date(rec.lastOk).getTime() : 0;

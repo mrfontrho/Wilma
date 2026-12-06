@@ -1957,7 +1957,10 @@
     st.append(el('h3', 'b-title', 'System status'));
     const h = settingsData.health || { ok: true, issues: [] };
     if (h.ok) st.append(el('p', '', '● All systems normal'));
-    else h.issues.forEach(i => st.append(el('p', 'error', i.label + ': ' + i.message)));
+    else h.issues.forEach(i => {
+      st.append(el('p', 'error', i.label + ': ' + i.message));
+      if (i.detail && i.detail !== i.message) st.append(el('p', 'muted set-hint', 'Google said: ' + i.detail));
+    });
     const bk = settingsData.backup || {};
     const bl = el('div', 'set-label'); bl.append(el('div', '', 'Weekly backup'), el('div', 'muted set-hint', bk.last ? 'Last backup ' + fmtDate(bk.last) + ' · 6 weeks kept' : 'First backup runs this Sunday'));
     const brow = el('div', 'set-row'); brow.append(bl);

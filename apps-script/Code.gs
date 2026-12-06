@@ -374,7 +374,6 @@ function processInbox_() {
   const props = PropertiesService.getScriptProperties();
   const seen = JSON.parse(props.getProperty('INBOX_SEEN') || '{}');     // threadId -> last handled message id
   const fails = JSON.parse(props.getProperty('INBOX_FAILS') || '{}');   // messageId -> failed attempts
-  const me = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
   try {
     const label = GmailApp.getUserLabelByName(PROCESSED_LABEL) || GmailApp.createLabel(PROCESSED_LABEL);
     // Optional cost saver (Settings): leave Gmail's Promotions & Social tabs unprocessed
@@ -390,9 +389,10 @@ function processInbox_() {
       if (seen[id] === lastId) continue;                                   // nothing new
       if (!seen[id] && thread.getLabels().some(l => l.getName() === PROCESSED_LABEL)) { seen[id] = lastId; continue; } // handled by an earlier version
       if (Date.now() - started > 4.5 * 60 * 1000) break;                   // stay under Apps Script's 6-minute limit
-      // Messages after the last one handled (max 3), ignoring anything Wilma sent herself
+      // Messages after the last one handled (max 3). Messages Wilma sent herself aren't in her inbox, so
+      // isInInbox() skips them without needing any extra Google permission.
       const fromIdx = seen[id] ? msgs.findIndex(m => m.getId() === seen[id]) + 1 : msgs.length - 1;
-      const fresh = msgs.slice(Math.max(fromIdx, msgs.length - 3)).filter(m => String(m.getFrom()).toLowerCase().indexOf(me) < 0 || !me);
+      const fresh = msgs.slice(Math.max(fromIdx, msgs.length - 3)).filter(m => m.isInInbox());
       if ((fails[lastId] || 0) >= 3) {
         thread.addLabel(GmailApp.getUserLabelByName('wilma/skipped') || GmailApp.createLabel('wilma/skipped'));
         log_('wilma', 'skipped', '', 'Gave up on email "' + thread.getFirstMessageSubject() + '" after 3 failed attempts');
