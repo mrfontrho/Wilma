@@ -949,3 +949,13 @@ body.wl-open { overflow: hidden; }
 .quick:has(.ask-input.open) { grid-template-columns: 1fr; }
 .quick:has(.ask-input.open) #moreBtn { display: none; }
 @media (prefers-reduced-motion: reduce) { .ask-input textarea { transition: none; } }
+
+/* Trip places */
+.places { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.place-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.place-row:first-of-type { border-top: 0; }
+.place-ic { width: 20px; color: var(--accent); flex: 0 0 auto; }
+.place-info { flex: 1; min-width: 0; word-break: break-word; }
+.place-acts { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.place-add { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
+@media (min-width: 560px) { .place-add { grid-template-columns: 1fr 1.6fr auto; } }

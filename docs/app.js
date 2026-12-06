@@ -2821,6 +2821,51 @@
     }
   }
 
+  const mapsSearch = (q) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+  const mapsDirections = (q) => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(q);
+  const PLACE_ICON = { airport: 'plane', station: 'train', hotel: 'hotel', car: 'car', place: 'pin' };
+  function placesBlock(t) {
+    const box = mk('div', 'places');
+    const head = mk('div', 'briefing-head');
+    head.append(mk('h4', 'b-title', 'Places'));
+    const addBtn = button('+ Place', () => { form.hidden = !form.hidden; if (!form.hidden) form.elements.label.focus(); }, 'ghost small');
+    head.append(addBtn); box.append(head);
+    const places = t.placesList || [];
+    if (!places.length) box.append(mk('p', 'muted small', 'Addresses from your bookings and calendar show here. Add an office, plant or venue with + Place.'));
+    places.forEach(pl => {
+      const row = mk('div', 'place-row');
+      const ic = mk('span', 'place-ic'); ic.append(svgEl(ICONS[PLACE_ICON[pl.kind]] ? PLACE_ICON[pl.kind] : 'pin', 17)); row.append(ic);
+      const info = mk('div', 'place-info');
+      info.append(mk('div', 'place-label', pl.label));
+      if (!pl.label.includes(pl.query)) info.append(mk('div', 'muted small', pl.query));
+      row.append(info);
+      const acts = mk('div', 'place-acts');
+      const m = mk('a', 'ghost-link small', 'Map'); m.href = mapsSearch(pl.query); m.target = '_blank'; m.rel = 'noopener';
+      const d = mk('a', 'ghost-link small', 'Directions'); d.href = mapsDirections(pl.query); d.target = '_blank'; d.rel = 'noopener';
+      acts.append(m, d);
+      if (pl.source === 'manual' && pl.id) {
+        const x = mk('button', 'chip-x', '×'); x.title = 'Remove place'; x.setAttribute('aria-label', 'Remove place');
+        x.addEventListener('click', () => {
+          t.placesList = places.filter(p => p !== pl); t.places = (t.places || []).filter(p => p.id !== pl.id); render();
+          saveInBackground('tripPlaceDelete', { id: t.id, placeId: pl.id });
+        });
+        acts.append(x);
+      }
+      row.append(acts); box.append(row);
+    });
+    const form = mk('form', 'place-add'); form.hidden = true;
+    form.innerHTML = '<input name="label" maxlength="80" placeholder="Name, e.g. Acme plant" aria-label="Place name"><input name="address" maxlength="300" required placeholder="Address" aria-label="Address"><button class="primary small" type="submit">Add</button>';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const label = form.elements.label.value.trim(), address = form.elements.address.value.trim();
+      if (!address) return;
+      t.placesList = places.concat([{ kind: 'place', label: label || address, query: address, source: 'manual' }]); render();
+      saveInBackground('tripPlaceAdd', { id: t.id, label, address }, { refresh: async () => { try { trips = (await api('trips')).trips; if (tab === 'trips') render(); } catch (e2) { /* keep */ } } });
+    });
+    box.append(form);
+    return box;
+  }
+
   function tripCard(t, isPast) {
     const card = mk('section', 'card trip');
     const head = mk('div', 'trip-head');
@@ -2882,6 +2927,9 @@
       });
       row.append(body, del); card.append(row);
     });
+
+    // Places: Google Maps links for the key addresses
+    if (!isPast) card.append(placesBlock(t));
 
     // Packing list
     if (!isPast) {

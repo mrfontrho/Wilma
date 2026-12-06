@@ -5,7 +5,7 @@
  * packing list uses typical weather for the destination and season.
  */
 
-const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep'];
+const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places'];
 const SEGMENT_COLUMNS = ['id', 'tripId', 'type', 'title', 'provider', 'number', 'confirmation', 'startDate', 'startTime',
   'endDate', 'endTime', 'from', 'to', 'address', 'details', 'sourceRef', 'createdAt'];
 const SEGMENT_TYPES = ['flight', 'hotel', 'car', 'train', 'other'];
@@ -46,6 +46,7 @@ function readTrips_() {
     t.startDate = cleanDate_(t.startDate); t.endDate = cleanDate_(t.endDate);
     try { t.packing = t.packing ? JSON.parse(t.packing) : null; } catch (e) { t.packing = null; }
     try { t.prep = t.prep ? JSON.parse(t.prep) : {}; } catch (e) { t.prep = {}; }
+    try { t.places = t.places ? JSON.parse(t.places) : []; } catch (e) { t.places = []; }
     return t;
   });
   const segs = rows_(segmentsSheet_()).map(s => {
@@ -163,6 +164,7 @@ function saveTrip_(trip) {
   const row = Object.assign({}, trip);
   row.packing = trip.packing ? JSON.stringify(trip.packing) : '';
   row.prep = trip.prep && Object.keys(trip.prep).length ? JSON.stringify(trip.prep) : '';
+  row.places = trip.places && trip.places.length ? JSON.stringify(trip.places) : '';
   delete row.segments;
   writeRow_(tripsSheet_(), TRIP_COLUMNS, row);
   if (!trip._row) trip._row = tripsSheet_().getLastRow();   // a new trip: later saves update this row
@@ -384,4 +386,67 @@ function travelReminders_(reminded) {
         s.title + ' departs ' + fmt_(new Date(dep), 'h:mm a') + (s.from ? ' from ' + s.from : ''), { url: './?tab=trips', tag: 'leave-' + s.id });
     }
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Places: key addresses for a trip, each opened in Google Maps (plain links: no API key)
+// ---------------------------------------------------------------------------
+
+/**
+ * Airports / stations, hotel, rental car pickup, addresses of calendar events during the trip (an office, a plant,
+ * a venue) and places the user added. Each has a label and the text to search for in Google Maps.
+ */
+function tripPlaces_(trip, events) {
+  const out = [];
+  const seen = {};
+  const add = (p) => {
+    const q = String(p.query || '').trim();
+    const k = q.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!q || seen[k]) return;
+    seen[k] = true;
+    out.push(Object.assign({ source: 'auto' }, p, { query: q }));
+  };
+  const segs = (trip.segments || []).slice().sort((a, b) => (a.startDate + (a.startTime || '') < b.startDate + (b.startTime || '') ? -1 : 1));
+  const legs = segs.filter(s => s.type === 'flight' || s.type === 'train');
+  const term = (code, type) => {
+    const c = String(code || '').trim();
+    if (!c) return '';
+    return type === 'flight' ? (/^[A-Z]{3}$/i.test(c) ? c.toUpperCase() + ' airport' : c + (/airport/i.test(c) ? '' : ' airport')) : c + (/station/i.test(c) ? '' : ' station');
+  };
+  legs.forEach((s, i) => {
+    if (i === 0 && s.from) add({ kind: s.type === 'flight' ? 'airport' : 'station', label: (s.type === 'flight' ? 'Departure airport' : 'Departure station') + ' · ' + s.from, query: term(s.from, s.type) });
+    if (s.to) add({ kind: s.type === 'flight' ? 'airport' : 'station', label: (i === legs.length - 1 && legs.length > 1 ? 'Home ' : 'Arrival ') + (s.type === 'flight' ? 'airport' : 'station') + ' · ' + s.to, query: term(s.to, s.type) });
+  });
+  const arrival = legs[0] && legs[0].to ? term(legs[0].to, legs[0].type) : (trip.destination || '');
+  segs.forEach(s => {
+    if (s.type === 'hotel') add({ kind: 'hotel', label: 'Hotel · ' + (s.provider || s.title), query: s.address || [s.title, trip.destination].filter(Boolean).join(', ') });
+    if (s.type === 'car') add({ kind: 'car', label: 'Rental car · ' + (s.provider || s.title), query: s.address || [s.provider || 'Rental car center', arrival ? 'near ' + arrival : ''].filter(Boolean).join(' ') });
+    if (s.type === 'other' && s.address) add({ kind: 'place', label: s.title, query: s.address });
+  });
+  (events || []).forEach(e => {
+    if (!e.location || e.date < trip.startDate || e.date > (trip.endDate || trip.startDate)) return;
+    if (/^(✈️|🚆|🏨|🚗)/.test(e.title)) return;   // Wilma's own booking entries
+    add({ kind: 'place', label: e.title + ' · ' + fmt_(new Date(e.start), 'EEE MMM d'), query: e.location });
+  });
+  if (!out.length && trip.destination) add({ kind: 'place', label: 'Destination · ' + trip.destination, query: trip.destination });
+  (trip.places || []).forEach(p => add({ kind: 'place', label: p.label, query: p.address, source: 'manual', id: p.id }));
+  return out;
+}
+
+function addTripPlace_(tripId, label, address) {
+  const trip = readTrips_().find(t => t.id === tripId);
+  if (!trip) throw new Error('Trip not found');
+  address = String(address || '').trim().slice(0, 300);
+  if (!address) throw new Error('Give an address or place name');
+  trip.places = (trip.places || []).concat([{ id: Utilities.getUuid().slice(0, 6), label: String(label || address).trim().slice(0, 80), address: address }]).slice(-20);
+  saveTrip_(trip);
+  return trip.places;
+}
+
+function deleteTripPlace_(tripId, placeId) {
+  const trip = readTrips_().find(t => t.id === tripId);
+  if (!trip) throw new Error('Trip not found');
+  trip.places = (trip.places || []).filter(p => p.id !== placeId);
+  saveTrip_(trip);
+  return trip.places;
 }

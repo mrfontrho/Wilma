@@ -567,7 +567,8 @@ function processThread_(thread, msg) {
       'Travel confirmations and itineraries (flights, hotels, rental cars, trains), forwarded or not, go in "travel": one item per',
       'flight leg / stay / rental — Wilma builds the trip, calendar entries, reminders, packing list and the airport parking/ride tasks',
       'from them, so do not duplicate them as events or tasks. You may add other genuine prep tasks the booking implies (e.g. "check',
-      'passport expiry" for an international trip, "arrange pet care") with sensible due dates.',
+      'passport expiry" for an international trip, "arrange pet care") with sensible due dates. If the email names a place you',
+      'will go on the trip (an office, plant, client site, venue) with an address, add it to "travel" as type "other" with that address.',
       '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
       'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
       'Date: ' + msg.getDate(), 'Subject: ' + msg.getSubject(), '',
@@ -1154,7 +1155,16 @@ function handle_(p) {
       case 'rememberBatch':
         return json_(Object.assign({ ok: true }, rememberBatch_(p.items)));
       case 'trips':
-        return json_({ ok: true, trips: readTrips_().map(t => { delete t._row; t.segments.forEach(s => delete s._row); return t; }), today: today_() });
+        return json_({ ok: true, trips: readTrips_().map(t => {
+          delete t._row; t.segments.forEach(s => delete s._row);
+          const upcoming = (t.endDate || t.startDate) >= today_();
+          t.placesList = tripPlaces_(t, upcoming ? safe_(() => eventsRange_(t.startDate, t.endDate || t.startDate), []) : []);
+          return t;
+        }), today: today_() });
+      case 'tripPlaceAdd':
+        addTripPlace_(p.id, p.label, p.address); return json_({ ok: true });
+      case 'tripPlaceDelete':
+        deleteTripPlace_(p.id, p.placeId); return json_({ ok: true });
       case 'packing': {
         const trip = readTrips_().find(t => t.id === p.id);
         if (!trip) return json_({ ok: false, error: 'Trip not found' });
@@ -1208,6 +1218,7 @@ function handle_(p) {
  */
 function homeData_() {
   const strip = o => { if (o && typeof o === 'object') delete o._row; return o; };
+  const homeEvents = safe_(() => upcomingEvents_(14), []);
   let weather = null;
   try {
     weather = weatherNow_();
@@ -1218,12 +1229,12 @@ function homeData_() {
   return {
     tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(),
     briefing: latestBriefing_(),
-    events: safe_(() => upcomingEvents_(14), []),
+    events: homeEvents,
     weather: weather,
     evening: { prep: safe_(eveningPrepLatest_, null), hour: eveningHour_() },
     maintenance: safe_(maintenanceSummary_, null),
     memory: safe_(() => { ensurePeopleMigrated_(); const people = peopleData_(); return { items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60), people: people }; }, null),
-    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); return t; }), null),
+    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); t.placesList = tripPlaces_(t, homeEvents); return t; }), null),
     wardrobe: safe_(() => readWardrobe_().map(strip), null),
     weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null),
     texts: safe_(pendingTexts_, [])
