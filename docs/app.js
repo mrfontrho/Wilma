@@ -159,7 +159,7 @@
       const data = await api('list');
       tasks = data.tasks; today = data.today || today; if (data.groundTasks) groundTasks = data.groundTasks;
       if (data.health) { health = data.health; renderHealth(); }
-      render();
+      bgRender();
     } catch (err) {
       if (/access code|signed out/i.test(err.message)) return signedOut(err.message);
       showStatus(err.message, true);
@@ -169,7 +169,7 @@
   async function loadBriefing() {
     try {
       briefing = (await api('briefing')).briefing || null;
-      if (tab === 'today' || tab === 'home') render();
+      if (tab === 'today' || tab === 'home') bgRender();
     } catch (err) { briefing = null; }
   }
 
@@ -224,7 +224,7 @@
   async function loadEvents() {
     try {
       events = (await api('events', { days: 14 })).events;
-      render();
+      bgRender();
     } catch (err) { showStatus(err.message, true); }
   }
 
@@ -599,7 +599,42 @@
     list.append(card);
   }
 
+  // Background refreshes (every 2 min, on return to the app, when data finishes loading) redraw the screen.
+  // Never let that wipe what the user is typing: wait while a field on the screen is focused, and carry typed
+  // text over to the redrawn screen.
+  const TEXT_FIELD = 'textarea, input:not([type]), input[type=text], input[type=search], input[type=email], input[type=tel], input[type=url], input[type=number]';
+  let renderPending = false;
+  function typingInList() {
+    const a = document.activeElement;
+    return !!(a && a.matches && a.matches(TEXT_FIELD) && $('#list').contains(a));
+  }
+  function fieldKey(f, counts) {
+    const sig = f.tagName + '|' + (f.name || f.placeholder || f.getAttribute('aria-label') || f.closest('section, form, details')?.className || '');
+    counts[sig] = (counts[sig] || 0) + 1;
+    return sig + '|' + counts[sig];
+  }
+  // For redraws triggered by background loads: wait while the user is typing on this screen, and keep typed text.
+  function bgRender() {
+    const view = VIEWS[tab] ? tab : 'home';
+    if (view === lastView && typingInList()) { renderPending = true; return; }
+    const list = $('#list');
+    const drafts = {};
+    if (view === lastView) {
+      const counts = {};
+      list.querySelectorAll(TEXT_FIELD).forEach(f => { const k = fieldKey(f, counts); if (f.dataset.typed && f.value) drafts[k] = f.value; });
+    }
+    render();
+    if (Object.keys(drafts).length) {
+      const counts = {};
+      list.querySelectorAll(TEXT_FIELD).forEach(f => { const k = fieldKey(f, counts); if (drafts[k] !== undefined && !f.value) { f.value = drafts[k]; f.dataset.typed = '1'; } });
+    }
+  }
+  // Redraws from the user's own actions happen at once.
   function render() {
+    renderPending = false;
+    renderNow();
+  }
+  function renderNow() {
     const list = $('#list');
     list.replaceChildren();
     const act_ = active();
@@ -1097,7 +1132,7 @@
   async function loadWeather() {
     weather = weather || { loading: true };
     try { weather = await api('weather'); } catch (err) { weather = { error: err.message }; }
-    if (tab === 'weather' || tab === 'home' || tab === 'tomorrow') render();
+    if (tab === 'weather' || tab === 'home' || tab === 'tomorrow') bgRender();
   }
 
   const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -1359,22 +1394,46 @@
   async function loadEvening() {
     evening = evening || { loading: true };
     try { evening = await api('evening'); } catch (err) { evening = { prep: null, hour: 20, error: err.message }; }
-    if (tab === 'tomorrow' || tab === 'home') render();
+    if (tab === 'tomorrow' || tab === 'home') bgRender();
   }
-  function checklist(card, title, items, key) {
-    if (!items || !items.length) return;
-    card.append(elx('h4', 'b-title', title));
+  // Tonight's bag / tonight lists: tick, edit (✎), remove (×) or add. Removed items teach Wilma what not to suggest.
+  function checklist(card, title, prep, listKey, key) {
+    const items = prep.data[listKey] = prep.data[listKey] || [];
+    const head = elx('div', 'cl-head');
+    head.append(elx('h4', 'b-title', title));
+    const save = (removed) => saveInBackground('eveningEdit', { list: listKey, items: items.slice(), removed: removed ? [removed] : [] });
+    const add = elx('button', 'ghost small', '+ Add'); add.type = 'button';
+    add.addEventListener('click', () => {
+      const v = (prompt('Add to "' + title + '"') || '').trim();
+      if (!v) return;
+      items.push(v.slice(0, 200)); save(); render();
+    });
+    head.append(add);
+    card.append(head);
     let ticks = {};
     try { ticks = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { /* storage unavailable */ }
+    const keepTicks = () => { try { localStorage.setItem(key, JSON.stringify(ticks)); } catch (e) { /* ignore */ } };
+    if (!items.length) card.append(elx('p', 'muted small cl-empty', 'Nothing here.'));
     items.forEach((it, i) => {
-      const lab = elx('label', 'check pack-item' + (ticks[i] ? ' done' : ''));
-      const cb = elx('input'); cb.type = 'checkbox'; cb.checked = !!ticks[i];
-      cb.addEventListener('change', () => {
-        ticks[i] = cb.checked; lab.classList.toggle('done', cb.checked);
-        try { localStorage.setItem(key, JSON.stringify(ticks)); } catch (e) { /* ignore */ }
-      });
+      const row = elx('div', 'cl-row');
+      const lab = elx('label', 'check pack-item' + (ticks[it] ? ' done' : ''));
+      const cb = elx('input'); cb.type = 'checkbox'; cb.checked = !!ticks[it];
+      cb.addEventListener('change', () => { ticks[it] = cb.checked; lab.classList.toggle('done', cb.checked); keepTicks(); });
       lab.append(cb, document.createTextNode(it));
-      card.append(lab);
+      const ed = elx('button', 'cl-btn', '✎'); ed.type = 'button'; ed.title = 'Edit'; ed.setAttribute('aria-label', 'Edit: ' + it);
+      ed.addEventListener('click', () => {
+        const v = prompt('Edit', it);
+        if (v === null) return;
+        const t = v.trim().slice(0, 200);
+        if (!t) { items.splice(i, 1); save(it); render(); showStatus('Removed. Wilma won\'t suggest that again.'); return; }
+        if (t === it) return;
+        if (ticks[it]) { ticks[t] = true; delete ticks[it]; keepTicks(); }
+        items[i] = t; save(); render();
+      });
+      const del = elx('button', 'chip-x cl-btn', '×'); del.type = 'button'; del.title = 'Not relevant: remove'; del.setAttribute('aria-label', 'Remove: ' + it);
+      del.addEventListener('click', () => { items.splice(i, 1); save(it); render(); showStatus('Removed. Wilma won\'t suggest that again.'); });
+      row.append(lab, ed, del);
+      card.append(row);
     });
   }
   // What to wear tomorrow: the live day (tap to adjust) once the forecast is loaded, else last night's snapshot
@@ -1424,8 +1483,8 @@
       tomorrowWear(list, prep.date, prep.wear);
 
       const k = el('section', 'card');
-      checklist(k, 'Pack your bag', d.bag, 'wilma.bag.' + prep.date);
-      checklist(k, 'Tonight', d.tonight, 'wilma.tonight.' + prep.date);
+      checklist(k, 'Pack your bag', prep, 'bag', 'wilma.bag.' + prep.date);
+      checklist(k, 'Tonight', prep, 'tonight', 'wilma.tonight.' + prep.date);
       if (d.dueTomorrow && d.dueTomorrow.length) {
         k.append(el('h4', 'b-title', 'Due tomorrow'));
         const dl = el('ul', 'b-list'); d.dueTomorrow.forEach(t => dl.append(el('li', '', t))); k.append(dl);
@@ -1545,7 +1604,7 @@
   async function loadMaint() {
     maint = maint || { loading: true };
     try { maint = await api('maintenance'); } catch (err) { maint = { items: [], log: [], profile: null, error: err.message }; }
-    if (tab === 'maintenance' || tab === 'home') render();
+    if (tab === 'maintenance' || tab === 'home') bgRender();
   }
   function maintQuestionnaire(profile) {
     const el = elx;
@@ -1657,7 +1716,7 @@
   async function loadWeekly() {
     weekly = weekly || null;
     try { weekly = (await api('weekly')).review || null; } catch (err) { weekly = null; }
-    if (tab === 'week' || tab === 'home') render();
+    if (tab === 'week' || tab === 'home') bgRender();
   }
   // "What Wilma did": last 7 days of her own work, so you can see (and trust) the automation
   let activity = null;
@@ -2022,7 +2081,7 @@
   const money = (n) => n >= 1 ? '$' + n.toFixed(2) : n >= 0.01 ? '$' + n.toFixed(2) : n > 0 ? '<$0.01' : '$0.00';
   async function loadSettings() {
     try { settingsData = await api('settings'); } catch (err) { settingsData = { error: err.message }; }
-    if (tab === 'settings') render();
+    if (tab === 'settings') bgRender();
   }
   async function saveSettings(patch, msg) {
     try { settingsData = Object.assign({ }, settingsData, await api('settingsSave', patch)); showStatus(msg || 'Saved.'); render(); }
@@ -2527,7 +2586,7 @@
 
   async function loadMemory() {
     try { memory = await api('memory'); } catch (err) { memory = { items: [], upcoming: [] }; showStatus(err.message, true); }
-    if (tab === 'memory' || tab === 'people' || tab === 'home') render();
+    if (tab === 'memory' || tab === 'people' || tab === 'home') bgRender();
   }
 
   function fmtMemDate(m) {
@@ -3079,7 +3138,7 @@
 
   async function loadTrips() {
     try { const r = await api('trips'); trips = r.trips; if (r.destinations) destinations = r.destinations; } catch (err) { trips = []; showStatus(err.message, true); }
-    if (tab === 'trips' || tab === 'home' || tab === 'destinations') render();
+    if (tab === 'trips' || tab === 'home' || tab === 'destinations') bgRender();
   }
 
   function fmtTime(hm) {
@@ -3939,7 +3998,7 @@
       const h = await api('home');
       applyHome(h);
       try { localStorage.setItem('wilma.home', JSON.stringify(h)); } catch (e) { /* storage full or unavailable */ }
-      render();
+      bgRender();
       updateWelcome();
       flushQueue();
     } catch (err) {
@@ -4073,6 +4132,8 @@
     }
   }
 
+  $('#list').addEventListener('input', (e) => { const f = e.target; if (f.matches && f.matches(TEXT_FIELD)) { if (f.value) f.dataset.typed = '1'; else delete f.dataset.typed; } });
+  $('#list').addEventListener('focusout', () => { if (renderPending) setTimeout(() => { if (renderPending && !typingInList()) bgRender(); }, 400); });
   setInterval(() => { if (!document.hidden && session) load(); }, 120000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && session) loadHome(); });
 

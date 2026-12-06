@@ -1198,6 +1198,8 @@ function handle_(p) {
         return json_({ ok: true, prep: eveningPrepLatest_(), hour: eveningHour_() });
       case 'eveningNow':
         return json_({ ok: true, prep: buildEveningPrep_(), hour: eveningHour_() });
+      case 'eveningEdit':
+        return json_({ ok: true, prep: editEveningList_(p.list, p.items, p.removed) });
       case 'eveningHour':
         return json_({ ok: true, hour: setEveningHour_(p.hour) });
       case 'decision': {

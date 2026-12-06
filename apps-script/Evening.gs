@@ -74,6 +74,7 @@ function buildEveningPrep_() {
     '  bright/sunny = sunglasses) and tomorrow\'s events (e.g. gym class, offsite, flight). Do not describe an outfit.',
     '- Tonight: only genuinely useful small prep. Keep everything short.',
     '', 'TOMORROW\'S CALENDAR: ' + JSON.stringify(events),
+    'SUGGESTIONS THE USER REMOVED BEFORE (not relevant to them: do not suggest these or anything similar): ' + JSON.stringify(eveningSkips_()),
     'TOMORROW\'S LOCATIONS & WEATHER (°' + prefs.unit + '): ' + JSON.stringify(weather),
     'WEAR TOMORROW: ' + JSON.stringify(wear ? { category: wear.label, flags: wear.flags } : null),
     'TASKS DUE TOMORROW OR OVERDUE: ' + JSON.stringify(due),
@@ -87,6 +88,30 @@ function buildEveningPrep_() {
   scriptProps_().setProperty('EVENING_PREP', JSON.stringify(prep));
   log_('wilma', 'evening', '', 'Evening prep for ' + date);
   return prep;
+}
+
+/** Bag / tonight items the user deleted: kept (last 25) so future preps stop suggesting them. */
+function eveningSkips_() {
+  try { return JSON.parse(prop_('EVENING_SKIPS', '[]')) || []; } catch (e) { return []; }
+}
+
+/** The user edited tonight's bag or tonight list on the board. */
+function editEveningList_(list, items, removed) {
+  if (list !== 'bag' && list !== 'tonight') throw new Error('Unknown list');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const prep = JSON.parse(scriptProps_().getProperty('EVENING_PREP') || 'null');
+    if (!prep || prep.date < today_()) throw new Error('No evening prep to edit');
+    prep.data[list] = (Array.isArray(items) ? items : []).map(x => String(x || '').trim().slice(0, 200)).filter(Boolean).slice(0, 20);
+    scriptProps_().setProperty('EVENING_PREP', JSON.stringify(prep));
+    const gone = (Array.isArray(removed) ? removed : []).map(x => String(x || '').trim().slice(0, 120)).filter(Boolean);
+    if (gone.length) {
+      const skips = eveningSkips_().filter(x => gone.indexOf(x) < 0).concat(gone).slice(-25);
+      scriptProps_().setProperty('EVENING_SKIPS', JSON.stringify(skips));
+    }
+    return prep;
+  } finally { lock.releaseLock(); }
 }
 
 /** Latest prep that is for today or tomorrow (useful on the board until the day is over). */

@@ -1161,3 +1161,12 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .tw-day.est { border-style: dashed; opacity: .8; }
 .tw-dn { font: 600 .66rem var(--font-ui); letter-spacing: .06em; color: var(--muted); }
 .tw-fl { display: inline-flex; gap: 1px; min-height: 11px; }
+
+/* Tonight / bag checklists: edit and remove */
+.cl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.cl-head .b-title { margin: 0; }
+.cl-row { display: flex; align-items: center; gap: 4px; }
+.cl-row label.pack-item { flex: 1; }
+.cl-btn { min-height: 34px; min-width: 34px; padding: 0 6px; flex: 0 0 auto; color: var(--muted); border-color: transparent; background: transparent; box-shadow: none; text-transform: none; letter-spacing: 0; font-size: 1rem; }
+.cl-btn:hover { color: var(--accent); box-shadow: none; }
+.cl-empty { margin: 4px 0 !important; }
