@@ -931,3 +931,21 @@ body.wl-open { overflow: hidden; }
 /* Background-save indicator */
 .save-dot { position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 60; padding: 4px 10px; border-radius: 999px; font-size: .75rem; color: var(--accent); background: rgba(5, 8, 13, .85); border: 1px solid rgba(95, 216, 255, .35); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .save-dot.on { opacity: 1; }
+
+/* Ask or tell Wilma: grows when selected */
+.ask-input textarea {
+  display: block; width: 100%; resize: none; overflow-y: auto;
+  min-height: 46px; height: 46px; padding: 12px 46px 12px 14px; line-height: 1.4;
+  background: var(--panel); border-color: var(--line-strong); font-family: var(--font-body);
+  transition: height .18s ease;
+}
+.ask-input .ask-bar { display: none; }
+.ask-input.open textarea { padding-bottom: 52px; border-color: var(--accent); box-shadow: var(--glow); }
+.ask-input.open .ask-bar {
+  display: flex; align-items: center; gap: 8px; position: absolute; left: 10px; right: 10px; bottom: 8px;
+}
+.ask-input.open .ask-bar .ask-count { flex: 1; }
+.ask-input.open .mic { top: 8px; transform: none; }
+.quick:has(.ask-input.open) { grid-template-columns: 1fr; }
+.quick:has(.ask-input.open) #moreBtn { display: none; }
+@media (prefers-reduced-motion: reduce) { .ask-input textarea { transition: none; } }

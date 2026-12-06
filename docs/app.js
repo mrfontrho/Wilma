@@ -898,7 +898,7 @@
       const nextBd = ppl.filter(p => p.birthday).sort((a, b) => a.birthday.inDays - b.birthday.inDays)[0];
       rows.append(listRow('people', ppl.length || '', nextBd ? nextBd.name.split(' ')[0] + '\'s birthday · ' + (nextBd.birthday.inDays === 0 ? 'today' : nextBd.birthday.inDays === 1 ? 'tomorrow' : 'in ' + nextBd.birthday.inDays + 'd') : 'Contacts, birthdays and key facts'));
     }
-    if (!shown.memory) rows.append(listRow('memory', memory ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? memory.upcoming[0].subject + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
+    if (!shown.memory) rows.append(listRow('memory', memory && memory.items ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? memory.upcoming[0].subject + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
     if (!shown.maintenance) rows.append(listRow('maintenance', '', maint && !maint.profile ? 'Set up your schedule' : maint && maint.items && maint.items[0] ? 'Next: ' + maint.items[0].title : ''));
     rows.append(listRow('weather', '', 'Forecast, outfit, photo review'));
     rows.append(listRow('wardrobe', wardrobe ? (wardrobe.length || '') : '', ''));
@@ -3133,7 +3133,35 @@
     renderReply(false);
   }
 
-  askForm.addEventListener('submit', (e) => { e.preventDefault(); askWilma(askInput.value.trim()); });
+  askForm.addEventListener('submit', (e) => { e.preventDefault(); const v = askInput.value.trim(); collapseAsk(true); askWilma(v); });
+
+  // The box grows when selected so longer notes are easy to write and read back
+  const askBox = askForm.querySelector('.ask-input');
+  const touchDevice = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  function fitAsk() {
+    askInput.style.height = 'auto';
+    const max = Math.round(window.innerHeight * 0.45);
+    askInput.style.height = Math.min(Math.max(askInput.scrollHeight, 132), max) + 'px';
+    const n = askInput.value.length;
+    askForm.querySelector('.ask-count').textContent = n > 200 ? n + ' / 4000' : '';
+  }
+  function expandAsk() {
+    if (askBox.classList.contains('open')) return;
+    askBox.classList.add('open'); fitAsk();
+  }
+  function collapseAsk(force) {
+    if (!force && askInput.value.trim()) return;   // keep a half-written note open
+    askBox.classList.remove('open'); askInput.style.height = '';
+  }
+  askInput.addEventListener('focus', expandAsk);
+  askInput.addEventListener('input', () => { expandAsk(); fitAsk(); });
+  askInput.addEventListener('blur', () => setTimeout(() => { if (document.activeElement && askBox.contains(document.activeElement)) return; collapseAsk(false); }, 150));
+  askInput.addEventListener('keydown', (e) => {
+    // Keyboard: Enter sends, Shift+Enter adds a line. On a phone, Enter adds a line and Send sends.
+    if (e.key === 'Enter' && !e.shiftKey && !touchDevice && !e.isComposing) { e.preventDefault(); askForm.requestSubmit ? askForm.requestSubmit() : askForm.dispatchEvent(new Event('submit')); }
+    if (e.key === 'Escape') { askInput.blur(); collapseAsk(false); }
+  });
+  askForm.querySelector('.ask-cancel').addEventListener('click', () => { askInput.blur(); collapseAsk(true); });
 
   // Voice input (Chrome on Android supports this; hidden where unavailable)
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -3149,7 +3177,7 @@
       mic.classList.add('listening');
       rec.onresult = (ev) => {
         const text = Array.from(ev.results).map(r => r[0].transcript).join('');
-        askInput.value = text;
+        askInput.value = text; expandAsk(); fitAsk();
         if (ev.results[ev.results.length - 1].isFinal) askWilma(text.trim());
       };
       rec.onerror = (ev) => { if (ev.error !== 'no-speech' && ev.error !== 'aborted') showStatus('Microphone: ' + ev.error, true); };
@@ -3203,7 +3231,7 @@
       }
       await caches.delete('wilma-share');
       const text = [meta.title, meta.text, meta.url].filter(Boolean).join(' — ');
-      askInput.value = text;
+      askInput.value = text; expandAsk(); fitAsk();
       renderAttachments();
       showStatus('Shared with Wilma. Add a note if you like, then send.');
       askInput.focus();

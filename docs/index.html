@@ -96,8 +96,13 @@
 
     <form id="askForm" class="quick">
       <div class="ask-input">
-        <input name="message" placeholder="› Ask or tell Wilma…" maxlength="4000" autocomplete="off" enterkeyhint="send">
+        <textarea name="message" rows="1" placeholder="› Ask or tell Wilma…" maxlength="4000" autocomplete="off" aria-label="Ask or tell Wilma"></textarea>
         <button type="button" id="micBtn" class="mic" title="Speak" aria-label="Speak" hidden>🎙</button>
+        <div class="ask-bar">
+          <span class="ask-count muted small"></span>
+          <button type="button" class="ghost small ask-cancel">Close</button>
+          <button type="submit" class="primary small ask-send">Send</button>
+        </div>
       </div>
       <button type="button" id="moreBtn" class="ghost" aria-expanded="false" title="Add a task manually">＋</button>
       <div id="askAttach" class="attach" hidden></div>
