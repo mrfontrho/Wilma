@@ -2309,7 +2309,8 @@
       list.append(pc);
     }
 
-    const others = items.filter(m => !m.personId);
+    // linked rows that a profile doesn't show (e.g. an expiry date about someone) stay listed here so they can be edited
+    const others = items.filter(m => !m.personId || ['birthday', 'anniversary', 'fact'].indexOf(m.kind) < 0);
     if (!others.length) {
       if (!people.length) empty(list, q ? 'Nothing matches.' : 'Nothing saved yet. Tell Wilma "remember Leo\'s shoe size is 5", tap + Person, or tap + Remember.');
       return;
@@ -2319,23 +2320,39 @@
     others.forEach(m => (bySubject[m.subject] = bySubject[m.subject] || []).push(m));
     Object.keys(bySubject).sort((a, b) => a.localeCompare(b)).forEach(subject => {
       const card = mk('section', 'card mem-card');
-      card.append(mk('h3', 'mem-subject', subject));
+      const ch = mk('div', 'mem-card-head');
+      ch.append(mk('h3', 'mem-subject', subject));
+      if (bySubject[subject].some(m => !m.personId && m.kind !== 'expiry')) {
+        ch.append(button('Make a profile', async () => {
+          const name = prompt('Name for ' + subject + '\'s profile (you can add their role next):', subject.replace(/^(teacher|coach|dr\.?|doctor|mr\.?|mrs\.?|ms\.?|miss)\s+/i, (x) => /^(dr|mr|mrs|ms|miss)/i.test(x) ? x : ''));
+          if (name === null || !name.trim()) return;
+          const roleGuess = (subject.match(/^(teacher|coach|doctor|dentist|nanny|babysitter|neighbou?r)\b/i) || [])[1] || '';
+          const role = prompt('Relationship or role (optional), e.g. "Leo\'s teacher":', roleGuess.toLowerCase());
+          try {
+            const r = await api('personFromSubject', { subject, name: name.trim(), relationship: role || '' });
+            memory = null; showStatus('Profile created for ' + name.trim() + '.'); openPerson(r.id);
+          } catch (err) { showStatus(err.message, true); }
+        }, 'ghost small', 'Turn these notes into a person profile with editable bullets'));
+      }
+      card.append(ch);
       bySubject[subject].forEach(m => {
         const row = mk('div', 'mem-row');
         const text = mk('div', 'mem-text');
         const mi = mk('span', 'mem-icon'); if (KIND_ICON[m.kind]) mi.append(svgEl(KIND_ICON[m.kind], 15)); else mi.textContent = '•'; text.append(mi);
-        const label = m.kind === 'fact' ? m.detail : [m.kind === 'birthday' ? 'Birthday' : m.kind === 'anniversary' ? 'Anniversary' : m.kind === 'expiry' ? 'Expires' : 'Date', fmtMemDate(m), m.detail].filter(Boolean).join(' · ');
+        const label = (m.kind === 'fact' ? m.detail : [m.kind === 'birthday' ? 'Birthday' : m.kind === 'anniversary' ? 'Anniversary' : m.kind === 'expiry' ? 'Expires' : 'Date', fmtMemDate(m), m.detail].filter(Boolean).join(' · ')) || '(no details)';
         text.append(document.createTextNode(label));
         text.setAttribute('role', 'button'); text.tabIndex = 0; text.title = 'Edit';
         text.addEventListener('click', () => openMemForm(m));
         text.addEventListener('keydown', (e) => { if (e.key === 'Enter') openMemForm(m); });
+        const edit = button('Edit', () => openMemForm(m), 'ghost small mem-edit-btn');
         const del = mk('button', 'chip-x', '×'); del.title = 'Forget this'; del.setAttribute('aria-label', 'Forget this');
         del.addEventListener('click', async () => {
           if (!confirm('Forget this?')) return;
           try { await api('forget', { id: m.id }); memory.items = memory.items.filter(x => x.id !== m.id); render(); showStatus('Forgotten.'); }
           catch (err) { showStatus(err.message, true); }
         });
-        row.append(text, del); card.append(row);
+        const tools = mk('div', 'mem-tools'); tools.append(edit, del);
+        row.append(text, tools); card.append(row);
       });
       list.append(card);
     });
@@ -2411,7 +2428,7 @@
         form.append(inp, save, cancel); li.append(form);
         setTimeout(() => inp.focus(), 0);
       } else {
-        const t = mk('span', 'fact-text', f.text); t.setAttribute('role', 'button'); t.tabIndex = 0; t.title = 'Edit';
+        const t = mk('span', 'fact-text' + (f.text ? '' : ' muted'), f.text || '(empty: tap to edit)'); t.setAttribute('role', 'button'); t.tabIndex = 0; t.title = 'Edit';
         t.addEventListener('click', () => { factEditing = f.id; render(); });
         const del = mk('button', 'chip-x', '×'); del.title = 'Delete this fact'; del.setAttribute('aria-label', 'Delete this fact');
         del.addEventListener('click', async () => {

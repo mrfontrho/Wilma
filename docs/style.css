@@ -914,3 +914,8 @@ body.wl-open { overflow: hidden; }
 .wd-wp { align-self: end; padding-bottom: 10px; }
 .badge.use-work { color: var(--accent); border-color: rgba(95, 216, 255, .45); }
 .badge.use-play { color: #b9f18c; border-color: rgba(185, 241, 140, .4); }
+
+/* Memory rows: visible Edit */
+.mem-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mem-tools { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.mem-row { align-items: center; }

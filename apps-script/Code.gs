@@ -368,6 +368,7 @@ function processInbox() {
   try { ensureTriggers_(); } catch (e) { /* not fatal */ }
   runJob_('processInbox', processInbox_);
   try { textScan_(); } catch (e) { log_('wilma', 'error', '', 'Text suggestions: ' + e.message); }
+  try { ensurePeopleMigrated_(); ensurePeopleMigrated2_(); } catch (e) { log_('wilma', 'error', '', 'People profiles: ' + e.message); }
   try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
 }
 
@@ -1049,6 +1050,8 @@ function handle_(p) {
         const r = p.factId ? remember_({ id: p.factId, detail: p.text }, 'me') : addPersonFact_(p.personId, p.text, 'me', false);
         return json_({ ok: true, id: r.id });
       }
+      case 'personFromSubject':
+        return json_(Object.assign({ ok: true }, personFromSubject_(p.subject, p.name, p.relationship, 'me')));
       case 'personTidy':
         return json_(Object.assign({ ok: true }, tidyPerson_(p.id)));
       case 'remember':

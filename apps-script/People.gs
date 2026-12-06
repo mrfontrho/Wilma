@@ -224,3 +224,62 @@ function ensurePeopleMigrated_() {
     log_('wilma', 'people-setup', '', 'Created ' + created + ' profiles; linked ' + linked + ' memories');
   } finally { lock.releaseLock(); }
 }
+
+// ---------------------------------------------------------------------------
+// Turning older notes about someone into a profile
+// ---------------------------------------------------------------------------
+
+/**
+ * Links every unlinked memory whose subject is `subject` to a profile (created if needed). Facts become key-fact
+ * bullets. name / relationship optionally clean up a subject like "Teacher Paul" → Paul, teacher.
+ */
+function personFromSubject_(subject, name, relationship, source) {
+  const subj = String(subject || '').trim().toLowerCase();
+  if (!subj) throw new Error('Which memories?');
+  const people = readPeople_();
+  const person = ensurePerson_(String(name || subject).trim(), source || 'me', people);
+  if (relationship && !person.relationship) { person.relationship = String(relationship).slice(0, 60); writePerson_(person); }
+  const sh = memorySheet_();
+  let n = 0;
+  readMemory_().filter(m => !m.personId && String(m.subject).trim().toLowerCase() === subj).forEach(m => {
+    m.personId = person.id;
+    if (m.kind === 'fact' && !String(m.detail || '').trim()) m.detail = String(m.subject);
+    m.subject = person.name;
+    writeMemoryRow_(sh, m);
+    n++;
+  });
+  log_(source || 'me', 'person', person.id, 'Linked ' + n + ' memories from "' + subject + '"');
+  return { id: person.id, linked: n };
+}
+
+/**
+ * One-time (runs from the inbox job, not when the app opens): asks Claude which older memory subjects are people
+ * (e.g. "Teacher Paul", "Dr. Kim (dentist)") and gives each a profile with their notes as bullets.
+ */
+function ensurePeopleMigrated2_() {
+  if (prop_('PEOPLE_MIGRATION_2', '') || !prop_('PEOPLE_MIGRATION_1', '')) return;
+  const props = PropertiesService.getScriptProperties();
+  const subjects = {};
+  readMemory_().filter(m => !m.personId && (m.kind === 'fact' || m.kind === 'date') && String(m.subject).trim())
+    .forEach(m => { const k = String(m.subject).trim(); (subjects[k] = subjects[k] || []).push(String(m.detail || '').slice(0, 120)); });
+  const list = Object.keys(subjects).slice(0, 150);
+  if (!list.length) { props.setProperty('PEOPLE_MIGRATION_2', today_()); return; }
+  const res = callClaude_(
+    'You sort a personal assistant\'s saved notes. For each subject decide whether it names a specific PERSON the user knows ' +
+    '(family, friend, teacher, doctor, coworker, neighbour, babysitter…) as opposed to a thing, place, company, document or topic. ' +
+    'For people give a clean name (without the role) and the relationship/role if stated.',
+    [{ type: 'text', text: 'SUBJECTS with sample notes: ' + JSON.stringify(list.map(s => ({ subject: s, notes: subjects[s].slice(0, 3) }))) +
+      '\nPeople already with profiles: ' + JSON.stringify(readPeople_().map(p => p.name)) +
+      '\nIf a subject is the same person as an existing profile, use that exact name.' }],
+    { type: 'object', additionalProperties: false, required: ['people'], properties: { people: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['subject', 'name', 'relationship'],
+      properties: { subject: { type: 'string' }, name: { type: 'string', description: 'e.g. "Paul"' }, relationship: { type: 'string', description: 'e.g. "Leo\'s teacher", or empty' } } } } } },
+    3000, 'people');
+  let made = 0;
+  (res.people || []).forEach(p => {
+    if (!subjects[p.subject] || !String(p.name || '').trim()) return;
+    try { personFromSubject_(p.subject, p.name, p.relationship, 'setup'); made++; } catch (e) { /* skip one */ }
+  });
+  props.setProperty('PEOPLE_MIGRATION_2', today_());
+  log_('wilma', 'people-setup', '', 'Profiles from older notes: ' + made);
+}
