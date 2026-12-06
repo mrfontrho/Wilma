@@ -2458,14 +2458,14 @@
   }
 
   // ---------- Phone numbers ----------
-  /** Same format the server saves: US numbers as "(555) 010 - 0200"; others as typed. */
+  /** Same format the server saves: US numbers as "(555) 010-0200"; others as typed. */
   function fmtPhone(v) {
     const raw = String(v || '').trim();
     if (!raw) return '';
     let d = raw.replace(/\D/g, '');
     if (raw[0] !== '+' || /^\+1\D*\d/.test(raw)) {
       if (d.length === 11 && d[0] === '1') d = d.slice(1);
-      if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + ' - ' + d.slice(6);
+      if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6);
     }
     return raw;
   }
