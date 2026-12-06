@@ -44,7 +44,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Configuration (Script Properties)
 - **Required:** `ANTHROPIC_API_KEY`, `ACCESS_CODE`, `CALENDAR_ID`, `REPORT_TO` (or `REPORT_RECIPIENTS`).
-- **Optional:** `TRUSTED_SENDERS`, `EMAIL_FROM_ME_ONLY`, `ABOUT_ME`, `BOARD_URL`, `EXTRA_CALENDAR_IDS`, `BRIEFING_HOUR`, `EVENING_HOUR`, quiet hours, reminder lead times, `MODEL_<group>`, toggles.
+- **Optional (all editable in Settings):** `TRUSTED_SENDERS`, `ALLOWED_SENDERS` (addresses or @domains), `EMAIL_FROM_ME_ONLY`, `SPEND_ALERT` (auto/off/dollars), `ABOUT_ME`, `BOARD_URL`, `EXTRA_CALENDAR_IDS`, `BRIEFING_HOUR`, `EVENING_HOUR`, quiet hours, reminder lead times, `MODEL_<group>`, toggles.
 - **Set by Wilma herself:** VAPID keys, `DEVICE_SECRET`, usage totals, health records, and similar state.
 - **Deploy secrets (GitHub):** `CLASPRC_JSON`, `SCRIPT_ID`.
 
@@ -64,7 +64,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Pending and open items
 - **Owner security actions (outside the code):** 2-step verification on Wilma's Google account and on GitHub; keep the Data and Backups sheets' sharing Restricted; set a monthly spend limit in the Anthropic Console; use an access code of 8+ characters with letters and numbers.
-- **Security ideas not built:** daily AI-spend alert; pinning GitHub Actions to commit SHAs.
+- **Security ideas not built:** pinning GitHub Actions to commit SHAs; a hard daily AI spending cap.
 - **Confirm on the phone:**
   - the inbox warning clears (Settings → System status → Retry now)
   - the new icon appears after reinstalling
@@ -83,6 +83,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+- **Spend alert and easier email senders (backend version 20):** alert (push + email) when daily AI spend passes 3× the usual day (min $1; second alert at 3× that), configurable in Settings. Settings → Email manages your addresses and allowed senders (addresses or @domains) with one-tap "That's me" / "Allow" on recent senders; email extraction flags emails that read as written by the user from an unknown address and Wilma asks once. Automated emails (school etc.) keep adding tasks; only instructions need a recognised address.
 - **Security review and editable memories (backend version 19):** per-device sign-in keys with a Signed-in devices list (Lock now also clears local data and turns off that device's notifications), lockout no longer blocks signed-in devices, a weak-code warning, trusted-sender email handling with Gmail sender checks and an "Only email involving me" option, a spreadsheet-formula guard on all writes, a Content Security Policy, notification links limited to Wilma, and least-privilege deploy workflow. Memories can be edited in the app (tap to edit, "Year unknown" for birthdays) or by telling Ask Wilma the correction.
 - **Welcome screen and icon, second pass:** a bolder W; supercomputer details (segmented power ring, orbiting nodes, hex grid, data streams, scan line, corner HUD panels with a live clock, core status, tasks and weather); a boot log that types out real checks (calendar link, inbox, weather, tasks).
 - **Welcome screen and icon, first pass:** about 2× larger W; animated welcome on cold start (skipped for notifications, shares and shortcuts; the access code is still required on new devices).

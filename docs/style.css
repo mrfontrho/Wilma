@@ -861,3 +861,12 @@ body.wl-open { overflow: hidden; }
 .mem-text[role="button"]:hover, .mem-text[role="button"]:focus-visible { color: var(--accent); outline: none; }
 .mem-edit { cursor: pointer; }
 .mem-tip { margin: 2px 0 8px; }
+
+/* Email senders */
+.set-sub { margin: 14px 0 4px; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.addr-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); word-break: break-word; }
+.addr-row.sender { align-items: flex-start; }
+.addr-info { min-width: 0; flex: 1; }
+.addr-acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 55%; }
+.addr-add { display: flex; gap: 8px; margin: 8px 0 4px; }
+.addr-add input { flex: 1; min-width: 0; }

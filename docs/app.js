@@ -1936,6 +1936,16 @@
     other.append(ot); c.append(other);
     c.append(el('p', 'muted set-hint', 'Estimates from each request\'s token counts × list prices' + (u.trackingSince ? ', tracked since ' + fmtDate(u.trackingSince) : '') +
       '. Your exact bill is on the Usage page at console.anthropic.com.'));
+    // Unusual-spend alert
+    const sp = settingsData.spend || { setting: 'auto' };
+    const spSel = el('select');
+    [['auto', 'Automatic (3× a usual day)'], ['1', 'Over $1 a day'], ['2', 'Over $2 a day'], ['5', 'Over $5 a day'], ['10', 'Over $10 a day'], ['20', 'Over $20 a day'], ['off', 'Off']]
+      .forEach(([v, t]) => { const o = el('option', '', t); o.value = v; spSel.append(o); });
+    spSel.value = [...spSel.options].some(o => o.value === String(sp.setting)) ? String(sp.setting) : 'auto';
+    spSel.addEventListener('change', () => saveSettings({ prefs: { spendAlert: spSel.value } }, spSel.value === 'off' ? 'Spend alerts are off.' : 'Spend alert updated.'));
+    const spHint = 'Notification and email when a day\'s AI use is unusually high. Today so far ' + money(sp.today || 0) +
+      (sp.alertAt ? ' · alert at ' + money(sp.alertAt) : '') + (sp.usual != null ? ' · usual day ' + money(sp.usual) : sp.setting === 'auto' ? ' · learning your usual day' : '') + '.';
+    c.append(settingRow('Unusual spend alert', spSel, spHint));
     list.append(c);
 
     // Models per feature
@@ -1962,13 +1972,7 @@
     cs.append(settingRow('Skip Gmail Promotions & Social', tog, 'Wilma ignores emails Gmail files under those tabs. Forwarded emails are usually in Primary, but check nothing important lands in Promotions first.'));
     list.append(cs);
 
-    // Privacy & security
-    const sec = el('section', 'card');
-    sec.append(el('h3', 'b-title', 'Privacy & security'));
-    const fm = el('input'); fm.type = 'checkbox'; fm.checked = !!settingsData.prefs.emailFromMeOnly;
-    fm.addEventListener('change', () => saveSettings({ prefs: { emailFromMeOnly: fm.checked } }, fm.checked ? 'Wilma will only read emails from you or that include you.' : 'Wilma will read every email in her inbox.'));
-    sec.append(settingRow('Only email involving me', fm, 'Skip emails that weren\'t sent by you and don\'t include you (they get the wilma/ignored label). Turn this on if Wilma\'s address leaks or you start getting junk. Either way, only emails you send can give Wilma instructions.'));
-    list.append(sec);
+    list.append(emailCard());
 
     // Schedule & notifications
     const sc = el('section', 'card');
@@ -2031,6 +2035,79 @@
     st.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
     list.append(st);
     list.append(devicesCard());
+  }
+
+  // ---------- Email senders ----------
+  let scrollToEmail = false;
+  function emailCard() {
+    const el = elx;
+    const em = settingsData.email || { reportTo: [], mine: [], allowed: [], recent: [] };
+    const strict = !!settingsData.prefs.emailFromMeOnly;
+    const card = el('section', 'card'); card.id = 'emailCard';
+    card.append(el('h3', 'b-title', 'Email'));
+    card.append(el('p', 'muted set-hint', 'Every email in Wilma\'s inbox is read for tasks, dates and bookings, including school and other automated emails. Only emails from your own addresses can also give her instructions, like "remind me Friday" or "remember this".'));
+
+    // Your addresses
+    card.append(el('div', 'set-sub', 'Your addresses'));
+    em.reportTo.forEach(a => { const r = el('div', 'addr-row'); r.append(el('span', '', a), el('span', 'muted small', 'main · briefings go here')); card.append(r); });
+    em.mine.forEach(a => {
+      const r = el('div', 'addr-row'); r.append(el('span', '', a));
+      r.append(button('Remove', () => saveSettings({ email: { removeMine: a } }, 'Removed ' + a + '.'), 'ghost small'));
+      card.append(r);
+    });
+    card.append(addAddress('Add another address of yours', 'you@work.com', (v) => saveSettings({ email: { addMine: v } }, 'Added ' + v + '. Its emails can now give Wilma instructions.')));
+
+    // Recent senders
+    const recent = em.recent || [];
+    if (recent.length) {
+      card.append(el('div', 'set-sub', 'Recent senders'));
+      card.append(el('p', 'muted set-hint', 'Tap "That\'s me" for any address of yours.' + (strict ? ' "Allow" keeps reading a sender (like a school) while "Only email involving me" is on.' : '')));
+      recent.slice(0, 10).forEach(s => {
+        const r = el('div', 'addr-row sender');
+        const info = el('div', 'addr-info');
+        info.append(el('div', '', (s.name ? s.name + ' · ' : '') + s.address));
+        const tags = [s.n + ' email' + (s.n === 1 ? '' : 's') + (s.s ? ' · "' + s.s + '"' : '')];
+        if (s.likelyMe) tags.push('looks like you');
+        if (s.skipped && !s.allowed) tags.push('skipped');
+        if (s.allowed) tags.push('allowed');
+        info.append(el('div', 'muted small', tags.join(' · ')));
+        r.append(info);
+        const acts = el('div', 'addr-acts');
+        acts.append(button('That\'s me', () => saveSettings({ email: { addMine: s.address } }, 'Added ' + s.address + ' to your addresses.'), s.likelyMe ? 'primary small' : 'ghost small'));
+        if (strict && !s.allowed) {
+          acts.append(button('Allow', () => saveSettings({ email: { addAllowed: s.address } }, 'Wilma will read emails from ' + s.address + '.'), 'ghost small'));
+          const dom = '@' + s.address.split('@')[1];
+          if (!/^@(gmail|googlemail|yahoo|outlook|hotmail|icloud|aol|live|me)\./.test(dom))
+            acts.append(button('Allow all ' + dom, () => saveSettings({ email: { addAllowed: dom } }, 'Wilma will read emails from anyone at ' + dom.slice(1) + '.'), 'ghost small'));
+        }
+        r.append(acts); card.append(r);
+      });
+    }
+
+    // Strict mode + allowed list
+    const fm = el('input'); fm.type = 'checkbox'; fm.checked = strict;
+    fm.addEventListener('change', () => saveSettings({ prefs: { emailFromMeOnly: fm.checked } }, fm.checked ? 'Wilma will only read emails involving you, plus senders you allow.' : 'Wilma will read every email in her inbox.'));
+    card.append(settingRow('Only email involving me', fm, 'Off (recommended): Wilma reads everything, so school and automated emails just work. On: she skips emails that aren\'t from you, don\'t include you and aren\'t from an allowed sender (labelled wilma/ignored). Useful if Wilma\'s address starts getting junk.'));
+    if (strict || em.allowed.length) {
+      card.append(el('div', 'set-sub', 'Always read'));
+      em.allowed.forEach(a => {
+        const r = el('div', 'addr-row'); r.append(el('span', '', a.charAt(0) === '@' ? 'Anyone at ' + a.slice(1) : a));
+        r.append(button('Remove', () => saveSettings({ email: { removeAllowed: a } }, 'Removed ' + a + '.'), 'ghost small'));
+        card.append(r);
+      });
+      card.append(addAddress('Add a sender or @domain', 'office@school.org or @school.org', (v) => saveSettings({ email: { addAllowed: v } }, 'Wilma will read emails from ' + v + '.')));
+    }
+    if (scrollToEmail) { scrollToEmail = false; [200, 900].forEach(ms => setTimeout(() => { const c = $('#emailCard'); if (c) c.scrollIntoView({ block: 'start' }); }, ms)); }
+    return card;
+  }
+  function addAddress(label, placeholder, onAdd) {
+    const f = elx('form', 'addr-add');
+    const inp = elx('input'); inp.type = 'email'; inp.placeholder = placeholder; inp.setAttribute('aria-label', label);
+    if (placeholder.indexOf('@domain') >= 0 || placeholder.indexOf(' or @') >= 0) inp.type = 'text';
+    const b = elx('button', 'ghost small', 'Add'); b.type = 'submit';
+    f.append(inp, b);
+    f.addEventListener('submit', async (e) => { e.preventDefault(); const v = inp.value.trim(); if (v) await onAdd(v); });
+    return f;
   }
 
   // ---------- Signed-in devices ----------
@@ -2965,6 +3042,7 @@
     const params = new URLSearchParams(location.search);
     const deepLink = params.get('tab');
     if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
+    if (params.get('email')) scrollToEmail = true;
     if (params.get('shared')) loadShared();
     if (params.get('text')) setTimeout(() => openTextById(params.get('text')), 400);
     if (params.get('ask')) setTimeout(() => { askInput.focus(); askInput.scrollIntoView({ block: 'center' }); }, 300);

@@ -73,6 +73,7 @@ function modelFor_(source) {
 function recordUsage_(source, model, usage) {
   if (!usage) return;
   try {
+    let todaySpend = 0;
     const p = priceFor_(model);
     const input = Number(usage.input_tokens) || 0, output = Number(usage.output_tokens) || 0;
     const cacheRead = Number(usage.cache_read_input_tokens) || 0, cacheWrite = Number(usage.cache_creation_input_tokens) || 0;
@@ -91,8 +92,80 @@ function recordUsage_(source, model, usage) {
       const d = JSON.parse(props.getProperty('USAGE_D_' + month) || '{}');
       d[day] = Math.round(((d[day] || 0) + cost) * 1e6) / 1e6;
       props.setProperty('USAGE_D_' + month, JSON.stringify(d));
+      todaySpend = d[day];
+      const t = JSON.parse(props.getProperty('USAGE_TODAY') || '{}');
+      const todayKey = today_();
+      const bySrc = t.date === todayKey ? t.src : {};
+      const bs = bySrc[source] || (bySrc[source] = { calls: 0, cost: 0 });
+      bs.calls++; bs.cost = Math.round((bs.cost + cost) * 1e6) / 1e6;
+      props.setProperty('USAGE_TODAY', JSON.stringify({ date: todayKey, src: bySrc }));
     } finally { if (locked) lock.releaseLock(); }
+    checkSpend_(todaySpend);
   } catch (e) { /* never let accounting break a feature */ }
+}
+
+// ---------------------------------------------------------------------------
+// Unusual-spend alert
+// ---------------------------------------------------------------------------
+
+/** Average daily AI cost over the previous 14 days that had any use (today excluded); null if under 3 such days. */
+function usualDailySpend_() {
+  const now = new Date();
+  const cache = {};
+  const costs = [];
+  for (let i = 1; i <= 14; i++) {
+    const dt = new Date(now.getTime() - i * 864e5);
+    const mk = fmt_(dt, 'yyyy-MM');
+    if (!cache[mk]) cache[mk] = JSON.parse(prop_('USAGE_D_' + mk, '{}'));
+    const c = cache[mk][fmt_(dt, 'dd')];
+    if (c) costs.push(c);
+  }
+  if (costs.length < 3) return null;
+  return costs.reduce((a, b) => a + b, 0) / costs.length;
+}
+
+/**
+ * The day's alert level in dollars. SPEND_ALERT is "auto" (default: 3× the usual day, at least $1, or $2 until
+ * there are a few days of history), "off", or a fixed dollar amount.
+ */
+function spendAlertAt_() {
+  const setting = prop_('SPEND_ALERT', 'auto');
+  if (setting === 'off') return null;
+  if (setting !== 'auto' && Number(setting) > 0) return Number(setting);
+  const usual = usualDailySpend_();
+  return usual === null ? 2 : Math.max(1, Math.round(usual * 3 * 100) / 100);
+}
+
+/** Alerts once when today's spend passes the alert level, and once more if it reaches 3× that (something runaway). */
+function checkSpend_(todaySpend) {
+  const at = spendAlertAt_();
+  if (!at || !todaySpend || todaySpend < at) return;
+  const level = todaySpend >= at * 3 ? 2 : 1;
+  const props = PropertiesService.getScriptProperties();
+  const sent = String(props.getProperty('SPEND_ALERTED') || '');
+  const key = today_() + ':' + level;
+  if (sent === key || (level === 1 && sent === today_() + ':2')) return;
+  props.setProperty('SPEND_ALERTED', key);
+  const t = JSON.parse(prop_('USAGE_TODAY', '{}'));
+  const top = Object.keys(t.src || {}).map(k => ({ k: k, c: t.src[k] })).sort((a, b) => b.c.cost - a.c.cost)[0];
+  const usual = usualDailySpend_();
+  const money = (v) => '$' + v.toFixed(2);
+  const body = 'About ' + money(todaySpend) + ' of AI used today' + (usual !== null ? ' (a usual day is about ' + money(usual) + ')' : '') + '.' +
+    (top ? ' Most from ' + (SOURCES[top.k] || { label: top.k }).label.toLowerCase() + ': ' + money(top.c.cost) + ' over ' + top.c.calls + ' request' + (top.c.calls === 1 ? '' : 's') + '.' : '') +
+    ' Settings → Usage & cost has the details.';
+  const title = level === 2 ? '💸 AI spending is still climbing' : '💸 Unusually high AI spend today';
+  try { notify_(title, body, { url: './?tab=settings', tag: 'spend' }); } catch (e) { /* push not set up */ }
+  try {
+    const to = reportTo_();
+    if (to) GmailApp.sendEmail(to, 'Wilma: ' + title.replace(/^\S+\s/, ''), body + '\n\nIf this looks wrong, check Settings, or set a monthly spend limit in the Anthropic Console (Settings → Limits).\n' + prop_('BOARD_URL', ''), { name: 'Wilma' });
+  } catch (e) { /* email quota */ }
+  try { log_('wilma', 'spend-alert', '', body); } catch (e) { /* sheet unavailable */ }
+}
+
+function spendStatus_() {
+  const t = JSON.parse(prop_('USAGE_TODAY', '{}'));
+  const today = t.date === today_() ? Object.keys(t.src).reduce((a, k) => a + t.src[k].cost, 0) : 0;
+  return { setting: prop_('SPEND_ALERT', 'auto'), alertAt: spendAlertAt_(), usual: usualDailySpend_(), today: today };
 }
 
 function usageSummary_() {
@@ -145,8 +218,27 @@ function settings_() {
       last: prop_('LAST_BACKUP', ''),
       url: prop_('BACKUP_SHEET_ID', '') ? 'https://docs.google.com/spreadsheets/d/' + prop_('BACKUP_SHEET_ID', '') : ''
     },
+    spend: spendStatus_(),
+    email: {
+      reportTo: addressesIn_(reportTo_()), mine: addressesIn_(prop_('TRUSTED_SENDERS', '')),
+      allowed: allowedSenders_(), recent: recentSenders_()
+    },
     health: healthSummary_()
   };
+}
+
+/** Adds or removes one address in a comma-separated Script Property list. */
+function editAddressList_(key, add, remove, allowDomains) {
+  let list = String(prop_(key, '')).split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^<|>$/g, '')).filter(x => x.indexOf('@') >= 0);
+  if (add) {
+    const a = String(add).trim().toLowerCase().replace(/^<|>$/g, '');
+    const ok = /^[^\s@<>,;]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(a) || (allowDomains && /^@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(a));
+    if (!ok) throw new Error(allowDomains ? 'Enter an email address, or @domain.com for everyone at a domain' : 'Enter a full email address');
+    if (list.indexOf(a) < 0) list.push(a);
+  }
+  if (remove) list = list.filter(x => x !== String(remove).toLowerCase());
+  if (list.join(',').length > 4000) throw new Error('That list is full');
+  PropertiesService.getScriptProperties().setProperty(key, list.join(','));
 }
 
 function saveSettings_(p) {
@@ -165,6 +257,16 @@ function saveSettings_(p) {
   if (pr.emailFromMeOnly !== undefined) props.setProperty('EMAIL_FROM_ME_ONLY', pr.emailFromMeOnly ? 'true' : 'false');
   if (pr.weeklyEmail !== undefined) props.setProperty('WEEKLY_EMAIL', pr.weeklyEmail ? 'true' : 'false');
   if (pr.textSuggestions !== undefined) props.setProperty('TEXT_SUGGESTIONS', pr.textSuggestions ? 'true' : 'false');
+  if (pr.spendAlert !== undefined) {
+    const v = String(pr.spendAlert);
+    if (v === 'auto' || v === 'off' || (Number(v) > 0 && Number(v) <= 1000)) props.setProperty('SPEND_ALERT', v);
+  }
+  const em = p.email || {};
+  if (em.addMine || em.removeMine) {
+    editAddressList_('TRUSTED_SENDERS', em.addMine, em.removeMine, false);
+    if (em.addMine) log_('me', 'trust-sender', '', em.addMine);
+  }
+  if (em.addAllowed || em.removeAllowed) editAddressList_('ALLOWED_SENDERS', em.addAllowed, em.removeAllowed, true);
   if (pr.eveningHour !== undefined && Number(pr.eveningHour) !== eveningHour_()) setEveningHour_(pr.eveningHour);
   if (pr.briefingHour !== undefined && Number(pr.briefingHour) !== Number(prop_('BRIEFING_HOUR', '6'))) {
     const h = clamp(pr.briefingHour, 4, 11);

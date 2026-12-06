@@ -304,9 +304,10 @@ const TASK_ITEM_SCHEMA = {
 function extractionSchema_() { return {
   type: 'object',
   additionalProperties: false,
-  required: ['relevant', 'summary', 'tasks', 'events', 'travel', 'memories'],
+  required: ['relevant', 'summary', 'tasks', 'events', 'travel', 'memories', 'writtenByUser'],
   properties: {
     relevant: { type: 'boolean', description: 'False for spam or content with nothing to act on or remember.' },
+    writtenByUser: { type: 'boolean', description: 'True if this email (or the note above a forwarded message) appears to be written by the user themselves to Wilma, e.g. a personal note addressed to Wilma or signed with the user\'s name, even if the sender address is not recognised. False for newsletters, schools, companies and other people.' },
     summary: { type: 'string', description: 'One sentence summary.' },
     tasks: { type: 'array', items: TASK_ITEM_SCHEMA },
     events: {
@@ -452,6 +453,48 @@ function trustedAddresses_() {
 function addressesIn_(header) {
   return (String(header || '').match(/[^\s<>,;"']+@[^\s<>,;"']+/g) || []).map(s => s.toLowerCase());
 }
+/** Senders always read when "Only email involving me" is on: addresses, or whole domains written as @school.org. */
+function allowedSenders_() {
+  return String(prop_('ALLOWED_SENDERS', '')).split(/[,;\s]+/).map(x => x.trim().toLowerCase().replace(/^<|>$/g, '')).filter(x => x.indexOf('@') >= 0);
+}
+function senderAllowed_(addr) {
+  const list = allowedSenders_();
+  return list.indexOf(addr) >= 0 || list.some(a => a.charAt(0) === '@' && addr.slice(-a.length) === a);
+}
+
+/**
+ * Remembers the last few senders who aren't on your list (shown in Settings → Email with "That's me" / "Allow"),
+ * and, the first time an unknown address writes like you, asks once whether it's yours.
+ */
+function noteSender_(addr, name, subject, opts) {
+  if (!addr) return;
+  const props = PropertiesService.getScriptProperties();
+  let recent = {};
+  try { recent = JSON.parse(props.getProperty('RECENT_SENDERS') || '{}'); } catch (e) { recent = {}; }
+  const r = recent[addr] || { n: 0 };
+  r.n++; r.at = nowIso_(); r.name = String(name || '').slice(0, 40); r.s = String(subject || '').slice(0, 60);
+  if (opts.skipped) r.skipped = true; else delete r.skipped;
+  if (opts.likelyMe) r.likelyMe = true;
+  const ask = opts.likelyMe && !r.asked;
+  if (ask) r.asked = true;
+  recent[addr] = r;
+  const keys = Object.keys(recent).sort((a, b) => (recent[a].at < recent[b].at ? 1 : -1));
+  keys.slice(15).forEach(k => delete recent[k]);
+  props.setProperty('RECENT_SENDERS', JSON.stringify(recent));
+  if (ask) {
+    try {
+      notify_('✉️ Is ' + addr + ' you?', 'An email from it reads like it\'s from you, so Wilma treated it as information only. Tap to add it to your addresses.',
+        { url: './?tab=settings&email=1', tag: 'sender-' + addr });
+    } catch (e) { /* push not set up */ }
+  }
+}
+function recentSenders_() {
+  let recent = {};
+  try { recent = JSON.parse(prop_('RECENT_SENDERS', '{}')); } catch (e) { recent = {}; }
+  const mine = trustedAddresses_();
+  return Object.keys(recent).filter(a => mine.indexOf(a) < 0).map(a => Object.assign({ address: a, allowed: senderAllowed_(a) }, recent[a]))
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
+}
 
 function processThread_(thread, msg) {
   if (!msg) { const messages = thread.getMessages(); msg = messages[messages.length - 1]; }
@@ -462,9 +505,12 @@ function processThread_(thread, msg) {
   // A From line can be forged, so it also needs Gmail's sender check (SPF/DKIM pass, DMARC not failed)
   const fromMe = addressesIn_(msg.getFrom()).some(a => trusted.indexOf(a) >= 0) && senderVerified_(msg);
   const involvesMe = fromMe || addressesIn_(msg.getTo() + ',' + msg.getCc()).some(a => trusted.indexOf(a) >= 0);
-  if (!involvesMe && prop_('EMAIL_FROM_ME_ONLY', 'false') === 'true') {
+  const sender = addressesIn_(msg.getFrom())[0] || '';
+  const senderName = String(msg.getFrom()).replace(/<.*>/, '').replace(/"/g, '').trim();
+  if (!involvesMe && !senderAllowed_(sender) && prop_('EMAIL_FROM_ME_ONLY', 'false') === 'true') {
     thread.addLabel(GmailApp.getUserLabelByName('wilma/ignored') || GmailApp.createLabel('wilma/ignored'));
     log_('wilma', 'ignored', '', 'Email from ' + msg.getFrom() + ' (not from you): "' + msg.getSubject() + '"');
+    noteSender_(sender, senderName, msg.getSubject(), { skipped: true });
     return;
   }
   let body = msg.getPlainBody() || '';
@@ -501,6 +547,7 @@ function processThread_(thread, msg) {
   });
 
   const result = callClaude_(systemPrompt_(), content, extractionSchema_(), 8000, 'email');
+  if (!fromMe) noteSender_(sender, senderName, msg.getSubject(), { likelyMe: !!result.writtenByUser });
   if (!result.relevant) return;
 
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
