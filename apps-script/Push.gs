@@ -183,7 +183,7 @@ function pushSubscribe_(endpoint, device) {
   const existing = rows_(sh).find(r => r.endpoint === endpoint);
   if (existing) return existing.token;
   const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  sh.appendRow([token, endpoint, nowIso_(), '', '', String(device || '').slice(0, 120)]);
+  sh.appendRow(rowSafe_([token, endpoint, nowIso_(), '', '', String(device || '').slice(0, 120)]));
   log_('me', 'push-subscribe', '', String(device || ''));
   return token;
 }
@@ -231,8 +231,8 @@ function notify_(title, body, opts) {
   let sent = 0;
   const jwtByAud = {};
   subs.reverse().forEach(s => {   // reverse so row deletions don't shift unvisited rows
-    outbox.appendRow([Utilities.getUuid().slice(0, 8), s.token, String(title).slice(0, 120),
-      String(body || '').slice(0, 400), opts.url || './', opts.tag || '', nowIso_(), '']);
+    outbox.appendRow(rowSafe_([Utilities.getUuid().slice(0, 8), s.token, String(title).slice(0, 120),
+      String(body || '').slice(0, 400), opts.url || './', opts.tag || '', nowIso_(), '']));
     const aud = s.endpoint.match(/^https:\/\/[^/]+/)[0];
     const jwt = jwtByAud[aud] || (jwtByAud[aud] = vapidJwt_(aud, keys));
     let status;

@@ -101,18 +101,20 @@ function askTools_() { return [
   },
   {
     name: 'remember',
-    description: 'Save (or update, by id) something to remember: facts about people, sizes, preferences, gift ideas, ' +
-      'numbers, birthdays/anniversaries (yearly reminders) or expiry dates (renewal reminders).',
+    description: 'Save something to remember (facts about people, sizes, preferences, gift ideas, numbers, ' +
+      'birthdays/anniversaries with yearly reminders, expiry dates with renewal reminders), or CHANGE an existing ' +
+      'memory by passing its id from MEMORY. When changing, send only the id and the fields that change; ' +
+      'others keep their value. Send date "" to remove a date.',
     input_schema: {
       type: 'object',
       properties: {
-        id: { type: 'string', description: 'Existing memory id to update; omit for new.' },
+        id: { type: 'string', description: 'Existing memory id (from MEMORY) to change; omit for a new memory.' },
         kind: { type: 'string', enum: MEMORY_KINDS },
         subject: { type: 'string', description: 'Who/what it is about, e.g. "Leo", "Passport (Matt)".' },
         detail: { type: 'string' },
         date: { type: 'string', description: 'YYYY-MM-DD, or MM-DD for a birthday without a year.' }
       },
-      required: ['kind', 'subject', 'detail']
+      required: []
     }
   },
   {
@@ -222,6 +224,9 @@ function askSystem_() {
     '- Clothing/comfort preferences ("I run cold") go through clothing_preference. For "what should I wear" use WEATHER TODAY.',
     '- Travel bookings go through add_travel (not add_event). Facts to keep go through remember; check MEMORY first to update',
     '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',
+    '- To correct or change a memory ("Leo\'s birthday is actually March 3", "Sam\'s shoe size is now 6", "rename Mom to Linda"),',
+    '  call remember with that memory\'s id and only the changed fields. Never add a second birthday for the same person.',
+    '  If several memories could match and it is unclear which, ask. Say what changed, e.g. "Updated Leo\'s birthday to March 3."',
     '- Answer questions about the schedule or tasks from the context; use find_events for other date ranges.',
     '- Reply in plain text, 1-3 short sentences (a short list is fine for schedule questions). No markdown headings.',
     '  Confirm what you changed with natural dates ("Friday at 3 PM").'

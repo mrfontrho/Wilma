@@ -855,3 +855,9 @@ body.wl-open { overflow: hidden; }
 .wl-boot { width: min(74vw, 320px); }
 .wl-stream { mask: linear-gradient(to bottom, transparent 0, transparent 120px, #000 210px, #000 calc(100% - 210px), transparent calc(100% - 130px));
   -webkit-mask: linear-gradient(to bottom, transparent 0, transparent 120px, #000 210px, #000 calc(100% - 210px), transparent calc(100% - 130px)); }
+
+/* Editable memories */
+.mem-text[role="button"] { cursor: pointer; border-radius: 6px; }
+.mem-text[role="button"]:hover, .mem-text[role="button"]:focus-visible { color: var(--accent); outline: none; }
+.mem-edit { cursor: pointer; }
+.mem-tip { margin: 2px 0 8px; }

@@ -15,13 +15,13 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 ## Architecture
 | Layer | Technology | Notes |
 |---|---|---|
-| Backend | Google Apps Script (runs as Wilma's Google account) | 15 `.gs` files in `apps-script/`; Web app API (`doGet`/`doPost`), time-driven triggers |
-| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Memory, Trips, TravelSegments, Wardrobe, Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
+| Backend | Google Apps Script (runs as Wilma's Google account) | 16 `.gs` files in `apps-script/`; Web app API (`doGet`/`doPost`), time-driven triggers |
+| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Devices, Memory, Trips, TravelSegments, Wardrobe, Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
 | AI | Claude API (raw HTTPS) | Per-feature model choice; usage is logged by source |
 | Front end | Static installable web app on GitHub Pages (`docs/`) | Service worker (offline shell, push, share target), local cache for instant start |
 | Deploys | GitHub Actions | `deploy-apps-script.yml` (clasp push + redeploy the same Web app ID); `pages.yml` (publish `docs/`, retries once) |
 
-**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, Wardrobe, Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts.
+**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, Wardrobe, Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts, Security (signed-in devices, security checks).
 
 **Scheduled jobs:**
 - `processInbox`: every 30 min; also runs the text-suggestion scan and recreates any missing triggers.
@@ -32,7 +32,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 - `weeklyReview`: Sunday 4pm (also runs housekeeping and backup).
 
 ## Key decisions and why
-1. **Apps Script + Sheets + GitHub Pages.** Free, no servers, works from a phone, and anyone with the access code can use it. Auth is one shared access code: wrong codes are slowed, and 20 wrong codes in 10 minutes lock the app for 15 minutes.
+1. **Apps Script + Sheets + GitHub Pages.** Free, no servers, works from a phone. Auth: the access code is exchanged for a per-device sign-in key (only its SHA-256 hash is stored, in the Devices tab); devices can be signed out in Settings, expire after 180 days unused, and changing ACCESS_CODE signs out all of them. Wrong codes are slowed, and 20 wrong codes in 10 minutes lock code sign-ins for 15 minutes (signed-in devices are unaffected, so the lockout can't be used to lock the owner out).
 2. **Skylight via Google Calendar.** Skylight has no public API. Wilma writes to the synced calendar and can't see inside Skylight; it only checks that it can still reach the calendar.
 3. **Never add OAuth scopes casually.** Auto-deploy can't re-authorize the script. The current scopes are gmail.modify, gmail.send, calendar, spreadsheets, script.external_request and script.scriptapp. (A `Session.getEffectiveUser()` call that needed an extra scope broke the inbox check; it was fixed with `GmailMessage.isInInbox()`.) The same rule is why backups go into tabs of a "Wilma — Backups" spreadsheet rather than separate Drive files.
 4. **Files load alphabetically in Apps Script.** Top-level code must not use constants from files loaded later; use lazy functions (`extractionSchema_()`, `askTools_()`, …).
@@ -40,11 +40,12 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 6. **Privacy:** outfit photos are analysed but not stored. Contact files are parsed on the phone, and only names and dates are sent. Only phone numbers the user picks are remembered, in the Contacts tab.
 7. **Texts are never sent automatically.** Wilma drafts the message; the user presses send in their own Messages app (`sms:` link).
 8. **Cost discipline:** opening the app never calls Claude (`home` batch endpoint); Ask Wilma uses prompt caching; failing emails stop after 3 attempts (`wilma/skipped` label); optional skipping of Gmail's Promotions and Social tabs.
+9. **Untrusted input:** only emails from the user's own addresses (REPORT_TO, TRUSTED_SENDERS) that pass Gmail's SPF/DKIM checks can instruct Wilma; others are information only, and the optional EMAIL_FROM_ME_ONLY setting skips them. Every sheet write goes through `rowSafe_()` so text can never become a formula. The board has a Content Security Policy.
 
 ## Configuration (Script Properties)
 - **Required:** `ANTHROPIC_API_KEY`, `ACCESS_CODE`, `CALENDAR_ID`, `REPORT_TO` (or `REPORT_RECIPIENTS`).
-- **Optional:** `ABOUT_ME`, `BOARD_URL`, `EXTRA_CALENDAR_IDS`, `BRIEFING_HOUR`, `EVENING_HOUR`, quiet hours, reminder lead times, `MODEL_<group>`, toggles.
-- **Set by Wilma herself:** VAPID keys, usage totals, health records, and similar state.
+- **Optional:** `TRUSTED_SENDERS`, `EMAIL_FROM_ME_ONLY`, `ABOUT_ME`, `BOARD_URL`, `EXTRA_CALENDAR_IDS`, `BRIEFING_HOUR`, `EVENING_HOUR`, quiet hours, reminder lead times, `MODEL_<group>`, toggles.
+- **Set by Wilma herself:** VAPID keys, `DEVICE_SECRET`, usage totals, health records, and similar state.
 - **Deploy secrets (GitHub):** `CLASPRC_JSON`, `SCRIPT_ID`.
 
 ## Feature inventory
@@ -53,15 +54,17 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 - **Briefings:** morning (in the app, with Refresh), evening wind-down ("Tomorrow is handled", outfit to lay out, bag checklist, brain dump), Sunday week ahead with keep/defer/drop triage.
 - **Calendar:** list and month views, add/edit/delete events (recurring events are read-only), reminders.
 - **Ask Wilma:** plain language and voice, tools over tasks, calendar, memory, travel and clothing preferences; history kept on the device.
-- **Memory:** facts, birthdays and anniversaries (gift tasks), expiry dates (renewal tasks), contacts-file import.
+- **Memory:** facts, birthdays and anniversaries (gift tasks), expiry dates (renewal tasks), contacts-file import; edit by tapping a memory or by telling Ask Wilma the correction (partial updates by id).
 - **Trips:** bookings grouped into trips, check-in and airport alerts, packing lists from the wardrobe and forecast (within 14 days).
 - **Weather and wear:** multiple locations marked personal or work, dress codes, outfit advice, selfie review, feedback, wardrobe database.
 - **Maintenance:** questionnaire-built seasonal schedule with a last-done history.
 - **Texts:** drafts for socially expected messages, sent as notifications at a suitable time.
-- **Settings:** itemised AI costs, model per feature, schedules, cost savers, backup link, system status with Retry now, text size.
+- **Settings:** itemised AI costs, model per feature, schedules, cost savers, privacy (only email involving me), signed-in devices, backup link, system status with Retry now, text size.
 - **Board design:** live day dial, contextual tiles, compact list, minimal task rows, line icons, animated welcome screen with a boot-sequence readout.
 
 ## Pending and open items
+- **Owner security actions (outside the code):** 2-step verification on Wilma's Google account and on GitHub; keep the Data and Backups sheets' sharing Restricted; set a monthly spend limit in the Anthropic Console; use an access code of 8+ characters with letters and numbers.
+- **Security ideas not built:** daily AI-spend alert; pinning GitHub Actions to commit SHAs.
 - **Confirm on the phone:**
   - the inbox warning clears (Settings → System status → Retry now)
   - the new icon appears after reinstalling
@@ -80,6 +83,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+- **Security review and editable memories (backend version 19):** per-device sign-in keys with a Signed-in devices list (Lock now also clears local data and turns off that device's notifications), lockout no longer blocks signed-in devices, a weak-code warning, trusted-sender email handling with Gmail sender checks and an "Only email involving me" option, a spreadsheet-formula guard on all writes, a Content Security Policy, notification links limited to Wilma, and least-privilege deploy workflow. Memories can be edited in the app (tap to edit, "Year unknown" for birthdays) or by telling Ask Wilma the correction.
 - **Welcome screen and icon, second pass:** a bolder W; supercomputer details (segmented power ring, orbiting nodes, hex grid, data streams, scan line, corner HUD panels with a live clock, core status, tasks and weather); a boot log that types out real checks (calendar link, inbox, weather, tasks).
 - **Welcome screen and icon, first pass:** about 2× larger W; animated welcome on cold start (skipped for notifications, shares and shortcuts; the access code is still required on new devices).
 - **Inbox fix (backend version 17) and Retry now (version 18):** removed the call that needed a missing scope; health records now keep Google's raw error text.

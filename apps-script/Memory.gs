@@ -24,7 +24,7 @@ function readMemory_() {
 }
 
 function writeMemoryRow_(sh, m) {
-  const row = MEMORY_COLUMNS.map(c => (m[c] === undefined ? '' : m[c]));
+  const row = rowSafe_(MEMORY_COLUMNS.map(c => (m[c] === undefined ? '' : m[c])));
   if (m._row) sh.getRange(m._row, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
 }
@@ -38,8 +38,17 @@ function normDate_(d) {
   throw new Error('Dates must look like YYYY-MM-DD (or MM-DD for a birthday without a year)');
 }
 
-/** Adds a memory, or updates the existing one with the same subject + detail. */
+/**
+ * Adds a memory, or updates one. With an id, fields that are left out keep their current value
+ * (so "change Leo's birthday to March 3" only needs id + date); an empty date clears it.
+ */
 function remember_(m, source) {
+  m = Object.assign({}, m);
+  if (m.id) {
+    const cur = readMemory_().find(x => x.id === m.id);
+    if (!cur) throw new Error('That memory no longer exists. It may have been deleted.');
+    ['kind', 'subject', 'detail', 'date'].forEach(k => { if (m[k] === undefined || m[k] === null) m[k] = cur[k]; });
+  }
   const kind = MEMORY_KINDS.indexOf(m.kind) >= 0 ? m.kind : 'fact';
   const subject = String(m.subject || '').trim().slice(0, 120);
   const detail = String(m.detail || '').trim().slice(0, 1000);
@@ -57,6 +66,7 @@ function remember_(m, source) {
       String(x.detail).toLowerCase() === detail.toLowerCase());
   }
   const rec = existing || { id: Utilities.getUuid().slice(0, 8), createdAt: nowIso_(), lastReminded: '' };
+  if (existing && String(existing.date) !== date) rec.lastReminded = '';   // date changed: reminders start afresh
   Object.assign(rec, { kind: kind, subject: subject, detail: detail, date: date, updatedAt: nowIso_(), source: source || rec.source || 'me' });
   writeMemoryRow_(sh, rec);
   log_(source || 'me', 'remember', rec.id, subject + ': ' + detail.slice(0, 80));
@@ -64,6 +74,7 @@ function remember_(m, source) {
 }
 
 function forget_(id) {
+  if (!id) throw new Error('Which memory?');
   const sh = memorySheet_();
   const rec = readMemory_().find(x => x.id === id);
   if (!rec) throw new Error('Memory not found');
@@ -190,7 +201,7 @@ function rememberBatch_(items) {
     existing[key] = true;
     const rec = { id: Utilities.getUuid().slice(0, 8), kind: kind, subject: subject, detail: String(it.detail || '').slice(0, 300),
       date: date, createdAt: nowIso_(), updatedAt: nowIso_(), source: 'contacts import', lastReminded: '' };
-    rows.push(MEMORY_COLUMNS.map(c => rec[c]));
+    rows.push(rowSafe_(MEMORY_COLUMNS.map(c => rec[c])));
   });
   if (rows.length) {
     const start = Math.max(sh.getLastRow(), 1) + 1;

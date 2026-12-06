@@ -107,6 +107,7 @@ Open the **Maintenance** tile and answer a short questionnaire (home features, v
 Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by telling Wilma ("remember Leo's shoe size is 5", "Sam's birthday is Dec 15, he wants a smoker"), with **+ Remember** on the board's **Memory** tab, or by forwarding an email with "remember this". Ask later ("what's Leo's shoe size?").
 - **Birthdays & anniversaries:** a notification and a "gift / card" task 10 days ahead, plus a reminder 3 days before and on the day. Add the birth year and Wilma knows the age.
 - **Expiry dates** (passport, insurance, warranty): a renewal task and notification 60 days ahead, and again at 14 days.
+- **Edit or correct a memory:** tap it on the Memory tab (or tap a "Coming up" date) to change the type, date, name or details, or to forget it. Tick **Year unknown** for a birthday when you only know the day. Or just tell Wilma: "Leo's birthday is actually March 3", "Sam's shoe size is now 6", "rename Mom to Linda". She updates the existing memory rather than adding a second one.
 - Wilma uses memory when answering questions and writing briefings. Don't store passwords or bank details here.
 - **Import birthdays from your contacts:** export your contacts as a file, then on the Memory tab tap **Import** and choose it. Wilma shows the birthdays and anniversaries she found, you choose which to import, and people already saved are skipped. The file is read on your phone and only names and dates are sent.
   - *Samsung Contacts:* ☰ → Manage contacts → Import or export contacts → Export → Internal storage (creates a `.vcf` file).
@@ -184,8 +185,13 @@ Tap **⚙** in the top corner.
 The Claude API is the only ongoing cost: roughly $10–20/month on Opus with about 10 emails a day, about half that on Sonnet. Your spend limit caps it. Google Apps Script, Gmail, Calendar, Sheets and GitHub Pages are free.
 
 ## Security notes
-- Guessing protection: each wrong access code waits 1.5 seconds, and after 20 wrong codes in 10 minutes the board is locked for 15 minutes (you get a notification). Use a code that isn't easy to guess.
-- The board only returns data when given `ACCESS_CODE`. Change the code in Script Properties at any time.
+- **Signed-in devices:** entering the access code gives that device its own sign-in key; the code itself isn't kept on the phone. Settings → **Signed-in devices** lists each one, with **Sign out** for any you don't recognise and **Sign out others**. Unused devices are signed out after 6 months. **Changing `ACCESS_CODE` signs out every device.**
+- **Lock** (Settings) signs the device out, turns off its notifications and clears Wilma's saved data from it.
+- Guessing protection: each wrong access code waits 1.5 seconds, and after 20 wrong codes in 10 minutes code sign-ins are locked for 15 minutes (you get a notification). Devices already signed in keep working. Use a code of at least 8 characters with letters and numbers; Settings warns if it's short.
+- **Email:** only emails you send (from the `REPORT_TO` address or one listed in `TRUSTED_SENDERS`, and passing Gmail's sender checks) can give Wilma instructions. Other senders' emails are read as information only. Settings → **Only email involving me** skips emails that aren't from you and don't include you (labelled `wilma/ignored`).
+- Text from emails is always stored in the data sheet as plain text, never as a spreadsheet formula.
+- The board only allows its own scripts to run and only sends data to Wilma's Apps Script backend (a Content Security Policy).
+- Keep the "Wilma — Data" and "Wilma — Backups" spreadsheets private (Share → General access: Restricted), turn on 2-step verification for Wilma's Google account and your GitHub account, and set a monthly spend limit in the Anthropic Console.
 - The board's code is public, but it contains no data or secrets. The API key stays in Apps Script.
 - Wilma's automatic processing only *adds* calendar events. Editing and deleting happen only when you do it yourself on the board, and only on the main calendar's non-recurring events. Change recurring events in Google Calendar.
 - Emails in Wilma's inbox are sent to Claude for processing. Forward only what you want handled.

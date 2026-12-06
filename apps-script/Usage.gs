@@ -137,6 +137,7 @@ function settings_() {
       quietStart: Number(prop_('QUIET_START', '22')), quietEnd: Number(prop_('QUIET_END', '7')),
       reminderMinutes: Number(prop_('REMINDER_MINUTES', '15')), airportHours: Number(prop_('AIRPORT_HOURS', '2.5')),
       skipPromotions: prop_('SKIP_PROMOTIONS', 'false') === 'true',
+      emailFromMeOnly: prop_('EMAIL_FROM_ME_ONLY', 'false') === 'true',
       weeklyEmail: prop_('WEEKLY_EMAIL', 'false') === 'true',
       textSuggestions: prop_('TEXT_SUGGESTIONS', 'true') === 'true'
     },
@@ -161,6 +162,7 @@ function saveSettings_(p) {
   if (pr.reminderMinutes !== undefined) props.setProperty('REMINDER_MINUTES', String(clamp(pr.reminderMinutes, 5, 120)));
   if (pr.airportHours !== undefined) props.setProperty('AIRPORT_HOURS', String(Math.min(Math.max(Number(pr.airportHours) || 2.5, 1), 5)));
   if (pr.skipPromotions !== undefined) props.setProperty('SKIP_PROMOTIONS', pr.skipPromotions ? 'true' : 'false');
+  if (pr.emailFromMeOnly !== undefined) props.setProperty('EMAIL_FROM_ME_ONLY', pr.emailFromMeOnly ? 'true' : 'false');
   if (pr.weeklyEmail !== undefined) props.setProperty('WEEKLY_EMAIL', pr.weeklyEmail ? 'true' : 'false');
   if (pr.textSuggestions !== undefined) props.setProperty('TEXT_SUGGESTIONS', pr.textSuggestions ? 'true' : 'false');
   if (pr.eveningHour !== undefined && Number(pr.eveningHour) !== eveningHour_()) setEveningHour_(pr.eveningHour);

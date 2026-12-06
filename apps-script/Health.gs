@@ -86,7 +86,8 @@ function healthSummary_() {
     }
   });
   safe_(calendarHealth_, []).forEach(i => issues.push(i));
-  return { ok: issues.length === 0, issues: issues };
+  safe_(securityIssues_, []).forEach(i => issues.push(i));   // minor: listed in Settings, doesn't turn the light amber
+  return { ok: !issues.some(i => !i.minor), issues: issues };
 }
 
 /** Recreates any missing scheduled jobs (so new features work without re-running setup). */

@@ -44,8 +44,8 @@ function saveContact_(name, phone) {
   if (!name || phone.replace(/\D/g, '').length < 7) throw new Error('Need a name and a valid phone number');
   const sh = contactsSheet_();
   const existing = readContacts_().find(c => c.name.toLowerCase() === name.toLowerCase());
-  if (existing) sh.getRange(existing._row, 1, 1, 3).setValues([[name, asText_(phone), nowIso_()]]);
-  else sh.appendRow([name, asText_(phone), nowIso_()]);
+  if (existing) sh.getRange(existing._row, 1, 1, 3).setValues([[cellSafe_(name), asText_(phone), nowIso_()]]);
+  else sh.appendRow([cellSafe_(name), asText_(phone), nowIso_()]);
   // fill in any pending drafts for this person
   readTexts_().filter(t => !t.phone && String(t.person).toLowerCase() === name.toLowerCase() && ['scheduled', 'notified'].indexOf(t.status) >= 0)
     .forEach(t => { t.phone = phone; writeText_(t); });

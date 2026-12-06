@@ -63,7 +63,7 @@ function writeRow_(sh, cols, obj) {
   const row = cols.map(c => {
     const v = obj[c];
     if (v === undefined || v === null) return '';
-    return typeof v === 'object' ? JSON.stringify(v) : v;
+    return cellSafe_(typeof v === 'object' ? JSON.stringify(v) : v);
   });
   if (obj._row) sh.getRange(obj._row, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);

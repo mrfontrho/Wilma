@@ -119,7 +119,7 @@ function decide_(taskId, optionIndex, note) {
   writeTask_(task);
   const sh = decisionsSheet_();
   const row = rows_(sh).find(x => x.taskId === taskId);
-  sh.getRange(row._row, 4, 1, 3).setValues([[opt.label, nowIso_(), String(note || '').slice(0, 300)]]);
+  sh.getRange(row._row, 4, 1, 3).setValues([rowSafe_([opt.label, nowIso_(), String(note || '').slice(0, 300)])]);
   log_('me', 'decided', taskId, task.title + ' → ' + opt.label);
   return { chosen: opt.label, created: created };
 }

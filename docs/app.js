@@ -7,7 +7,8 @@
     del(k) { try { localStorage.removeItem('wilma.' + k); } catch { /* ignore */ } }
   };
 
-  let code = store.get('code');
+  let session = store.get('session');   // this device's own sign-in key (the access code itself is not kept)
+  let code = store.get('code');         // older versions kept the code; it is swapped for a sign-in key at start
   const applyTextSize = (v) => document.documentElement.style.setProperty('--text-scale', v || '1');
   applyTextSize(store.get('textScale'));
   let tab = 'home';
@@ -16,6 +17,7 @@
   let briefing;            // undefined = not loaded yet, null = none stored
   let briefingBusy = false;
   let health = { ok: true, issues: [] };
+  const majorIssues = () => (health.issues || []).filter(i => !i.minor);   // minor = security advice, shown in Settings only
   let chat = [];            // Ask Wilma conversation (kept on this device)
   try { chat = JSON.parse(localStorage.getItem('wilma.chat') || '[]'); } catch (e) { chat = []; }
   const saveChat = () => { chat = chat.slice(-60); try { localStorage.setItem('wilma.chat', JSON.stringify(chat)); } catch (e) { /* ignore */ } };
@@ -56,7 +58,7 @@
     const res = await fetch(cfg.apiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, code, ...params })
+      body: JSON.stringify(session ? { action, session, ...params } : { action, code, ...params })
     });
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Request failed');
@@ -102,14 +104,51 @@
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     code = $('#loginCode').value.trim();
+    session = '';
     try {
-      await api('list');
-      store.set('code', code);
+      await signIn();
+      $('#loginCode').value = '';
       start();
-    } catch (err) { showLogin(err.message); }
+    } catch (err) { code = ''; showLogin(err.message); }
   });
 
-  $('#logoutBtn').addEventListener('click', () => { store.del('code'); code = ''; showLogin(); });
+  function deviceName() {
+    const ua = navigator.userAgent;
+    const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : 'Device';
+    const br = /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'browser';
+    const installed = window.matchMedia && matchMedia('(display-mode: standalone)').matches ? ' app' : '';
+    return os + ' · ' + br + installed;
+  }
+  /** Swaps the access code for this device's own sign-in key; the code is then forgotten. */
+  async function signIn() {
+    const r = await api('login', { device: deviceName() });
+    session = r.session; code = '';
+    store.set('session', session); store.del('code');
+  }
+
+  /** Signs this device out and removes Wilma's saved data from it. */
+  async function signOut() {
+    const within = (ms, work) => Promise.race([work().catch(() => {}), new Promise(r => setTimeout(r, ms))]);   // never hang a sign-out
+    await within(4000, async () => {   // stop notifications to this device too, so nothing shows on its lock screen
+      const sub = pushSupported && await currentSubscription();
+      if (sub) { if (session) await api('pushUnsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    });
+    if (session) await within(6000, () => api('deviceRevoke', { self: true }));   // offline: the key still expires
+    session = ''; code = '';
+    try {
+      Object.keys(localStorage).filter(k => k.startsWith('wilma.') && k !== 'wilma.textScale').forEach(k => localStorage.removeItem(k));
+    } catch (e) { /* storage unavailable */ }
+    try { await Promise.all(['wilma-push', 'wilma-share'].map(k => caches.delete(k))); } catch (e) { /* no caches */ }
+    chat = []; tasks = []; devices = null;
+    showLogin();
+  }
+  $('#logoutBtn').addEventListener('click', signOut);
+
+  /** The server no longer accepts this device's sign-in (signed out elsewhere, or the access code changed). */
+  function signedOut(msg) {
+    session = ''; code = ''; store.del('session'); store.del('code');
+    showLogin(msg);
+  }
 
   // ---------- Data ----------
   async function load() {
@@ -119,7 +158,7 @@
       if (data.health) { health = data.health; renderHealth(); }
       render();
     } catch (err) {
-      if (/access code/i.test(err.message)) return showLogin(err.message);
+      if (/access code|signed out/i.test(err.message)) return signedOut(err.message);
       showStatus(err.message, true);
     }
   }
@@ -697,7 +736,7 @@
     center.append(elx('div', 'dial-sub', health.ok ? (total ? doneToday + ' of ' + total + ' done' : 'clear day') : 'attention'));
     wrap.append(center);
     wrap.addEventListener('click', () => {
-      if (!health.ok) showStatus(health.issues.map(i => i.label + ': ' + i.message).join(' · '), true);
+      if (!health.ok) showStatus(majorIssues().map(i => i.label + ': ' + i.message).join(' · '), true);
       else go('today');
     });
     return wrap;
@@ -1707,7 +1746,7 @@
       ['Your day', ['Morning: briefing on the Today tile and a notification.', 'Evening: "Tomorrow is handled", with outfit to lay out, bag checklist and brain dump.',
         'Sunday: Week ahead, with one-tap keep / defer / drop for stale tasks.']],
       ['Tiles', ['Today: briefing, schedule and what\'s due.', 'Weather & wear: forecast, outfit advice, selfie review, locations.', 'Calendar: list or month view; tap an event to edit.',
-        'Upcoming / Waiting on / Done: your lists.', 'Trips: bookings, confirmation numbers, packing lists.', 'Memory: people, birthdays, sizes, expiry dates; import birthdays from contacts.',
+        'Upcoming / Waiting on / Done: your lists.', 'Trips: bookings, confirmation numbers, packing lists.', 'Memory: people, birthdays, sizes, expiry dates; tap one to edit it, or tell Wilma the correction; import birthdays from contacts.',
         'Decisions: briefs with options and a recommendation.', 'Maintenance: home, car and health schedule with "last done".', 'Wardrobe: built from outfit selfies.']],
       ['If something looks wrong', ['The light next to WILMA turns amber with the reason (e.g. Claude credit ran out). Tap it.',
         'Changes made without signal are saved and sync automatically.', 'Emails Wilma can\'t process after 3 tries get the Gmail label wilma/skipped.',
@@ -1923,6 +1962,14 @@
     cs.append(settingRow('Skip Gmail Promotions & Social', tog, 'Wilma ignores emails Gmail files under those tabs. Forwarded emails are usually in Primary, but check nothing important lands in Promotions first.'));
     list.append(cs);
 
+    // Privacy & security
+    const sec = el('section', 'card');
+    sec.append(el('h3', 'b-title', 'Privacy & security'));
+    const fm = el('input'); fm.type = 'checkbox'; fm.checked = !!settingsData.prefs.emailFromMeOnly;
+    fm.addEventListener('change', () => saveSettings({ prefs: { emailFromMeOnly: fm.checked } }, fm.checked ? 'Wilma will only read emails from you or that include you.' : 'Wilma will read every email in her inbox.'));
+    sec.append(settingRow('Only email involving me', fm, 'Skip emails that weren\'t sent by you and don\'t include you (they get the wilma/ignored label). Turn this on if Wilma\'s address leaks or you start getting junk. Either way, only emails you send can give Wilma instructions.'));
+    list.append(sec);
+
     // Schedule & notifications
     const sc = el('section', 'card');
     sc.append(el('h3', 'b-title', 'Schedule & notifications'));
@@ -1957,7 +2004,8 @@
     st.append(el('h3', 'b-title', 'System status'));
     const h = settingsData.health || { ok: true, issues: [] };
     if (h.ok) st.append(el('p', '', '● All systems normal'));
-    else h.issues.forEach(i => {
+    (h.issues || []).filter(i => i.minor).forEach(i => st.append(el('p', 'muted', '⚠ ' + i.label + ': ' + i.message)));
+    (h.issues || []).filter(i => !i.minor).forEach(i => {
       st.append(el('p', 'error', i.label + ': ' + i.message));
       if (i.detail && i.detail !== i.message) st.append(el('p', 'muted set-hint', 'Google said: ' + i.detail));
       else if (i.job !== 'calendar') st.append(el('p', 'muted set-hint', 'Recorded before the latest update (no details saved). Retry to check it now.'));
@@ -1981,8 +2029,44 @@
     st.append(brow);
     st.append(el('p', 'muted set-hint', 'Skylight: Wilma checks she can still reach the calendar Skylight syncs from, but can\'t see inside Skylight itself. If events stop appearing on the frame while this says normal, open the Skylight app → Calendar → sync settings and re-select the calendar.'));
     st.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
-    st.append(settingRow('Lock Wilma on this device', button('Lock', () => $('#logoutBtn').click(), 'ghost small'), 'You\'ll need the access code to open it again.'));
     list.append(st);
+    list.append(devicesCard());
+  }
+
+  // ---------- Signed-in devices ----------
+  let devices = null;
+  function devicesCard() {
+    const el = elx;
+    const card = el('section', 'card');
+    card.append(el('h3', 'b-title', 'Signed-in devices'));
+    card.append(el('p', 'muted set-hint', 'Each phone or computer that entered the access code has its own sign-in. Sign out any you don\'t recognise. Devices unused for 6 months are signed out automatically, and changing ACCESS_CODE signs out all of them.'));
+    if (devices === null) {
+      card.append(el('p', 'muted', 'Loading…'));
+      api('devices').then(r => { devices = r.devices; if (tab === 'settings') render(); }).catch(err => { devices = []; showStatus(err.message, true); });
+      return card;
+    }
+    devices.forEach(d => {
+      const lbl = el('div', 'set-label');
+      lbl.append(el('div', '', d.name + (d.current ? ' (this device)' : '')),
+        el('div', 'muted set-hint', 'Signed in ' + fmtDate(String(d.createdAt).slice(0, 10)) + ' · last used ' + fmtDate(String(d.lastUsedAt).slice(0, 10))));
+      const row = el('div', 'set-row'); row.append(lbl);
+      if (!d.current) row.append(button('Sign out', async () => {
+        if (!confirm('Sign out ' + d.name + '?')) return;
+        try { await api('deviceRevoke', { id: d.id }); devices = devices.filter(x => x.id !== d.id); render(); showStatus('Signed out.'); }
+        catch (err) { showStatus(err.message, true); }
+      }, 'ghost small danger'));
+      card.append(row);
+    });
+    if (devices.some(d => !d.current)) {
+      card.append(settingRow('Sign out all other devices', button('Sign out others', async () => {
+        if (!confirm('Sign out every device except this one?')) return;
+        try { await api('deviceRevoke', { all: true }); devices = devices.filter(x => x.current); render(); showStatus('Other devices signed out.'); }
+        catch (err) { showStatus(err.message, true); }
+      }, 'ghost small danger')));
+    }
+    card.append(settingRow('Lock Wilma on this device', button('Lock', () => $('#logoutBtn').click(), 'ghost small'),
+      'Signs this device out and clears Wilma\'s saved data from it. You\'ll need the access code to open it again.'));
+    return card;
   }
 
   // ---------- Memory ----------
@@ -2006,33 +2090,50 @@
     const search = mk('input'); search.placeholder = 'Search memory…'; search.value = memQuery; search.type = 'search';
     search.addEventListener('input', () => { memQuery = search.value; const pos = search.selectionStart; render(); const s2 = $('.mem-bar input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
     const add = mk('button', 'primary', '+ Remember');
-    add.addEventListener('click', () => { const f = $('#memForm'); f.hidden = !f.hidden; if (!f.hidden) f.elements.subject.focus(); });
+    add.addEventListener('click', () => { const f = $('#memForm'); if (!f.hidden && !f.elements.id.value) { f.hidden = true; return; } openMemForm(null); });
     const imp = mk('button', 'ghost', 'Import');
     imp.title = 'Import birthdays from a contacts file (.vcf or .csv)';
     imp.addEventListener('click', () => $('#contactsFile').click());
     bar.append(search, imp, add); list.append(bar);
 
-    // Add form
+    // Add / edit form (tap any memory to edit it)
     const form = mk('form', 'card mem-form'); form.id = 'memForm'; form.hidden = true;
     form.innerHTML = `
+      <h3 class="b-title mem-form-title">Remember</h3>
+      <input type="hidden" name="id">
       <div class="row2">
         <label>Type<select name="kind"><option value="fact">Fact / note</option><option value="birthday">Birthday</option>
           <option value="anniversary">Anniversary</option><option value="expiry">Expiry / renewal</option><option value="date">Other date</option></select></label>
         <label>Date<input name="date" type="date"></label>
       </div>
+      <label class="check mem-noyear"><input type="checkbox" name="noYear"> Year unknown (just remember the day)</label>
       <label>About<input name="subject" required maxlength="120" placeholder="e.g. Leo, Passport (Matt), Plumber"></label>
       <label>Detail<input name="detail" maxlength="1000" placeholder="e.g. Shoe size 5 · Joe 555-0100 · loves Lego"></label>
-      <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost mem-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
-    form.querySelector('.mem-cancel').addEventListener('click', () => { form.reset(); form.hidden = true; });
+      <p class="muted small mem-tip">Tip: you can also tell Wilma, e.g. "Leo's birthday is actually March 3".</p>
+      <div class="sheet-actions"><button type="button" class="ghost danger mem-delete" hidden>Forget</button><span class="spacer"></span><button type="button" class="ghost mem-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
+    const syncNoYear = () => { const yearly = form.elements.kind.value === 'birthday' || form.elements.kind.value === 'anniversary'; form.querySelector('.mem-noyear').hidden = !yearly; };
+    form.elements.kind.addEventListener('change', syncNoYear);
+    form.querySelector('.mem-cancel').addEventListener('click', () => { form.reset(); form.elements.id.value = ''; form.hidden = true; });
+    form.querySelector('.mem-delete').addEventListener('click', async () => {
+      const id = form.elements.id.value;
+      if (!id || !confirm('Forget this?')) return;
+      try { await api('forget', { id }); memory.items = memory.items.filter(x => x.id !== id); memory = null; render(); showStatus('Forgotten.'); }
+      catch (err) { showStatus(err.message, true); }
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = form.elements;
+      const yearly = f.kind.value === 'birthday' || f.kind.value === 'anniversary';
+      const date = f.date.value && yearly && f.noYear.checked ? f.date.value.slice(5) : f.date.value;   // MM-DD = no year
+      const params = { kind: f.kind.value, subject: f.subject.value, detail: f.detail.value, date };
+      if (f.id.value) params.id = f.id.value;
       try {
-        await api('remember', { kind: f.kind.value, subject: f.subject.value, detail: f.detail.value, date: f.date.value });
-        showStatus('Saved to memory.'); memory = null; render();
+        await api('remember', params);
+        showStatus(f.id.value ? 'Updated.' : 'Saved to memory.'); memory = null; render();
       } catch (err) { showStatus(err.message, true); }
     });
     list.append(form);
+    syncNoYear();
 
     const q = memQuery.trim().toLowerCase();
     const items = memory.items.filter(m => !q || (m.subject + ' ' + m.detail).toLowerCase().includes(q));
@@ -2047,7 +2148,10 @@
         const ud = mk('div', 'mem-up'); if (KIND_ICON[u.kind]) ud.append(svgEl(KIND_ICON[u.kind], 15)); ud.append(document.createTextNode(' ' + u.subject + (u.kind === 'birthday' ? '\'s birthday' : u.kind === 'anniversary' ? ' anniversary' : u.kind === 'expiry' ? ' expires' : ''))); body.append(ud);
         const sub = [fmtDate(u.when), u.turning ? 'turning ' + u.turning : '', u.detail].filter(Boolean).join(' · ');
         body.append(mk('div', 'muted', sub));
-        row.append(body); card.append(row);
+        row.append(body);
+        const full = memory.items.find(x => x.id === u.id);
+        if (full) { row.classList.add('mem-edit'); row.title = 'Edit'; row.addEventListener('click', () => openMemForm(full)); }
+        card.append(row);
       });
       list.append(card);
     }
@@ -2067,6 +2171,9 @@
         const mi = mk('span', 'mem-icon'); if (KIND_ICON[m.kind]) mi.append(svgEl(KIND_ICON[m.kind], 15)); else mi.textContent = '•'; text.append(mi);
         const label = m.kind === 'fact' ? m.detail : [m.kind === 'birthday' ? 'Birthday' : m.kind === 'anniversary' ? 'Anniversary' : m.kind === 'expiry' ? 'Expires' : 'Date', fmtMemDate(m), m.detail].filter(Boolean).join(' · ');
         text.append(document.createTextNode(label));
+        text.setAttribute('role', 'button'); text.tabIndex = 0; text.title = 'Edit';
+        text.addEventListener('click', () => openMemForm(m));
+        text.addEventListener('keydown', (e) => { if (e.key === 'Enter') openMemForm(m); });
         const del = mk('button', 'chip-x', '×'); del.title = 'Forget this'; del.setAttribute('aria-label', 'Forget this');
         del.addEventListener('click', async () => {
           if (!confirm('Forget this?')) return;
@@ -2077,6 +2184,27 @@
       });
       list.append(card);
     });
+  }
+
+  /** Opens the memory form, empty for a new memory or filled in to edit `m`. */
+  function openMemForm(m) {
+    const form = $('#memForm'); if (!form) return;
+    const f = form.elements;
+    form.reset();
+    f.id.value = m ? m.id : '';
+    form.querySelector('.mem-form-title').textContent = m ? 'Edit memory' : 'Remember';
+    form.querySelector('.mem-delete').hidden = !m;
+    if (m) {
+      f.kind.value = m.kind || 'fact';
+      f.subject.value = m.subject || '';
+      f.detail.value = m.detail || '';
+      const d = String(m.date || '');
+      if (d.startsWith('0000')) { f.date.value = '2000' + d.slice(4); f.noYear.checked = true; } else f.date.value = d;
+    }
+    f.kind.dispatchEvent(new Event('change'));
+    form.hidden = false;
+    form.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    (m ? f.detail : f.subject).focus({ preventScroll: true });
   }
 
   // ---------- Contacts import (birthdays & anniversaries) ----------
@@ -2631,11 +2759,11 @@
     const dot = $('#healthDot');
     dot.classList.toggle('issue', !health.ok);
     dot.textContent = health.ok ? '● online' : '● attention';
-    dot.title = health.ok ? 'All systems normal' : health.issues.map(i => i.label + ': ' + i.message).join('\n');
+    dot.title = health.ok ? 'All systems normal' : majorIssues().map(i => i.label + ': ' + i.message).join('\n');
   }
   $('#healthDot').addEventListener('click', () => {
     if (health.ok) showStatus('All systems normal.');
-    else showStatus(health.issues.map(i => i.label + ': ' + i.message).join(' · '), true);
+    else showStatus(majorIssues().map(i => i.label + ': ' + i.message).join(' · '), true);
   });
 
   // ---------- Push notifications ----------
@@ -2744,7 +2872,7 @@
       updateWelcome();
       flushQueue();
     } catch (err) {
-      if (/access code/i.test(err.message)) return showLogin(err.message);
+      if (/access code|signed out/i.test(err.message)) return signedOut(err.message);
       showStatus(isNetErr(err) ? 'Offline: showing your last saved copy.' : err.message, true);
     }
     $('#refreshBtn').classList.remove('spin');
@@ -2761,7 +2889,7 @@
   }
   // Boot log: real checks, typed out one line at a time
   function bootLines() {
-    const issues = health.ok ? [] : health.issues;
+    const issues = health.ok ? [] : majorIssues();
     const has = (job) => issues.some(i => i.job === job || (job === 'calendar' && i.job === 'calendar'));
     const due = tasks.filter(t => t.status === 'open' && (t.focus || (t.due && t.due <= today))).length;
     const ev = (events || []).filter(e => e.date === today).length;
@@ -2814,7 +2942,8 @@
     const act_ = tasks.filter(t => t.status === 'open' && !(t.snoozeUntil && t.snoozeUntil > today));
     const due = act_.filter(t => t.focus || (t.due && t.due <= today)).length;
     const bits = [];
-    if (!health.ok) bits.push(health.issues.length + ' thing' + (health.issues.length === 1 ? '' : 's') + ' need' + (health.issues.length === 1 ? 's' : '') + ' attention');
+    const mi = majorIssues().length;
+    if (!health.ok) bits.push(mi + ' thing' + (mi === 1 ? '' : 's') + ' need' + (mi === 1 ? 's' : '') + ' attention');
     bits.push(due ? due + ' to do today' : 'Nothing due today');
     if (weather && weather.current) bits.push(weather.current.temp + '° ' + String(weather.current.conditions).toLowerCase());
     const nowMs = Date.now();
@@ -2855,12 +2984,14 @@
     }
   }
 
-  setInterval(() => { if (!document.hidden && code) load(); }, 120000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && code) loadHome(); });
+  setInterval(() => { if (!document.hidden && session) load(); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && session) loadHome(); });
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 
-  if (code) start({ welcome: true }); else showLogin();
+  if (session) start({ welcome: true });
+  else if (code) signIn().then(() => start({ welcome: true }), (err) => { if (/access code|locked/i.test(err.message)) { code = ''; store.del('code'); showLogin(err.message); } else start({ welcome: true }); });
+  else showLogin();
 })();
