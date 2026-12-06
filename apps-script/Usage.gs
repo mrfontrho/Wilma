@@ -31,11 +31,11 @@ const SOURCES = {
   briefing:        { label: 'Morning briefing',   group: 'briefings' },
   'weekly-review': { label: 'Weekly review',      group: 'briefings' },
   evening:         { label: 'Evening wind-down',  group: 'briefings' },
-  outfit:          { label: 'Outfit advice',      group: 'outfit' },
-  selfie:          { label: 'Outfit photo reviews', group: 'outfit' },
+  outfit:          { label: 'Outfit advice (retired)', group: 'background' },
+  selfie:          { label: 'Outfit photo reviews (retired)', group: 'background' },
   ask:             { label: 'Ask Wilma',          group: 'ask' },
   decision:        { label: 'Decision briefs',    group: 'decisions' },
-  packing:         { label: 'Packing lists',      group: 'background' },
+  packing:         { label: 'Packing lists (retired)', group: 'background' },
   maintenance:     { label: 'Maintenance setup',  group: 'background' },
   texts:           { label: 'Text suggestions',   group: 'background' },
   people:          { label: 'People profiles',    group: 'background' },
@@ -45,10 +45,9 @@ const SOURCES = {
 const MODEL_GROUPS = {
   email:      'Email processing',
   briefings:  'Briefings & evening wind-down',
-  outfit:     'Outfit advice & photo reviews',
   ask:        'Ask Wilma',
   decisions:  'Decision briefs',
-  background: 'Packing, maintenance & calendar prep'
+  background: 'Maintenance, travel & calendar prep'
 };
 const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
@@ -299,7 +298,6 @@ const AUTOMATIONS = [
   { key: 'parkingReturn',    group: 'Travel', label: 'Parking spot on the way home', hint: '60 minutes before you need the car' },
   { key: 'rideHome',         group: 'Travel', label: 'Ride-home reminder', hint: 'As your return flight lands, when you took an Uber/Lyft' },
   { key: 'travelHeadsup',    group: 'Travel', label: 'Trip in 3 days', hint: 'Heads-up notification' },
-  { key: 'travelPacking',    group: 'Travel', label: 'Packing list', hint: 'Built automatically a week before, with a notification' },
   { key: 'travelPrepTasks',  group: 'Travel', label: 'Other trip prep tasks', hint: 'E.g. check passport, arrange pet care, from booking emails' },
   { key: 'giftTasks',        group: 'People & dates', label: 'Birthday & anniversary gift tasks', hint: '10 days ahead' },
   { key: 'dateAlerts',       group: 'People & dates', label: 'Birthday & anniversary notifications', hint: '10 and 3 days ahead, and on the day' },

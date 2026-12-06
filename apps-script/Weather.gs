@@ -1,13 +1,9 @@
 /**
- * Weather & what to wear.
- * Forecasts come from Open-Meteo (free, no account or key). Clothing advice is written by Claude,
- * tailored to the user's stated preferences, their feedback history ("too cold" / "just right" /
- * "too warm" in given conditions) and today's calendar.
+ * Weather. Forecasts come from Open-Meteo (free, no account or key).
+ * What to wear is a simple per-day category learned from the user's ratings: see DayWear.gs.
  *
  * Stored in Script Properties:
- *   WEATHER_PREFS     { location:{name,lat,lon}, unit:'F'|'C', runs:'cold'|'neutral'|'warm', style, wardrobe }
- *   WEATHER_FEEDBACK  [ { date, rating, note, feelsLow, feelsHigh, conditions, wind, outfit } ]  (last 40)
- *   WEATHER_OUTFIT    { date, generatedAt, outfit, weather }  (today's recommendation)
+ *   WEATHER_PREFS     { locations:[{id,name,lat,lon,type,days,notes}], unit:'F'|'C', runs:'cold'|'neutral'|'warm' }
  */
 
 const WMO = {
@@ -26,7 +22,7 @@ function wmo_(code) { return WMO[code] || ['Unknown', '🌡️']; }
 
 function weatherPrefs_() {
   const p = JSON.parse(prop_('WEATHER_PREFS', '{}'));
-  const prefs = Object.assign({ unit: 'F', runs: 'neutral', style: '', workStyle: '', wfhStyle: '', personalStyle: '', wardrobe: '', locations: [] }, p);
+  const prefs = Object.assign({ unit: 'F', runs: 'neutral', locations: [] }, p);
   if (!prefs.locations.length && p.location) {          // upgrade from the single-location version
     prefs.locations = [{ id: 'home', name: p.location.name, lat: p.location.lat, lon: p.location.lon, type: 'personal', days: [0, 1, 2, 3, 4, 5, 6], notes: '' }];
   }
@@ -51,7 +47,7 @@ function cleanLocation_(l, i) {
 
 function saveWeatherPrefs_(p) {
   const cur = weatherPrefs_();
-  ['unit', 'runs', 'style', 'workStyle', 'wfhStyle', 'personalStyle', 'wardrobe'].forEach(k => { if (p[k] !== undefined) cur[k] = String(p[k]).slice(0, 2000); });
+  ['unit', 'runs'].forEach(k => { if (p[k] !== undefined) cur[k] = String(p[k]).slice(0, 2000); });
   if (cur.unit !== 'C') cur.unit = 'F';
   if (['cold', 'neutral', 'warm'].indexOf(cur.runs) < 0) cur.runs = 'neutral';
   if (Array.isArray(p.locations)) {
@@ -61,9 +57,7 @@ function saveWeatherPrefs_(p) {
     if (loc) { if (cur.locations.length) cur.locations[0] = Object.assign(cur.locations[0], { name: loc.name, lat: loc.lat, lon: loc.lon }); else cur.locations = [loc]; }
   }
   delete cur.location;
-  const props = scriptProps_();
-  props.setProperty('WEATHER_PREFS', JSON.stringify(cur));
-  props.deleteProperty('WEATHER_OUTFIT');   // preferences changed: rewrite today's advice next time
+  scriptProps_().setProperty('WEATHER_PREFS', JSON.stringify(cur));
   return weatherPrefs_();
 }
 
@@ -99,7 +93,6 @@ function todayLocations_(prefs) {
 function setTodayLocations_(ids) {
   const props = scriptProps_();
   props.setProperty('TODAY_LOCATIONS', JSON.stringify({ date: today_(), ids: (ids || []).map(String) }));
-  props.deleteProperty('WEATHER_OUTFIT');
 }
 
 function fetchJson_(url) {
@@ -189,125 +182,6 @@ function weatherNow_() {
     prefs: prefs, unit: prefs.unit, locations: locations, todayIds: todays.map(l => l.id),
     current: primary.current, today: primary.today, tomorrow: primary.tomorrow
   };
-}
-
-const OUTFIT_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  required: ['summary', 'items', 'carry', 'timing', 'why'],
-  properties: {
-    summary: { type: 'string', description: 'One short line, e.g. "Warm layers + your rain shell; umbrella after 4pm".' },
-    items: {
-      type: 'array', description: 'Top to bottom, 3-7 entries. Name the user\'s own items when their wardrobe lists them.',
-      items: { type: 'object', additionalProperties: false, required: ['item', 'note'], properties: { item: { type: 'string' }, note: { type: 'string' } } }
-    },
-    carry: { type: 'array', items: { type: 'string' }, description: 'Things to bring: umbrella, sunglasses, gloves, sunscreen... Empty if none.' },
-    timing: { type: 'array', items: { type: 'string' }, description: 'Changes through the day tied to their plans, e.g. "Soccer at 6pm: add a hat, it drops to 38°". Empty if none.' },
-    why: { type: 'string', description: 'One sentence on how preferences/feedback shaped this (e.g. "Warmer than usual because you said 45° felt cold last week").' }
-  }
-};
-
-function weatherFeedback_() { return JSON.parse(prop_('WEATHER_FEEDBACK', '[]')); }
-
-/** Claude-written outfit for today, cached for the day. */
-function outfitForToday_(force) {
-  const cached = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
-  const locKey = todayLocations_().map(l => l.id).join(',');
-  if (!force && cached && cached.date === today_() && cached.locKey === locKey) return cached;
-  const w = weatherNow_();
-  if (w.needsLocation) return null;
-  const prefs = w.prefs;
-  const events = upcomingEvents_(1).filter(e => e.date === today_())
-    .map(e => ({ title: e.title, time: e.allDay ? 'all day' : e.time + (e.endTime ? '–' + e.endTime : ''), location: e.location }));
-  const feedback = weatherFeedback_().slice(-20);
-  const prompt = [
-    'It is ' + fmt_(new Date(), 'EEEE, MMMM d, h:mm a') + '. Recommend what the user should wear today and what to bring.',
-    'Temperatures are in °' + prefs.unit + '. Base it on FEELS-LIKE temperatures, rain/snow chances, wind and UV across the parts of the day',
-    'the user is out (use their calendar). Be practical and specific; avoid generic advice.',
-    'The outfit must suit ALL of today\'s locations: the dress code for each location\'s type (work, wfh = working from home, or personal) and the weather',
-    'there. Working from home: comfortable, but presentable from the waist up for video calls if there are meetings; only outdoor',
-    'outings (school run, lunch out, a walk) need weather gear.',
-    'there, including getting between them. If a change is needed during the day, say so in timing (e.g. "gym clothes in a bag").',
-    'Choose items from WARDROBE by name whenever suitable; only suggest something they don\'t own if nothing fits.',
-    'Each WARDROBE item has a use (work / play / both) and how often it was worn for each: for work locations pick work or both',
-    'items; for personal time pick play or both items. If the day mixes both, say what to change or bring.',
-    'Calibrate to their feedback history. Each entry says what they WORE ("outfit"; followedAdvice=false means they chose',
-    'something else) and how they FELT in it ("rating": cold = felt too cold, warm = felt too warm, right = comfortable),',
-    'in those conditions. If they felt cold in a given outfit and similar conditions, recommend warmer than that outfit;',
-    'if warm, lighter; if right, that outfit is a good reference. Notes may say which part of the day was off.',
-    '', 'PREFERENCES: ' + JSON.stringify({ runs: prefs.runs, generalNotes: prefs.style, workDressCode: prefs.workStyle, workFromHomeStyle: prefs.wfhStyle || '(not set: comfortable, video-call ready)', personalStyle: prefs.personalStyle, otherClothes: prefs.wardrobe }),
-    'FEEDBACK HISTORY (most recent last): ' + JSON.stringify(feedback),
-    'TODAY\'S LOCATIONS & WEATHER: ' + JSON.stringify(w.locations.filter(l => !l.error).map(l => ({ name: l.name, type: l.type, notes: l.notes, now: l.current, today: l.today }))),
-    'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
-    'TODAY\'S CALENDAR: ' + JSON.stringify(events),
-    'LAST NIGHT\'S SUGGESTION FOR TODAY (they may have laid it out — keep it unless the forecast changed meaningfully, and say so if you change it): ' +
-      JSON.stringify(safe_(() => { const e = JSON.parse(prop_('EVENING_PREP', 'null')); return e && e.date === today_() ? e.data.outfit : null; }, null))
-  ].join('\n');
-  const outfit = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], OUTFIT_SCHEMA, 4000, 'outfit');
-  const rec = { date: today_(), locKey: locKey, generatedAt: nowIso_(), outfit: outfit,
-    weather: { today: w.today, unit: prefs.unit, locations: w.locations.map(l => l.name + ' (' + l.type + ')') } };
-  scriptProps_().setProperty('WEATHER_OUTFIT', JSON.stringify(rec));
-  return rec;
-}
-
-/**
- * How the user felt today in what they wore: "cold" / "right" / "warm".
- * `wore` is set when they wore something other than the recommendation.
- */
-function addWeatherFeedback_(rating, note, wore) {
-  if (['cold', 'right', 'warm'].indexOf(rating) < 0) throw new Error('Choose too cold, just right or too warm');
-  const rec = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
-  const t = rec && rec.weather && rec.weather.today;
-  const list = weatherFeedback_();
-  const selfie = safe_(todaysReview_, null);
-  if (!String(wore || '').trim() && selfie) wore = selfie.review.woreSummary + ' (from outfit photo)';
-  const entry = {
-    date: today_(), rating: rating, note: String(note || '').slice(0, 150),
-    feelsLow: t ? t.feelsLow : null, feelsHigh: t ? t.feelsHigh : null,
-    conditions: t ? t.conditions : '', wind: t ? t.wind : null, unit: rec && rec.weather ? rec.weather.unit : weatherPrefs_().unit,
-    followedAdvice: !String(wore || '').trim(),
-    outfit: (String(wore || '').trim() || (rec && rec.outfit ? rec.outfit.summary : '')).slice(0, 160)
-  };
-  const filtered = list.filter(f => f.date !== entry.date);   // one rating per day; latest wins
-  filtered.push(entry);
-  scriptProps_().setProperty('WEATHER_FEEDBACK', JSON.stringify(filtered.slice(-25)));   // stays well under the 9 KB property limit
-  return entry;
-}
-
-/** Adds a free-text clothing preference (used by Ask Wilma: "remember I hate carrying umbrellas"). */
-function addClothingPreference_(text) {
-  const prefs = weatherPrefs_();
-  const t = String(text || '').trim();
-  if (!t) throw new Error('Nothing to add');
-  prefs.style = (prefs.style ? prefs.style + '\n' : '') + t;
-  return saveWeatherPrefs_({ style: prefs.style.slice(-2000) });
-}
-
-/** Short weather + outfit line for briefings and Ask Wilma context. Never throws. */
-function weatherContext_() {
-  try {
-    const rec = outfitForToday_(false);
-    if (!rec) return null;
-    const t = rec.weather.today;
-    return { unit: rec.weather.unit, conditions: t.conditions, high: t.high, low: t.low, feelsLow: t.feelsLow, feelsHigh: t.feelsHigh,
-      rainChance: t.rainChance, wind: t.wind, parts: t.parts, outfit: rec.outfit.summary, carry: rec.outfit.carry };
-  } catch (e) { return null; }
-}
-
-/** Daily forecast for a trip destination if it starts within 14 days (for packing lists). */
-function tripForecast_(trip) {
-  try {
-    if (!trip.destination || daysUntil_(today_(), trip.startDate) > 14) return null;
-    const place = geocode_(String(trip.destination).split(',')[0])[0];
-    if (!place) return null;
-    const unit = weatherPrefs_().unit;
-    const fc = forecast_(place.lat, place.lon, unit, 16);
-    const days = fc.daily.time.map((d, i) => i).filter(i => fc.daily.time[i] >= trip.startDate && fc.daily.time[i] <= (trip.endDate || trip.startDate));
-    if (!days.length) return null;
-    return { place: place.name, unit: unit, days: days.map(i => {
-      const s = summarizeDay_(fc, i);
-      return { date: s.date, conditions: s.conditions, high: s.high, low: s.low, rainChance: s.rainChance, snow: s.snow, wind: s.wind };
-    }) };
-  } catch (e) { return null; }
 }
 
 /** Run from the editor to check the weather service works from Apps Script. */

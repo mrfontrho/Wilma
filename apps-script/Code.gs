@@ -628,7 +628,7 @@ function processThread_(thread, msg) {
       'Dates: copy them exactly as printed in the email (check-in/arrival date for a hotel, pick-up for a car). When a weekday is given',
       'with the date, make sure they match for the right year; never shift a date to "fix" a weekday. Hotel check-out is the endDate.',
       'Travel confirmations and itineraries (flights, hotels, rental cars, trains), forwarded or not, go in "travel": one item per',
-      'flight leg / stay / rental — Wilma builds the trip, calendar entries, reminders, packing list and the airport parking/ride tasks',
+      'flight leg / stay / rental — Wilma builds the trip, calendar entries, reminders, a weather summary and the airport parking/ride tasks',
       'from them, so do not duplicate them as events or tasks. ' + (auto_('travelPrepTasks') ? 'You may add other genuine prep tasks the booking implies (e.g. "check' : 'Do NOT add any trip prep tasks for bookings (the user turned them off); a booking alone needs no tasks.'),
       (auto_('travelPrepTasks') ? 'passport expiry" for an international trip, "arrange pet care") with sensible due dates. ' : '') + 'If the email names a place you',
       'will go on the trip (an office, plant, client site, venue) with an address, add it to "travel" as type "other" with that address.',
@@ -851,7 +851,7 @@ function scanCalendar_() {
     'needs to prepare: meeting prep or an agenda, documents to review, travel booking or packing, a gift,',
     'an RSVP, arranging childcare or transport. Return only genuinely useful prep tasks, due a sensible',
     'time before the event. Routine recurring events (standing 1:1s, regular classes) usually need nothing.',
-    'Travel bookings (✈️ 🏨 🚗 🚆 entries) already get packing lists and reminders: no packing or check-in tasks for those.',
+    'Travel bookings (✈️ 🏨 🚗 🚆 entries) already get reminders: no check-in tasks for those.',
     '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
     'Events:', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, location: e.location, notes: e.notes })))
   ].join('\n');
@@ -930,8 +930,7 @@ const BRIEFING_SCHEMA = {
 /** Scheduled each morning: builds the briefing and sends a push notification. */
 function dailyBriefing() {
   runJob_('dailyBriefing', () => {
-    let outfit = null;
-    try { outfit = outfitForToday_(true); } catch (e) { log_('wilma', 'error', '', 'Weather: ' + e.message); }
+    const wear = wearForDate_(today_());
     const b = buildBriefing_();
     const today = today_();
     const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > today));
@@ -939,7 +938,7 @@ function dailyBriefing() {
     const dueToday = open.filter(t => t.due === today).length;
     const counts = [dueToday ? dueToday + ' due today' : '', overdue ? overdue + ' overdue' : ''].filter(Boolean).join(' · ');
     try {
-      const wx = outfit ? outfit.weather.today.emoji + ' ' + outfit.weather.today.high + '°/' + outfit.weather.today.low + '° · ' + outfit.outfit.summary + '\n' : '';
+      const wx = wear ? wear.line + '\n' : '';
       notify_('☀️ Your briefing is ready', wx + (counts ? counts + ' — ' : '') + (b.data.headline || ''), { url: './?tab=today', tag: 'briefing' });
     } catch (e) { /* push not set up */ }
   });
@@ -966,9 +965,9 @@ function buildBriefing_() {
     '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location }))),
     '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_)),
     '', 'BIRTHDAYS, ANNIVERSARIES & DEADLINES (next 14 days):', JSON.stringify(safe_(() => upcomingMemoryDates_(14), [])),
-    '', 'WEATHER & WHAT TO WEAR (mention in the headline only if notable, e.g. rain at pickup time):', JSON.stringify(safe_(weatherContext_, null)),
+    '', 'WEATHER & WHAT TO WEAR (wear = the day\'s clothing category; mention in the headline only if notable, e.g. rain at pickup time):', JSON.stringify(safe_(weatherContext_, null)),
     '', 'TRIPS starting within 7 days:', JSON.stringify(safe_(() => upcomingTrips_().filter(t => daysUntil_(today, t.startDate) <= 7)
-      .map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate, packingDone: t.packing ? t.packing.sections.every(sec => sec.items.every(i => i.done)) : false })), []))
+      .map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate, weather: tripWearText_(tripWear_(t)) })), []))
   ].join('\n');
 
   const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], BRIEFING_SCHEMA, 8000, 'briefing');
@@ -1182,21 +1181,15 @@ function handle_(p) {
         forget_(p.id); return json_({ ok: true });
       case 'weather': {
         const w = weatherNow_();
-        let rec = null;
         if (!w.needsLocation) {
-          try { rec = outfitForToday_(false); } catch (e) { w.outfitError = friendlyError_(e.message); }
+          try { w.wear = wear_(); } catch (e) { w.wearError = friendlyError_(e.message); }
         }
-        w.outfit = rec ? rec.outfit : null;
-        w.outfitAt = rec ? rec.generatedAt : null;
-        w.feedback = weatherFeedback_().slice(-1)[0] || null;
-        w.review = safe_(todaysReview_, null);
-        w.occasion = safe_(defaultOccasion_, 'play');
         return json_(Object.assign({ ok: true }, w));
       }
-      case 'weatherRefresh': {
-        const rec = outfitForToday_(true);
-        return json_({ ok: true, outfit: rec ? rec.outfit : null, outfitAt: rec ? rec.generatedAt : null });
-      }
+      case 'wear':
+        return json_(Object.assign({ ok: true }, wear_()));
+      case 'wearRate':
+        return json_(Object.assign({ ok: true }, wearRate_({ date: p.date, cat: p.cat, flags: p.flags })));
       case 'weatherPrefs':
         return json_({ ok: true, prefs: saveWeatherPrefs_(p) });
       case 'geocode':
@@ -1225,22 +1218,12 @@ function handle_(p) {
         return json_(Object.assign({ ok: true }, setupMaintenance_(p.answers)));
       case 'todayLocations':
         setTodayLocations_(p.ids); return json_({ ok: true });
-      case 'outfitReview':
-        return json_(Object.assign({ ok: true }, reviewOutfitPhoto_(p.image, p.note, p.occasion)));
-      case 'wardrobe':
-        return json_({ ok: true, items: readWardrobe_().map(w => { delete w._row; return w; }), review: safe_(todaysReview_, null), occasion: safe_(defaultOccasion_, 'play') });
-      case 'wardrobeSave':
-        return json_({ ok: true, item: (r => { delete r._row; return r; })(saveWardrobeItem_(p.item || {}, 'me')) });
-      case 'wardrobeDelete':
-        deleteWardrobeItem_(p.id); return json_({ ok: true });
       case 'tripGround':
         return json_({ ok: true, ground: setTripGround_(p).ground });
       case 'tripParking':
         return json_({ ok: true, parking: setTripParking_(p.id, p.spot).parking });
       case 'tripPurpose':
         setTripPurpose_(p.id, p.purpose); return json_({ ok: true });
-      case 'weatherFeedback':
-        return json_({ ok: true, feedback: addWeatherFeedback_(p.rating, p.note, p.wore) });
       case 'rememberBatch':
         return json_(Object.assign({ ok: true }, rememberBatch_(p.items)));
       case 'trips':
@@ -1249,6 +1232,8 @@ function handle_(p) {
           const upcoming = (t.endDate || t.startDate) >= today_();
           t.placesList = tripPlaces_(t, upcoming ? safe_(() => eventsRange_(t.startDate, t.endDate || t.startDate), []) : []);
           t.destinationSuggestions = destinationSuggestions_(t, readDestinations_());
+          delete t.packing;
+          t.wear = upcoming ? tripWear_(t) : null;
           return t;
         }), destinations: readDestinations_().map(d => { delete d._row; return d; }), today: today_() });
       case 'destinations':
@@ -1263,13 +1248,6 @@ function handle_(p) {
         addTripPlace_(p.id, p.label, p.address); return json_({ ok: true });
       case 'tripPlaceDelete':
         deleteTripPlace_(p.id, p.placeId); return json_({ ok: true });
-      case 'packing': {
-        const trip = readTrips_().find(t => t.id === p.id);
-        if (!trip) return json_({ ok: false, error: 'Trip not found' });
-        return json_({ ok: true, packing: buildPacking_(trip) });
-      }
-      case 'packingToggle':
-        togglePacking_(p.id, p.section, p.index, bool_(p.done)); return json_({ ok: true });
       case 'tripRename':
         renameTrip_(p.id, p.name); return json_({ ok: true });
       case 'tripDelete':
@@ -1313,7 +1291,7 @@ function handle_(p) {
 }
 
 /**
- * Everything the home screen needs in ONE request (instead of ~9). Uses cached weather advice only:
+ * Everything the home screen needs in ONE request (instead of ~9). Weather and wear are free (no AI):
  * nothing here calls Claude, so opening the app never costs anything.
  */
 function homeData_() {
@@ -1322,8 +1300,7 @@ function homeData_() {
   let weather = null;
   try {
     weather = weatherNow_();
-    const rec = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
-    weather.outfit = rec && rec.date === today_() ? rec.outfit : null;
+    if (!weather.needsLocation) weather.wear = wearForDate_(today_());
     weather.fromHome = true;
   } catch (e) { weather = { error: friendlyError_(e.message) }; }
   return {
@@ -1334,9 +1311,8 @@ function homeData_() {
     evening: { prep: safe_(eveningPrepLatest_, null), hour: eveningHour_() },
     maintenance: safe_(maintenanceSummary_, null),
     memory: safe_(() => { ensurePeopleMigrated_(); const people = peopleData_(); return { items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60), people: people }; }, null),
-    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); t.placesList = tripPlaces_(t, homeEvents); t.destinationSuggestions = destinationSuggestions_(t, readDestinations_()); return t; }), null),
+    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); t.placesList = tripPlaces_(t, homeEvents); t.destinationSuggestions = destinationSuggestions_(t, readDestinations_()); delete t.packing; t.wear = (t.endDate || t.startDate) >= today_() ? tripWear_(t) : null; return t; }), null),
     destinations: safe_(() => readDestinations_().map(strip), []),
-    wardrobe: safe_(() => readWardrobe_().map(strip), null),
     weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null),
     texts: safe_(pendingTexts_, [])
   };

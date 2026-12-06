@@ -4,7 +4,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Purpose and requirements
 - **What:** Wilma (Williams Instant List & Master Assistant) is a **personal** AI chief of staff for one person. It began as a shared household board and was refocused to personal productivity.
-- **Inputs:** a dedicated Gmail inbox (the user forwards, CCs or writes to it), Google Calendar (synced to a Skylight frame), the board itself (Ask Wilma, quick add, share sheet), outfit photos, and contact files.
+- **Inputs:** a dedicated Gmail inbox (the user forwards, CCs or writes to it), Google Calendar (synced to a Skylight frame), the board itself (Ask Wilma, quick add, share sheet, one-tap day ratings for what to wear), and contact files.
 - **Outputs:** a task list, calendar events, push notifications, a morning briefing and evening wind-down (in the app), a Sunday week-ahead review (in the app; email optional), and drafted texts.
 - **Constraints the user set:**
   - Usable without a Claude account; works on an Android phone as an installable app.
@@ -16,12 +16,12 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 | Layer | Technology | Notes |
 |---|---|---|
 | Backend | Google Apps Script (runs as Wilma's Google account) | 17 `.gs` files in `apps-script/`; Web app API (`doGet`/`doPost`), time-driven triggers |
-| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Devices, People, Memory, Trips, TravelSegments, Wardrobe, Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
+| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Devices, People, Memory, Trips, TravelSegments, Wardrobe (retired feature; kept, not used), Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
 | AI | Claude API (raw HTTPS) | Per-feature model choice; usage is logged by source |
 | Front end | Static installable web app on GitHub Pages (`docs/`) | Service worker (offline shell, push, share target), local cache for instant start |
 | Deploys | GitHub Actions | `deploy-apps-script.yml` (clasp push + redeploy the same Web app ID); `pages.yml` (publish `docs/`, retries once) |
 
-**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, Wardrobe, Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts, Security (signed-in devices, security checks), People (profiles, key-fact bullets).
+**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, DayWear (per-day wear category, flags, learned thresholds, trip day counts), Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts, Security (signed-in devices, security checks), People (profiles, key-fact bullets).
 
 **Scheduled jobs:**
 - `processInbox`: every 30 min; also runs the text-suggestion scan and recreates any missing triggers.
@@ -38,8 +38,8 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 4. **Calendar all-day dates are in the script's time zone:** build them with `new Date(y, m-1, d)` (`calDay_`) and read with `fmt_(getAllDayStartDate())`; never with the calendar's zone.
 5. **Sheets converts date-like text into date cells**, read back as midnight in the *spreadsheet's* time zone (and year 0000 as 2000). `cellSafe_` now writes every YYYY-MM-DD, HH:MM and YYYY-MM-DDTHH:MM value as text, and `dataSS_()` keeps the spreadsheet's time zone equal to the script's (America/New_York) so older date cells read correctly.
 6. **Files load alphabetically in Apps Script.** Top-level code must not use constants from files loaded later; use lazy functions (`extractionSchema_()`, `askTools_()`, …).
-7. **Models:** Opus 5.5 for briefings, outfit advice, Ask Wilma and decisions. Sonnet 5.5 for email processing and background jobs (the user chose this to save money). Changeable per feature in Settings. Haiku requests omit the server-side fallback parameter.
-8. **Privacy:** outfit photos are analysed but not stored. Contact files are parsed on the phone, and only names and dates are sent. Only phone numbers the user picks are remembered, in the Contacts tab.
+7. **Models:** Opus 5.5 for briefings, Ask Wilma and decisions. Sonnet 5.5 for email processing and background jobs (the user chose this to save money). Changeable per feature in Settings. Haiku requests omit the server-side fallback parameter.
+8. **Privacy:** Contact files are parsed on the phone, and only names and dates are sent. Only phone numbers the user picks are remembered, in the Contacts tab.
 9. **Texts are never sent automatically.** Wilma drafts the message; the user presses send in their own Messages app (`sms:` link).
 10. **Performance:** the board updates the screen first and saves in the background; the backend never re-reads a sheet or Script Property within one request unless it was written. Use `scriptProps_()` (not PropertiesService directly) so the cache stays correct.
 11. **Cost discipline:** opening the app never calls Claude (`home` batch endpoint); Ask Wilma uses prompt caching; failing emails stop after 3 attempts (`wilma/skipped` label); optional skipping of Gmail's Promotions and Social tabs.
@@ -54,13 +54,13 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 ## Feature inventory
 - **Inbox:** tasks, events, follow-ups, travel bookings and memories from emails and PDFs. Forwarding notes are treated as instructions, replies in old threads are tracked, and one notification goes out per run.
 - **Tasks:** focus, snooze, waiting-on, repeating (daily to yearly, including every 6 months), swipe gestures, undo, offline queue, decision briefs, archive after 120 days.
-- **Briefings:** morning (in the app, with Refresh), evening wind-down ("Tomorrow is handled", outfit to lay out, bag checklist, brain dump), Sunday week ahead with keep/defer/drop triage.
+- **Briefings:** morning (in the app, with Refresh), evening wind-down ("Tomorrow is handled", what to wear, bag checklist, brain dump), Sunday week ahead with keep/defer/drop triage.
 - **Calendar:** list and month views, add/edit/delete events (recurring events are read-only), reminders.
-- **Ask Wilma:** plain language and voice, tools over tasks, calendar, memory, travel and clothing preferences; history kept on the device.
+- **Ask Wilma:** plain language and voice, tools over tasks, calendar, memory, travel and day wear ratings; history kept on the device.
 - **People:** profiles (People tab: name, aliases, relationship, phone, email, address); birthday, anniversary and key-fact bullets are Memory rows linked by `personId`, so reminders and texts are unchanged. Email facts are merged into existing bullets by Claude (source `people`, background model); Tidy up condenses. One-time `PEOPLE_MIGRATION_1` created profiles from existing birthdays/anniversaries and linked matching facts and Contacts phones.
 - **Memory:** facts, birthdays and anniversaries (gift tasks), expiry dates (renewal tasks), contacts-file import; edit by tapping a memory or by telling Ask Wilma the correction (partial updates by id).
-- **Trips:** bookings grouped into trips, check-in and airport alerts, packing lists from the wardrobe and forecast (within 14 days).
-- **Weather and wear:** multiple locations marked personal or work, dress codes, outfit advice, selfie review with a Work/Play occasion toggle (one review per occasion per day), feedback, wardrobe database with per-item use (work/play/both) and wear counts per occasion.
+- **Trips:** bookings grouped into trips, check-in and airport alerts, days per wear category and flag (forecast within 16 days, last year's weather beyond it, marked as an estimate). No packing lists.
+- **Weather and wear:** multiple locations (personal, work, work from home); one category per day (shorts / light outerwear / bundle up) plus automatic bright/sunny, rainy and ice/snow flags; the user rates days with one tap and Wilma learns two feels-like thresholds and projects the rest. No AI, no photos.
 - **Maintenance:** questionnaire-built seasonal schedule with a last-done history.
 - **Texts:** drafts for socially expected messages, sent as notifications at a suitable time.
 - **Settings:** itemised AI costs, model per feature, schedules, cost savers, privacy (only email involving me), signed-in devices, backup link, system status with Retry now, text size.
@@ -87,6 +87,14 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+
+- **Day wear replaces outfit advice:**
+  - **DayWear.gs:** `wear_()` (5 past days + 16-day forecast from one keyless Open-Meteo call, cached 30 min), `wearRate_()`, `fitWearModel_()`, `wearForDate_()`, `tripWear_()`. Actions `wear` and `wearRate`; the `weather` action and home payload include wear; trips include `wear`.
+  - **Model:** feels index x = 0.6·feels-high + 0.4·feels-low (°F internally). Thresholds a (bundle below) and b (shorts at/above), fitted by grid search on a hinge loss with a 90-day half-life and a light pull toward the prior (48/70 °F, ±4 for "I usually feel"). The loss separates into a- and b-parts, so a fit is a few ms; memoised per request. Refitted on every rating.
+  - **Ratings:** Script Property `WEAR_RATINGS` = `{date: {c: 's'|'l'|'b', x, f?}}` (f = flag override letters s/r/i), newest 150 days. Stored x refreshes when observed data replaces the forecast.
+  - **Flags:** ice/snow = snowfall or freezing/snow codes; rainy = rain codes with ≥40% chance, or ≥0.15 in (0.1 in from the archive); bright/sunny = clear/mostly clear, or partly cloudy with UV ≥ 6.
+  - **Trips:** place from saved destination address → hotel address city → trip destination → arrival city (Open-Meteo geocoding, cached 6 h). Beyond the forecast, the archive's same dates shifted 364 days, cached 6 h.
+  - **Removed:** Claude outfit advice (`outfitForToday_`, `WEATHER_OUTFIT`), comfort feedback, selfie reviews and the Wardrobe screen (Wardrobe.gs deleted; the sheet is untouched), packing lists (`buildPacking_`, `travelPacking` switch, `packing`/`packingToggle` actions), the "outfit" model group, dress-code fields. Briefing notification, evening prep (schema has no outfit; `prep.wear` added) and Ask Wilma (tool `rate_day` replaces `clothing_preference`; WEAR context) now use the wear category.
 
 - **Design review changes:**
   - **Home:** quick-action chips, weather in the greeting, a **Now card** (`nowPick`) and a **day timeline** (`dayTimeline`: tasks, events, trip segments, wind-down, birthdays). An icon grid replaces the long list. Kind colours are shared via `.k-*` classes (`--blue`, `--pink` added).

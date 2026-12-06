@@ -417,7 +417,7 @@ label.import-item.done { color: var(--muted); }
 .wx-part-emoji { font-size: 1.4rem; }
 .wx-part-temp { font: 700 1.1rem var(--font-logo); color: var(--accent); }
 .wx-part .muted { font-size: .75rem; }
-.wx-outfit h3 { font: 600 .74rem var(--font-ui); letter-spacing: .22em; text-transform: uppercase; color: var(--accent); }
+.wx-outfit h3, .wear-card h3 { font: 600 .74rem var(--font-ui); letter-spacing: .22em; text-transform: uppercase; color: var(--accent); }
 .wx-why { font-size: .82rem; margin-top: 10px !important; }
 .wx-feedback { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 6px; }
 .wx-fb-row { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1112,3 +1112,52 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .act-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: rgba(95, 216, 255, .04); }
 .act-n { font: 700 1.1rem var(--font-ui); }
 .act-l { color: var(--muted); font-size: .76rem; line-height: 1.2; }
+
+/* ---------- What to wear: one category per day ---------- */
+.wear-card { margin-bottom: 12px; }
+.wear-learn { margin: 6px 0 8px !important; font-size: .84rem; }
+.wear-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .74rem; color: var(--muted); margin-bottom: 6px; }
+.wl-key { display: inline-flex; align-items: center; gap: 4px; }
+.wl-key i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; }
+.wl-proj { border: 1.5px dashed var(--accent); }
+.wl-rated { background: rgba(95, 216, 255, .22); border: 1.5px solid var(--accent); }
+.wear-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.wear-row.is-today .wr-day { color: var(--accent); }
+.wear-row.is-past { opacity: .85; }
+.wr-day { font: 600 .9rem var(--font-ui); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-temp { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.wr-cats { display: inline-flex; gap: 4px; }
+.wr-cat, .wr-flag { min-height: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
+  background: transparent; color: var(--muted); border: 1.5px solid transparent; box-shadow: none; letter-spacing: 0; opacity: .55; }
+.wr-cat { width: 38px; height: 38px; }
+.wr-flag { width: 30px; height: 34px; }
+.wr-cat:hover, .wr-flag:hover { opacity: 1; box-shadow: none; background: rgba(95, 216, 255, .06); }
+.wr-cat.projected { opacity: 1; color: var(--accent); border: 1.5px dashed var(--accent); }
+.wr-cat.rated { opacity: 1; color: var(--accent); border: 1.5px solid var(--accent); background: rgba(95, 216, 255, .18); box-shadow: var(--glow); }
+.wr-flags { display: inline-flex; gap: 2px; }
+.wr-flag { opacity: .28; }
+.wr-flag.on { opacity: 1; }
+.wf-sun.on, .wear-line .wf-sun, .tw-chip.wf-sun, .tw-fl .wf-sun { color: var(--gold); }
+.wf-rain.on, .wear-line .wf-rain, .tw-chip.wf-rain, .tw-fl .wf-rain { color: var(--blue); }
+.wf-snow.on, .wear-line .wf-snow, .tw-chip.wf-snow, .tw-fl .wf-snow { color: #e8f6ff; }
+.wear-past { margin: 2px 0 4px; }
+.wear-past > summary { cursor: pointer; font-size: .82rem; padding: 6px 0; }
+.wear-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.wear-line .ic { display: inline-flex; }
+@media (max-width: 380px) {
+  .wr-cat { width: 34px; height: 36px; }
+  .wr-flag { width: 26px; }
+  .wear-row { gap: 6px; }
+}
+/* Trips: days per category */
+.trip-wear { border-top: 1px solid var(--line-strong); margin-top: 6px; padding-top: 8px; }
+.trip-wear .b-title { margin: 0 0 6px; }
+.tw-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tw-chip { display: inline-flex; align-items: center; gap: 2px; font-size: .84rem; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--text); }
+.tw-chip .ic { color: var(--accent); }
+.tw-chip.wf-sun .ic { color: var(--gold); } .tw-chip.wf-rain .ic { color: var(--blue); } .tw-chip.wf-snow .ic { color: #e8f6ff; }
+.tw-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.tw-day { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 38px; padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); }
+.tw-day.est { border-style: dashed; opacity: .8; }
+.tw-dn { font: 600 .66rem var(--font-ui); letter-spacing: .06em; color: var(--muted); }
+.tw-fl { display: inline-flex; gap: 1px; min-height: 11px; }

@@ -1,8 +1,7 @@
 /**
  * Trip hub: flight / hotel / car / train bookings found in emails (or told to Ask Wilma) are grouped
- * into trips. Wilma adds calendar entries, check-in and leave-for-the-airport notifications, and an
- * AI packing list. No external travel APIs: times are as printed on the confirmation, and the
- * packing list uses typical weather for the destination and season.
+ * into trips. Wilma adds calendar entries, check-in and leave-for-the-airport notifications, and a
+ * count of days per wear category (DayWear.gs). No external travel APIs: times are as printed on the confirmation.
  */
 
 const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places', 'destinationId', 'parking', 'parkedAt', 'ground'];
@@ -265,87 +264,22 @@ function renameTrip_(id, name) {
   writeRow_(tripsSheet_(), TRIP_COLUMNS, trip);
 }
 
-const PACKING_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['weatherNote', 'sections'],
-  properties: {
-    weatherNote: { type: 'string', description: 'One line on the weather for the trip: from the forecast if given, otherwise typical for the season.' },
-    sections: {
-      type: 'array',
-      items: {
-        type: 'object', additionalProperties: false, required: ['name', 'items'],
-        properties: { name: { type: 'string' }, items: { type: 'array', items: { type: 'string' } } }
-      }
-    }
-  }
-};
-
-/** Creates (or recreates) the packing checklist for a trip. */
-function buildPacking_(trip) {
-  const nights = trip.endDate && trip.startDate ? Math.max(daysUntil_(trip.startDate, trip.endDate), 0) : null;
-  const fc = safe_(() => tripForecast_(trip), null);
-  const prefs = safe_(weatherPrefs_, {});
-  const prompt = [
-    'Create a practical packing checklist for this trip. ' + (fc
-      ? 'Base clothing on the FORECAST below for the trip dates, '
-      : 'Base clothing on the TYPICAL weather for the destination and time of year (no forecast is available yet), ') +
-    'the trip length, and the bookings (e.g. car rental, flights).',
-    'Respect the user\'s clothing preferences: ' + JSON.stringify({ runs: prefs.runs, notes: prefs.style, workDressCode: prefs.workStyle, personalStyle: prefs.personalStyle }),
-    'Trip purpose: ' + (trip.purpose || 'personal') + ' (use the work dress code for work days).',
-    'Pick clothing from the user\'s WARDROBE by item name where suitable (e.g. "Grey quilted puffer"); avoid packing near-duplicates.',
-    'If something the forecast or purpose needs is not in the wardrobe, put it in a section named "Consider buying". If the',
-    'wardrobe is empty, give generic items instead.',
-    'WARDROBE (use = work / play / both: for a work trip pack work items for work days and play items for free time; for a personal trip, play items): ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
-    'Tailor it to the user and any family members mentioned in what you know about them.',
-    'Keep it concise: 5-8 sections, short item names, quantities where useful (e.g. "Socks ×5").',
-    'Include a "Before you leave" section (e.g. hold mail, chargers, check-in, passport if international).',
-    '', 'TRIP: ' + JSON.stringify({ name: trip.name, destination: trip.destination, startDate: trip.startDate, endDate: trip.endDate, nights: nights,
-      bookings: trip.segments.map(s => ({ type: s.type, title: s.title, from: s.from, to: s.to, startDate: s.startDate, details: s.details })) }),
-    fc ? 'FORECAST (°' + fc.unit + ', ' + fc.place + '): ' + JSON.stringify(fc.days) : ''
-  ].join('\n');
-  const res = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], PACKING_SCHEMA, 6000, 'packing');
-  const packing = {
-    weatherNote: res.weatherNote,
-    forecast: !!fc,
-    generatedAt: nowIso_(),
-    sections: res.sections.map(sec => ({ name: sec.name, items: sec.items.map(t => ({ text: t, done: false })) }))
-  };
-  trip.packing = JSON.stringify(packing);
-  writeRow_(tripsSheet_(), TRIP_COLUMNS, trip);
-  trip.packing = packing;
-  return packing;
-}
-
-function togglePacking_(tripId, section, index, done) {
-  const trip = readTrips_().find(t => t.id === tripId);
-  if (!trip || !trip.packing) throw new Error('Packing list not found');
-  const sec = trip.packing.sections[Number(section)];
-  if (!sec || !sec.items[Number(index)]) throw new Error('Item not found');
-  sec.items[Number(index)].done = !!done;
-  trip.packing = JSON.stringify(trip.packing);
-  writeRow_(tripsSheet_(), TRIP_COLUMNS, trip);
-}
-
 function upcomingTrips_() {
   const today = today_();
   return readTrips_().filter(t => (t.endDate || t.startDate) >= today);
 }
 
-/** Daily: packing list 7 days out, trip heads-up 3 days out. */
+/** Daily: travel prep for each leg, and a trip heads-up 3 days out (with what the weather calls for). */
 function travelDaily_() {
   safe_(backfillTravelPrep_, null);
   const today = today_();
   upcomingTrips_().forEach(t => {
     try { travelPrep_(t); } catch (e) { /* not fatal */ }   // once per leg; recorded on the trip
     const d = daysUntil_(today, t.startDate);
-    if (d >= 0 && d <= 7 && !t.packing && auto_('travelPacking')) {
-      try {
-        buildPacking_(t);
-        notify_('🧳 Packing list ready', t.name + ' starts ' + fmt_(new Date(t.startDate + 'T12:00:00'), 'EEE MMM d'), { url: './?tab=trips', tag: 'trip-' + t.id });
-      } catch (e) { log_('wilma', 'error', '', 'Packing list: ' + e.message); }
-    }
     if (d === 3 && auto_('travelHeadsup')) {
-      notify_('🧳 ' + t.name + ' in 3 days', t.segments.length + ' booking' + (t.segments.length === 1 ? '' : 's') +
-        ' saved. Check your packing list.', { url: './?tab=trips', tag: 'trip-' + t.id });
+      const wx = tripWearText_(tripWear_(t));
+      notify_('🧳 ' + t.name + ' in 3 days', t.segments.length + ' booking' + (t.segments.length === 1 ? '' : 's') + ' saved.' +
+        (wx ? '\n' + wx : ''), { url: './?tab=trips', tag: 'trip-' + t.id });
     }
   });
 }

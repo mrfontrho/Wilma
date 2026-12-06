@@ -29,7 +29,7 @@
   let destinations = null;   // saved travel destinations
   let memQuery = '';
   let personOpen = null;     // id of the person profile being shown ('new' = adding someone)
-  let weather = null;       // weather + outfit from the backend
+  let weather = null;       // weather + per-day wear from the backend
   let evening = null;       // { prep, hour }
   let maint = null;         // maintenance summary
   let brainReply = '';      // last brain-dump result, kept across re-renders
@@ -650,8 +650,6 @@
       group('Recently completed', done, list);
     } else if (tab === 'weather') {
       renderWeather(list);
-    } else if (tab === 'wardrobe') {
-      renderWardrobe(list);
     } else if (tab === 'settings') {
       renderSettings(list);
     } else if (tab === 'week') {
@@ -711,7 +709,12 @@
     tomorrow: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/><path d="M16 3.5v2M15 4.5h2M19.5 8v1.6M18.7 8.8h1.6"/>',
     maintenance: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.8 16.9a1.6 1.6 0 0 0 2.3 2.3l5.5-5.5a4 4 0 0 0 5.1-5.4l-2.4 2.4-2.1-.4-.4-2.1z"/>',
     decisions: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
-    wardrobe: '<path d="M12 6.5a2 2 0 1 1 2-2"/><path d="M12 6.5v1.8L3.6 14.6A1.3 1.3 0 0 0 4.4 17h15.2a1.3 1.3 0 0 0 .8-2.4L12 8.3"/><path d="M7 20h10"/>',
+    shorts: '<path d="M5 4h14l1.5 15h-6.3L12 10.5 9.8 19H3.5z"/><path d="M5.3 7.5h13.4"/>',
+    jacket: '<path d="M9 3.5l3 2 3-2 4.2 2.2 1.8 6.8-3 1V21H6v-7.5l-3-1 1.8-6.8z"/><path d="M12 5.5V21M9 3.5L12 9l3-5.5"/>',
+    bundle: '<circle cx="12" cy="3.6" r="1.6"/><path d="M5 15a7 7 0 0 1 14 0"/><rect x="4" y="15" width="16" height="4.5" rx="1.5"/><path d="M8 15v4.5M12 15v4.5M16 15v4.5"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    rain: '<path d="M3 12a9 9 0 0 1 18 0z"/><path d="M12 12v6.5a2 2 0 0 1-4 0M12 3V2"/>',
+    snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7"/><path d="M9.5 3.6L12 5.2l2.5-1.6M9.5 20.4L12 18.8l2.5 1.6M3.7 10.4l2.6-.6-.5-2.8M20.3 13.6l-2.6.6.5 2.8M3.7 13.6l2.6.6-.5 2.8M20.3 10.4l-2.6-.6.5-2.8"/>',
     weather: '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-10-1A4.3 4.3 0 0 0 7.5 18.5z"/><path d="M16.5 3.5v1.6M20.6 5.4l-1.1 1.1M22 9.5h-1.6"/>'
   };
   // Extra line icons used across the UI (same 24px grid and stroke style as the tile icons)
@@ -784,7 +787,7 @@
   const VIEWS = {
     home: { label: 'Home' },
     today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
-    weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' }, settings: { label: 'Settings' },
+    weather: { label: 'Weather & wear' }, settings: { label: 'Settings' },
     week: { label: 'Week ahead' }, search: { label: 'Search' }, help: { label: 'Help & tips' },
     tomorrow: { label: 'Tomorrow' }, maintenance: { label: 'Maintenance' }, decisions: { label: 'Decisions' },
     calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, people: { label: 'People' }, destinations: { label: 'Saved destinations' }, done: { label: 'Done' }
@@ -869,7 +872,6 @@
       saveInBackground('tripParking', { id: trip.id, spot: v.trim() }); render();
     });
     chip('🎁 Gift idea', () => askWith('Gift idea for '));
-    chip('📷 Outfit check', () => reviewOutfit());
     chip('🧠 Remember', () => askWith('Remember that '));
     return row;
   }
@@ -921,11 +923,12 @@
     const foot = elx('div', 'nc-foot');
     const all = elx('button', 'linkish', (overdue.length ? overdue.length + ' overdue · ' : '') + (more > 0 ? '+' + more + ' more today' : 'All tasks') + ' →'); all.type = 'button';
     all.addEventListener('click', () => go('today')); foot.append(all);
-    if (weather && weather.outfit && weather.outfit.summary) {
+    const wearToday = weather && (weather.wear && weather.wear.days ? weather.wear.days.find(x => x.date === today) : weather.wear);
+    if (wearToday && wearToday.cat) {
       const wx = elx('button', 'linkish nc-wear'); wx.type = 'button'; wx.addEventListener('click', () => go('weather'));
-      wx.append(wxIcon(weather.current && weather.current.conditions, 16), document.createTextNode(' ' + weather.outfit.summary)); foot.append(wx);
+      wx.append(wearLine(wearToday)); foot.append(wx);
     } else if (weather && weather.needsLocation) {
-      const wx = elx('button', 'linkish nc-wear', 'Set your location for weather and outfit advice →'); wx.type = 'button'; wx.addEventListener('click', () => go('weather')); foot.append(wx);
+      const wx = elx('button', 'linkish nc-wear', 'Set your location for weather and what to wear →'); wx.type = 'button'; wx.addEventListener('click', () => go('weather')); foot.append(wx);
     }
     card.append(foot);
     return card;
@@ -994,7 +997,6 @@
     if (evening === null) loadEvening();
     if (weather === null) loadWeather();
     if (maint === null) loadMaint();
-    if (wardrobe === null) loadWardrobe();
     if (weekly === undefined) loadWeekly();
     const overdue = d.todayList.filter(t => t.due && t.due < today);
 
@@ -1066,7 +1068,7 @@
       ['people', 'People', ''],
       ['memory', 'Memory', ''],
       ['weather', 'Wear', ''],
-      ['wardrobe', 'Wardrobe', ''],
+      ['done', 'Done', doneWeek || ''],
       ['waiting', 'Waiting', d.waiting.length],
       ['week', 'Week', shown.week ? '' : pending],
       ['tomorrow', 'Tomorrow', ''],
@@ -1086,9 +1088,8 @@
     list.append(grid);
 
     const foot = elx('p', 'home-foot');
-    const db = elx('button', 'ghost small', 'Done' + (doneWeek ? ' · ' + doneWeek + ' this week' : '')); db.type = 'button'; db.addEventListener('click', () => go('done'));
     const hb = elx('button', 'ghost small', 'Help & tips'); hb.type = 'button'; hb.addEventListener('click', () => go('help'));
-    foot.append(db, hb);
+    foot.append(hb);
     list.append(foot);
   }
 
@@ -1096,88 +1097,110 @@
   async function loadWeather() {
     weather = weather || { loading: true };
     try { weather = await api('weather'); } catch (err) { weather = { error: err.message }; }
-    if (tab === 'weather' || tab === 'home') render();
+    if (tab === 'weather' || tab === 'home' || tab === 'tomorrow') render();
   }
 
   const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
   const elx = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
-  // ----- Outfit photo (selfie) review -----
-  let reviewing = false;
-  // Work or play: chosen per day on this device; defaults to what Wilma guesses from today's locations
-  function outfitOccasion() {
-    try { const o = JSON.parse(localStorage.getItem('wilma.occasion') || 'null'); if (o && o.date === today) return o.occ; } catch (e) { /* none */ }
-    return (weather && weather.occasion) || (wardrobeOccasion || 'play');
+  // ----- What to wear: one category per day, learned from the user's ratings -----
+  const WEAR = {
+    shorts: { icon: 'shorts', label: 'Shorts' }, light: { icon: 'jacket', label: 'Light outerwear' }, bundle: { icon: 'bundle', label: 'Bundle up' }
+  };
+  const WEAR_FLAG = { sun: { label: 'Bright/sunny' }, rain: { label: 'Rainy' }, snow: { label: 'Ice/snow' } };
+  // Compact read-only line: [icon] Light outerwear · 52°/38° [flags]
+  function wearLine(d) {
+    const s = elx('span', 'wear-line');
+    const w = WEAR[d.cat]; if (!w) return s;
+    s.append(svgEl(w.icon, 16), document.createTextNode(' ' + w.label + (d.high !== undefined ? ' · ' + d.high + '°/' + d.low + '°' : '')));
+    (d.flags || []).forEach(f => { const ic = svgEl(f, 15); ic.classList.add('wf-' + f); ic.title = WEAR_FLAG[f].label; s.append(document.createTextNode(' '), ic); });
+    return s;
   }
-  let wardrobeOccasion = null;
-  function setOutfitOccasion(occ) { try { localStorage.setItem('wilma.occasion', JSON.stringify({ date: today, occ })); } catch (e) { /* ignore */ } render(); }
-  function occasionToggle() {
-    const cur = outfitOccasion();
-    const wrap = elx('div', 'occ-seg'); wrap.setAttribute('role', 'radiogroup'); wrap.setAttribute('aria-label', 'Outfit is for');
-    [['work', 'Work'], ['play', 'Play']].forEach(([v, t]) => {
-      const b = elx('button', 'occ-btn' + (cur === v ? ' on' : ''), t); b.type = 'button';
-      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(cur === v));
-      b.addEventListener('click', () => setOutfitOccasion(v));
-      wrap.append(b);
-    });
-    return wrap;
+  function wearDayLabel(date) {
+    if (date === today) return 'Today';
+    if (date === addDays(today, 1)) return 'Tomorrow';
+    if (date === addDays(today, -1)) return 'Yesterday';
+    return new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric' });
   }
-  function pickPhoto() {
-    return new Promise(resolve => {
-      const inp = document.createElement('input');
-      inp.type = 'file'; inp.accept = 'image/*';
-      inp.addEventListener('change', () => resolve(inp.files[0] || null));
-      inp.click();
-    });
-  }
-  async function reviewOutfit() {
-    const file = await pickPhoto();
-    if (!file) return;
-    reviewing = true; render();
-    showStatus('Wilma is looking at your outfit…');
+  let wearSaving = 0;
+  async function rateWear(d, change) {
+    // Optimistic: show the change now, then take Wilma's re-projected days
+    if (change.cat !== undefined) { if (change.cat) { d.cat = change.cat; d.rated = true; d.projected = false; } else { d.rated = false; d.projected = true; } }
+    if (change.flags !== undefined) { d.flags = change.flags === null ? (d.autoFlags || []) : change.flags; d.flagsEdited = change.flags !== null; }
+    render();
+    wearSaving++;
     try {
-      const small = await shrinkImage(file);
-      const data = await blobToBase64(small);
-      const occasion = outfitOccasion();
-      const r = await api('outfitReview', { image: { mediaType: small.type || 'image/jpeg', data }, occasion });
-      if (!r.review.isOutfitPhoto) showStatus('Wilma couldn\'t see an outfit in that photo. Try a mirror selfie showing your clothes.', true);
-      else {
-        const prev = weather && weather.review && weather.review.date === today ? weather.review.reviews || {} : {};
-        prev[r.occasion] = { review: r.review };
-        weather = Object.assign(weather || {}, { review: { date: today, occasion: r.occasion, review: r.review, reviews: prev } });
-        wardrobe = null;
-        showStatus('Reviewed. Wardrobe: ' + r.added + ' new, ' + r.updated + ' recognised.');
-      }
-    } catch (err) { showStatus(err.message, true); }
-    reviewing = false; render();
+      const r = await api('wearRate', Object.assign({ date: d.date }, change));
+      if (--wearSaving === 0 && weather) { delete r.ok; weather.wear = r; render(); }
+      showStatus(change.cat === '' ? 'Back to Wilma\'s guess.' : 'Saved. Wilma updated the other days.');
+    } catch (err) { wearSaving--; showStatus(err.message, true); if (weather) { weather = null; render(); } }
   }
-  function reviewCard(rv, occ) {
-    const card = elx('section', 'card wx-review');
+  function wearRow(d) {
+    const row = elx('div', 'wear-row' + (d.date === today ? ' is-today' : '') + (d.past ? ' is-past' : ''));
+    const info = elx('div', 'wr-info');
+    info.append(elx('div', 'wr-day', wearDayLabel(d.date)));
+    const t = elx('div', 'wr-temp'); t.append(wxIcon(d.conditions, 15), document.createTextNode(' ' + d.high + '°/' + d.low + '°'));
+    t.title = d.conditions + ' · feels ' + d.feelsLow + '–' + d.feelsHigh + '°' + (d.rainChance !== null && d.rainChance !== undefined ? ' · ' + d.rainChance + '% precip' : '');
+    info.append(t);
+    const seg = elx('div', 'wr-cats'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'What to wear ' + wearDayLabel(d.date));
+    Object.keys(WEAR).forEach(c => {
+      const on = d.cat === c;
+      const b = elx('button', 'wr-cat' + (on ? (d.rated ? ' rated' : ' projected') : '')); b.type = 'button';
+      b.append(svgEl(WEAR[c].icon, 20));
+      b.title = WEAR[c].label + (on ? (d.rated ? ' (your rating: tap to clear)' : ' (Wilma\'s guess: tap to confirm)') : '');
+      b.setAttribute('aria-label', b.title); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on));
+      b.addEventListener('click', () => rateWear(d, { cat: on && d.rated ? '' : c }));
+      seg.append(b);
+    });
+    const flags = elx('div', 'wr-flags');
+    Object.keys(WEAR_FLAG).forEach(f => {
+      const on = (d.flags || []).indexOf(f) >= 0;
+      const b = elx('button', 'wr-flag wf-' + f + (on ? ' on' : '')); b.type = 'button';
+      b.append(svgEl(f, 16));
+      b.title = WEAR_FLAG[f].label + (on ? ' (tap to remove)' : ' (tap to add)');
+      b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(on));
+      b.addEventListener('click', () => {
+        const next = Object.keys(WEAR_FLAG).filter(x => x === f ? !on : (d.flags || []).indexOf(x) >= 0);
+        const auto = Object.keys(WEAR_FLAG).filter(x => (d.autoFlags || []).indexOf(x) >= 0);
+        rateWear(d, { flags: next.join() === auto.join() ? null : next });
+      });
+      flags.append(b);
+    });
+    row.append(info, seg, flags);
+    return row;
+  }
+  function wearCard(wear) {
+    const card = elx('section', 'card wear-card');
     const head = elx('div', 'briefing-head');
-    head.append(elx('h3', '', 'Outfit review' + (occ ? ' · ' + (occ === 'work' ? 'Work' : 'Play') : '')));
-    head.append(iconButton('camera', 'New photo', reviewOutfit, 'ghost small'));
+    head.append(elx('h3', '', 'What to wear'));
     card.append(head);
-    const score = elx('div', 'wx-score');
-    const v = rv.verdict || 'okay';
-    score.append(elx('span', 'wx-score-n v-' + v, (rv.weatherFit || '?') + '/10'), elx('span', 'badge v-' + v, v));
-    card.append(score);
-    card.append(elx('p', 'b-headline', rv.summary || ''));
-    const sec = (title, items, cls) => {
-      if (!items || !items.length) return;
-      card.append(elx('h4', 'b-title', title));
-      const ul = elx('ul', 'b-list ' + (cls || '')); items.forEach(t => ul.append(elx('li', '', t))); card.append(ul);
-    };
-    sec('Works well', rv.good, 'good');
-    sec('Consider', rv.improve);
-    sec('Later today', rv.later);
-    if (rv.woreSummary) card.append(elx('p', 'muted wx-why', 'Wearing: ' + rv.woreSummary));
+    const m = wear.model || {};
+    const learn = elx('p', 'muted wear-learn');
+    learn.textContent = m.learned
+      ? 'Learned from ' + m.n + ' rating' + (m.n === 1 ? '' : 's') + ': shorts at ' + m.b + '°+, bundle up below ' + m.a + '° (feels-like). Every tap re-tunes the rest.'
+      : 'Tap an icon to rate a day. Wilma learns where your shorts, light jacket and bundle-up days start and projects the rest (starting guess: shorts at ' + m.b + '°+, bundle up below ' + m.a + '°).';
+    card.append(learn);
+    const legend = elx('div', 'wear-legend');
+    const k1 = elx('span', 'wl-key'); k1.append(elx('i', 'wl-proj'), document.createTextNode(' Wilma\'s guess'));
+    const k2 = elx('span', 'wl-key'); k2.append(elx('i', 'wl-rated'), document.createTextNode(' Your rating'));
+    const k3 = elx('span', 'wl-key'); k3.append(svgEl('sun', 13), svgEl('rain', 13), svgEl('snow', 13), document.createTextNode(' Flags (tap to fix)'));
+    legend.append(k1, k2, k3); card.append(legend);
+    const days = wear.days || [];
+    const past = days.filter(d => d.past).slice(-3);
+    if (past.length) {
+      const ex = elx('details', 'wear-past');
+      ex.append(elx('summary', 'muted', 'Earlier days (rate how they actually felt)'));
+      past.forEach(d => ex.append(wearRow(d)));
+      card.append(ex);
+    }
+    days.filter(d => !d.past).forEach(d => card.append(wearRow(d)));
     return card;
   }
 
   function renderWeather(list) {
     const el = elx;
     if (weather === null || weather.loading) { skeleton(list); if (weather === null) loadWeather(); return; }
-    if (weather.fromHome) { weather.fromHome = false; loadWeather(); }   // fetch today's advice + feedback
+    if (weather.fromHome) { weather.fromHome = false; loadWeather(); }   // fetch the full day list
     if (weather.error) { list.append(el('p', 'status err', weather.error)); }
     const prefs = weather.prefs || {};
     const locs = prefs.locations || [];
@@ -1232,105 +1255,14 @@
         list.append(c);
       });
 
-      // Outfit
-      const of = el('section', 'card wx-outfit');
-      const head = el('div', 'briefing-head');
-      head.append(el('h3', '', 'What to wear'));
-      const tools = el('div', 'trip-tools');
-      tools.append(button(weather.outfit ? 'Refresh' : 'Suggest', async () => {
-        showStatus('Wilma is picking your outfit…');
-        try { const r = await api('weatherRefresh'); weather.outfit = r.outfit; weather.outfitAt = r.outfitAt; render(); showStatus('Updated.'); }
-        catch (err) { showStatus(err.message, true); }
-      }, 'ghost small'));
-      head.append(tools);
-      of.append(head);
-      if (weather.outfitError) of.append(el('p', 'error', weather.outfitError));
-      const o = weather.outfit;
-      if (o) {
-        of.append(el('p', 'b-headline', o.summary));
-        const ul = el('ul', 'b-list');
-        (o.items || []).forEach(it => { const li = el('li'); li.append(el('strong', '', it.item)); if (it.note) li.append(el('span', 'muted', ' — ' + it.note)); ul.append(li); });
-        of.append(ul);
-        if (o.carry && o.carry.length) {
-          of.append(el('h4', 'b-title', 'Bring'));
-          const chips = el('div', 'badges');
-          o.carry.forEach(c => chips.append(badge(c, 'soon')));
-          of.append(chips);
-        }
-        if (o.timing && o.timing.length) {
-          of.append(el('h4', 'b-title', 'Through the day'));
-          const tl = el('ul', 'b-list'); o.timing.forEach(t => tl.append(el('li', '', t))); of.append(tl);
-        }
-        if (o.why) of.append(el('p', 'muted wx-why', o.why));
-      } else if (!weather.outfitError) {
-        of.append(el('p', 'muted', 'Tap Suggest for today\'s outfit.'));
-      }
-      const snapRow = el('div', 'wx-snap-row');
-      const snap = iconButton('camera', reviewing ? 'Reviewing…' : 'Review my outfit', reviewOutfit, 'primary wx-snap');
-      snap.disabled = reviewing;
-      snapRow.append(occasionToggle(), snap);
-      of.append(snapRow);
-      list.append(of);
-
-      // Selfie review for the chosen occasion (or the latest one)
-      const occ = outfitOccasion();
-      const todays = weather.review && weather.review.date === today ? weather.review : null;
-      const pick = todays && todays.reviews && todays.reviews[occ] ? { rv: todays.reviews[occ].review, occ } : todays ? { rv: todays.review, occ: todays.occasion } : null;
-      const rv = pick && pick.rv && pick.rv.isOutfitPhoto !== false ? pick.rv : null;
-      if (rv) list.append(reviewCard(rv, pick.occ));
-
-      // Feedback: how you felt in what you actually wore
-      const fbCard = el('section', 'card wx-feedback');
-      const f0 = weather.feedback && weather.feedback.date === today ? weather.feedback : null;
-      const LABELS = { cold: '🥶 Too cold', right: '👍 Just right', warm: '🥵 Too warm' };
-      const send = async (rating, wore) => {
-        const note = rating === 'right' ? '' : (prompt('Anything specific? (optional, e.g. "fine until the evening game")') || '');
-        try { const r = await api('weatherFeedback', { rating, note, wore: wore || '' }); weather.feedback = r.feedback; render(); showStatus('Got it. Future advice will adjust.'); }
-        catch (err) { showStatus(err.message, true); }
-      };
-      const fromPhoto = !!rv;
-      if (f0) {
-        fbCard.append(el('h4', 'b-title', 'Thanks — Wilma will remember'));
-        fbCard.append(el('p', 'muted wx-fb-given', 'You felt ' + LABELS[f0.rating].replace(/^\S+ /, '').toLowerCase() + ' in ' +
-          (f0.followedAdvice === false ? f0.outfit : 'the suggested outfit') + '. Tap again to change.'));
-      } else {
-        fbCard.append(el('h4', 'b-title', fromPhoto ? 'In the outfit from your photo, I felt:' : 'In today\'s outfit, I felt:'));
-      }
-      const row = el('div', 'wx-fb-row');
-      Object.keys(LABELS).forEach(val => row.append(button(LABELS[val], () => send(val, ''),
-        f0 && f0.rating === val ? 'primary small' : 'ghost small')));
-      if (!fromPhoto) {
-        row.append(button('👕 Wore something else', async () => {
-          const box = fbCard.querySelector('.wx-other'); box.hidden = !box.hidden;
-          if (!box.hidden) box.querySelector('input').focus();
-        }, 'ghost small'));
-      }
-      fbCard.append(row);
-      const otherBox = el('div', 'wx-other'); otherBox.hidden = true;
-      const wore = el('input'); wore.placeholder = 'What did you wear? e.g. "fleece and jeans, no hat"'; wore.maxLength = 300;
-      const row2 = el('div', 'wx-fb-row');
-      otherBox.append(el('p', 'muted', 'What did you wear, and how did you feel in it? (Or tap 📸 Review my outfit.)'), wore, row2);
-      Object.keys(LABELS).forEach(val => row2.append(button(LABELS[val], () => {
-        if (!wore.value.trim()) { wore.focus(); return showStatus('Tell Wilma what you wore first.', true); }
-        return send(val, wore.value.trim());
-      }, 'ghost small')));
-      fbCard.append(otherBox);
-      list.append(fbCard);
-
-      // Tomorrow
-      if (weather.tomorrow) {
-        const t = weather.tomorrow;
-        const tm = el('section', 'card wx-tomorrow');
-        tm.append(el('h3', 'b-title', 'Tomorrow'));
-        const tp = el('p', 'wx-loc-line'); tp.append(wxIcon(t.conditions, 20), document.createTextNode(' ' + t.conditions + ' · H ' + t.high + '° L ' + t.low + '° · feels ' + t.feelsLow + '–' + t.feelsHigh + '° · ' + (t.rainChance || 0) + '% ' + (t.snow > 0 ? 'snow' : 'rain'))); tm.append(tp);
-        list.append(tm);
-      }
+      if (weather.wear && weather.wear.days) list.append(wearCard(weather.wear));
+      else if (weather.wearError) list.append(el('p', 'status err', weather.wearError));
     }
 
     list.append(weatherSettings(prefs));
   }
 
-  // ----- Weather settings: locations (personal / work), dress codes, comfort -----
+  // ----- Weather settings: locations (personal / work), units, comfort -----
   function weatherSettings(prefs) {
     const el = elx;
     const pf = el('details', 'card wx-prefs');
@@ -1347,16 +1279,10 @@
         <label>Units<select name="unit"><option value="F">°F / mph</option><option value="C">°C / km/h</option></select></label>
         <label>I usually feel<select name="runs"><option value="cold">Colder than most</option><option value="neutral">About average</option><option value="warm">Warmer than most</option></select></label>
       </div>
-      <label>Work dress code<textarea name="workStyle" rows="2" placeholder="e.g. Business casual: chinos or trousers, collared shirt, no sneakers"></textarea></label>
-      <label>Work-from-home style<textarea name="wfhStyle" rows="2" placeholder="e.g. Comfortable; a collared shirt or nice sweater on video-call days"></textarea></label>
-      <label>Personal style<textarea name="personalStyle" rows="2" placeholder="e.g. Jeans, hoodies, sneakers; dress up a bit for dinners out"></textarea></label>
-      <label>Other preferences<textarea name="style" rows="2" placeholder="e.g. Hate carrying umbrellas — prefer a hood. Bike to work Tue/Thu."></textarea></label>
-      <label>Clothes not yet in your wardrobe (optional)<textarea name="wardrobe" rows="2" placeholder="Anything Wilma hasn't seen in a photo yet"></textarea></label>
+      <p class="muted small">"I usually feel" sets Wilma's starting guess; your day ratings take over from there. What to wear uses your first location.</p>
       <div class="sheet-actions"><span class="spacer"></span><button class="primary" type="submit">Save</button></div>`;
     const f = form.elements;
     f.unit.value = prefs.unit || 'F'; f.runs.value = prefs.runs || 'neutral';
-    f.workStyle.value = prefs.workStyle || ''; f.wfhStyle.value = prefs.wfhStyle || ''; f.personalStyle.value = prefs.personalStyle || '';
-    f.style.value = prefs.style || ''; f.wardrobe.value = prefs.wardrobe || '';
     const locBox = form.querySelector('.wx-locs');
     const drawLocs = () => {
       locBox.replaceChildren();
@@ -1419,116 +1345,13 @@
       e.preventDefault();
       if (!locs.length) return showStatus('Add at least one location first.', true);
       try {
-        await api('weatherPrefs', { unit: f.unit.value, runs: f.runs.value, workStyle: f.workStyle.value, wfhStyle: f.wfhStyle.value, personalStyle: f.personalStyle.value,
-          style: f.style.value, wardrobe: f.wardrobe.value, locations: locs });
+        await api('weatherPrefs', { unit: f.unit.value, runs: f.runs.value, locations: locs });
         showStatus('Saved. Updating your forecast…');
         weather = null; render();
       } catch (err) { showStatus(err.message, true); }
     });
     pf.append(form);
     return pf;
-  }
-
-  // ---------- Wardrobe ----------
-  let wardrobe = null;
-  let wardrobeFilter = 'all';
-  const CAT_ORDER = ['outerwear', 'layer', 'top', 'dress', 'bottom', 'footwear', 'activewear', 'accessory', 'other'];
-  const CAT_LABEL = { outerwear: 'Outerwear', layer: 'Layers', top: 'Tops', dress: 'Dresses', bottom: 'Bottoms', footwear: 'Footwear', activewear: 'Activewear', accessory: 'Accessories', other: 'Other' };
-  async function loadWardrobe() {
-    try { const r = await api('wardrobe'); wardrobe = r.items; wardrobeOccasion = r.occasion || null; } catch (err) { wardrobe = []; showStatus(err.message, true); }
-    if (tab === 'wardrobe' || tab === 'home') render();
-  }
-  function wardrobeForm(item) {
-    const el = elx;
-    const form = el('form', 'card mem-form wd-form');
-    form.innerHTML = `
-      <label>Item<input name="name" required maxlength="100" placeholder="e.g. Navy rain shell"></label>
-      <div class="row2">
-        <label>Type<select name="category">${CAT_ORDER.map(c => `<option value="${c}">${CAT_LABEL[c]}</option>`).join('')}</select></label>
-        <label>Colour<input name="color" maxlength="40"></label>
-      </div>
-      <div class="row2">
-        <label>Warmth<select name="warmth"><option value="0">0 · minimal</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 · very warm</option></select></label>
-        <label>Formality<select name="formality"><option>casual</option><option>smart casual</option><option>business</option><option>formal</option><option>athletic</option></select></label>
-      </div>
-      <div class="row2">
-        <label>For<select name="use"><option value="both">Work & play</option><option value="work">Work</option><option value="play">Play</option></select></label>
-        <label class="check wd-wp"><input type="checkbox" name="waterproof"> Waterproof</label>
-      </div>
-      <label>Notes<input name="notes" maxlength="300"></label>
-      <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost wd-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
-    const f = form.elements;
-    if (item) { f.name.value = item.name; f.category.value = item.category; f.color.value = item.color || ''; f.warmth.value = String(item.warmth || 0); f.formality.value = item.formality || 'casual'; f.waterproof.checked = !!item.waterproof; f.notes.value = item.notes || ''; f.use.value = item.use || 'both'; }
-    else f.use.value = outfitOccasion() === 'work' ? 'work' : 'both';
-    form.querySelector('.wd-cancel').addEventListener('click', () => form.remove());
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const it = { id: item ? item.id : undefined, name: f.name.value, category: f.category.value, color: f.color.value,
-        warmth: Number(f.warmth.value), formality: f.formality.value, waterproof: f.waterproof.checked, notes: f.notes.value, use: f.use.value };
-      if (item) Object.assign(item, it); else wardrobe.push(Object.assign({ id: 'tmp' + Date.now(), timesWorn: 0, workWorn: 0, playWorn: 0 }, it));
-      showStatus('Saved.'); render();
-      saveInBackground('wardrobeSave', { item: it }, { refresh: async () => { try { const r = await api('wardrobe'); wardrobe = r.items; if (tab === 'wardrobe') render(); } catch (e) { /* keep */ } } });
-    });
-    return form;
-  }
-  function renderWardrobe(list) {
-    const el = elx;
-    if (wardrobe === null) { skeleton(list); loadWardrobe(); return; }
-    const bar = el('div', 'mem-bar wd-bar');
-    const snap = iconButton('camera', reviewing ? 'Reviewing…' : 'Add from outfit photo', async () => { await reviewOutfit(); }, 'primary');
-    const add = button('+ Item', () => { const fm = wardrobeForm(null); bar.after(fm); fm.elements.name.focus(); }, 'ghost');
-    bar.append(snap, add); list.append(bar);
-    // Work / Play: review photos for that occasion, and filter the list
-    const occRow = el('div', 'wd-occ');
-    occRow.append(el('span', 'muted small', 'Outfit is for'), occasionToggle());
-    const filt = el('div', 'occ-seg wd-filter');
-    [['all', 'All'], ['work', 'Work'], ['play', 'Play']].forEach(([v, t]) => {
-      const b = el('button', 'occ-btn' + (wardrobeFilter === v ? ' on' : ''), t); b.type = 'button';
-      b.addEventListener('click', () => { wardrobeFilter = v; render(); });
-      filt.append(b);
-    });
-    const showRow = el('div', 'wd-occ');
-    showRow.append(el('span', 'muted small', 'Show'), filt);
-    list.append(occRow, showRow);
-    if (!wardrobe.length) {
-      empty(list, 'Your wardrobe is empty. Take an outfit selfie each day (📸) and Wilma will build it automatically, or add items by hand.');
-      return;
-    }
-    const shown = wardrobe.filter(w => wardrobeFilter === 'all' || w.use === wardrobeFilter || w.use === 'both');
-    const nWork = wardrobe.filter(w => w.use !== 'play').length, nPlay = wardrobe.filter(w => w.use !== 'work').length;
-    list.append(el('p', 'muted wd-count', wardrobe.length + ' items (' + nWork + ' for work, ' + nPlay + ' for play) · used for outfit advice and trip packing lists'));
-    if (!shown.length) empty(list, 'Nothing marked for ' + wardrobeFilter + ' yet. Review an outfit with "' + (wardrobeFilter === 'work' ? 'Work' : 'Play') + '" selected, or edit an item.');
-    const sortKey = (w) => wardrobeFilter === 'work' ? w.workWorn : wardrobeFilter === 'play' ? w.playWorn : w.timesWorn;
-    CAT_ORDER.forEach(cat => {
-      const items = shown.filter(w => w.category === cat).sort((a, b) => (sortKey(b) || 0) - (sortKey(a) || 0));
-      if (!items.length) return;
-      const card = el('section', 'card mem-card');
-      card.append(el('h3', 'mem-subject', CAT_LABEL[cat] + ' · ' + items.length));
-      items.forEach(w => {
-        const row = el('div', 'mem-row wd-row');
-        const text = el('div', 'mem-text');
-        text.append(el('div', 'wd-name', w.name));
-        const chips = el('div', 'badges');
-        if (w.color) chips.append(badge(w.color));
-        chips.append(badge('warmth ' + '●'.repeat(w.warmth || 0) + '○'.repeat(5 - (w.warmth || 0)), 'wd-warm'));
-        if (w.waterproof) chips.append(badge('Waterproof', 'soon'));
-        chips.append(badge(w.formality));
-        chips.append(badge(w.use === 'work' ? 'Work' : w.use === 'play' ? 'Play' : 'Work & play', 'use-' + (w.use || 'both')));
-        text.append(chips);
-        const split = (w.workWorn || w.playWorn) ? ' (' + [w.workWorn ? w.workWorn + ' work' : '', w.playWorn ? w.playWorn + ' play' : ''].filter(Boolean).join(' · ') + ')' : '';
-        text.append(el('div', 'muted wd-worn', (w.timesWorn ? 'Worn ' + w.timesWorn + '×' + split : 'Not worn yet') + (w.lastWorn ? ' · last ' + fmtDate(w.lastWorn) : '') + (w.notes ? ' · ' + w.notes : '')));
-        const tools = el('div', 'wd-tools');
-        tools.append(button('Edit', () => { const fm = wardrobeForm(w); row.after(fm); }, 'ghost small'));
-        const del = el('button', 'chip-x', '×'); del.title = 'Remove from wardrobe';
-        del.addEventListener('click', async () => {
-          if (!confirm('Remove "' + w.name + '" from your wardrobe?')) return;
-          try { await api('wardrobeDelete', { id: w.id }); wardrobe = wardrobe.filter(x => x.id !== w.id); render(); } catch (err) { showStatus(err.message, true); }
-        });
-        tools.append(del);
-        row.append(text, tools); card.append(row);
-      });
-      list.append(card);
-    });
   }
 
   // ---------- Tomorrow (evening wind-down) ----------
@@ -1554,6 +1377,19 @@
       card.append(lab);
     });
   }
+  // What to wear tomorrow: the live day (tap to adjust) once the forecast is loaded, else last night's snapshot
+  let tomorrowWearTried = false;
+  function tomorrowWear(list, date, snap) {
+    const live = weather && weather.wear && weather.wear.days ? weather.wear.days.find(x => x.date === date) : null;
+    if (!live && !tomorrowWearTried && (weather === null || (!weather.loading && !weather.needsLocation && !(weather.wear && weather.wear.days)))) {
+      tomorrowWearTried = true; if (weather) weather.fromHome = false; loadWeather();   // once: fills in the live row
+    }
+    if (!live && !snap) return;
+    const o = elx('section', 'card wear-card');
+    o.append(elx('h3', '', 'What to wear'));
+    if (live) o.append(wearRow(live)); else { const p = elx('p', 'b-headline'); p.append(wearLine(snap)); o.append(p); }
+    list.append(o);
+  }
   function renderTomorrow(list) {
     const el = elx;
     if (evening === null || evening.loading) { skeleton(list); if (evening === null) loadEvening(); return; }
@@ -1568,6 +1404,7 @@
       c.append(el('p', 'b-headline', 'Wilma prepares tomorrow every evening at ' + fmtHour(evening.hour) + ' and sends you a notification.'));
       c.append(prepare);
       list.append(c);
+      tomorrowWear(list, addDays(today, 1), null);
     } else {
       const d = prep.data;
       const c = el('section', 'card briefing');
@@ -1584,13 +1421,7 @@
         (prep.weather.rainChance || 0) + '% rain' + (prep.weather.locations && prep.weather.locations.length ? ' · ' + prep.weather.locations.join(' → ') : '')));
       list.append(c);
 
-      const o = el('section', 'card wx-outfit');
-      o.append(el('h3', '', 'Lay out tonight'));
-      o.append(el('p', 'b-headline', d.outfit.summary));
-      const ul = el('ul', 'b-list');
-      (d.outfit.items || []).forEach(it => { const li = el('li'); li.append(el('strong', '', it.item)); if (it.note) li.append(el('span', 'muted', ' — ' + it.note)); ul.append(li); });
-      o.append(ul);
-      list.append(o);
+      tomorrowWear(list, prep.date, prep.wear);
 
       const k = el('section', 'card');
       checklist(k, 'Pack your bag', d.bag, 'wilma.bag.' + prep.date);
@@ -1943,7 +1774,7 @@
   // ---------- Search ----------
   function renderSearch(list) {
     const el = elx;
-    const box = el('input', 'search-input'); box.type = 'search'; box.placeholder = 'Search tasks, calendar, memory, wardrobe, trips…'; box.value = searchQ;
+    const box = el('input', 'search-input'); box.type = 'search'; box.placeholder = 'Search tasks, calendar, memory, trips…'; box.value = searchQ;
     box.addEventListener('input', () => {
       searchQ = box.value; searchRemote = null;
       clearTimeout(searchTimer);
@@ -1989,7 +1820,6 @@
       list.append(c);
     };
     linkCard('Memory', (memory && memory.items || []).filter(m => has(m.subject, m.detail)).map(m => [m.subject, m.detail + (m.date ? ' · ' + m.date.replace(/^0000-/, '') : '')]), 'memory', () => { memQuery = searchQ; });
-    linkCard('Wardrobe', (wardrobe || []).filter(w => has(w.name, w.color, w.notes, w.category)).map(w => [w.name, [w.category, w.color].filter(Boolean).join(' · ')]), 'wardrobe');
     const tripHits = [];
     (trips || []).forEach(t => { if (has(t.name, t.destination)) tripHits.push([t.name, fmtDate(t.startDate)]); (t.segments || []).forEach(sg => { if (has(sg.title, sg.provider, sg.confirmation, sg.address)) tripHits.push([sg.title, t.name + (sg.confirmation ? ' · Conf ' + sg.confirmation : '')]); }); });
     linkCard('Trips', tripHits, 'trips');
@@ -2057,11 +1887,11 @@
         'Brain dump on the Tomorrow screen: type everything on your mind and Wilma sorts it.']],
       ['Gestures & shortcuts', ['Swipe a task right to complete it, left to snooze it until tomorrow.', 'Undo appears for a few seconds after completing, snoozing or deleting.',
         'Long-press the Wilma app icon for Ask Wilma, Tomorrow, Weather & wear and Calendar.', '⌕ searches everything; ↻ refreshes; ⚙ opens settings and costs.']],
-      ['Your day', ['Morning: briefing on the Today tile and a notification.', 'Evening: "Tomorrow is handled", with outfit to lay out, bag checklist and brain dump.',
+      ['Your day', ['Morning: briefing on the Today tile and a notification.', 'Evening: "Tomorrow is handled", with what to wear, bag checklist and brain dump.',
         'Sunday: Week ahead, with one-tap keep / defer / drop for stale tasks.']],
-      ['Tiles', ['Today: briefing, schedule and what\'s due.', 'Weather & wear: forecast, outfit advice, selfie review, locations.', 'Calendar: list or month view; tap an event to edit.',
-        'Upcoming / Waiting on / Done: your lists.', 'Trips: bookings, confirmation numbers, packing lists.', 'Memory: people, birthdays, sizes, expiry dates; tap one to edit it, or tell Wilma the correction; import birthdays from contacts.',
-        'Decisions: briefs with options and a recommendation.', 'Maintenance: home, car and health schedule with "last done".', 'Wardrobe: built from outfit selfies.']],
+      ['Tiles', ['Today: briefing, schedule and what\'s due.', 'Wear: forecast plus one tap per day (🩳 shorts, 🧥 light outerwear, 🧣 bundle up; ☀️ ☔ ❄️ flags). Wilma learns from your taps and projects the other days; dashed = Wilma\'s guess, solid = yours.', 'Calendar: list or month view; tap an event to edit.',
+        'Upcoming / Waiting on / Done: your lists.', 'Trips: bookings, confirmation numbers, and how many days call for each kind of clothing.', 'Memory: people, birthdays, sizes, expiry dates; tap one to edit it, or tell Wilma the correction; import birthdays from contacts.',
+        'Decisions: briefs with options and a recommendation.', 'Maintenance: home, car and health schedule with "last done".']],
       ['If something looks wrong', ['The light next to WILMA turns amber with the reason (e.g. Claude credit ran out). Tap it.',
         'Changes made without signal are saved and sync automatically.', 'Emails Wilma can\'t process after 3 tries get the Gmail label wilma/skipped.',
         'Weekly backups of your data are in the "Wilma — Backups" spreadsheet (link in Settings).']]
@@ -3516,7 +3346,32 @@
       else if (t.ground === 'parking') bits.push('🅿️ Parking');
       else if (fl) bits.push('Park or ride?');
     }
+    if (!isPast && t.wear && t.wear.counts) {
+      const c = t.wear.counts;
+      const w = [c.shorts ? '🩳' + c.shorts : '', c.light ? '🧥' + c.light : '', c.bundle ? '🧣' + c.bundle : '', c.rain ? '☔' + c.rain : '', c.snow ? '❄️' + c.snow : ''].filter(Boolean).join(' ');
+      if (w) bits.push(w);
+    }
     return bits.join(' · ') || (segs.length + ' booking' + (segs.length === 1 ? '' : 's'));
+  }
+  function tripWearBlock(tw) {
+    const box = mk('div', 'trip-wear');
+    box.append(mk('h4', 'b-title', 'Weather · ' + tw.total + ' day' + (tw.total === 1 ? '' : 's') + (tw.place ? ' in ' + tw.place.split(',')[0] : '')));
+    const counts = mk('div', 'tw-counts');
+    const c = tw.counts || {};
+    Object.keys(WEAR).forEach(k => { if (!c[k]) return; const ch = mk('span', 'tw-chip'); ch.append(svgEl(WEAR[k].icon, 16), document.createTextNode(' ' + c[k] + ' ' + WEAR[k].label.toLowerCase())); counts.append(ch); });
+    Object.keys(WEAR_FLAG).forEach(k => { if (!c[k]) return; const ch = mk('span', 'tw-chip wf-' + k); ch.append(svgEl(k, 15), document.createTextNode(' ' + c[k] + ' ' + WEAR_FLAG[k].label.toLowerCase())); counts.append(ch); });
+    box.append(counts);
+    const strip = mk('div', 'tw-days');
+    (tw.days || []).forEach(d => {
+      const cell = mk('div', 'tw-day' + (d.estimate ? ' est' : ''));
+      cell.title = fmtDate(d.date) + ' · ' + WEAR[d.cat].label + ' · ' + d.high + '°/' + d.low + '°' + (d.flags.length ? ' · ' + d.flags.map(f => WEAR_FLAG[f].label).join(', ') : '');
+      cell.append(mk('span', 'tw-dn', new Date(d.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'narrow' }) + ' ' + Number(d.date.slice(8))), svgEl(WEAR[d.cat].icon, 18));
+      const fl = mk('span', 'tw-fl'); d.flags.forEach(f => { const ic = svgEl(f, 11); ic.classList.add('wf-' + f); fl.append(ic); }); cell.append(fl);
+      strip.append(cell);
+    });
+    box.append(strip);
+    if (tw.estimate) box.append(mk('p', 'muted small', 'Days beyond the 16-day forecast are estimated from the same dates last year. Updates as the trip gets closer.'));
+    return box;
   }
   function tripCard(t, isPast) {
     const card = mk('section', 'card trip');
@@ -3558,7 +3413,7 @@
       sel.addEventListener('change', async () => {
         try {
           await api('tripPurpose', { id: t.id, purpose: sel.value }); t.purpose = sel.value;
-          showStatus(t.packing ? 'Saved. Tap Regenerate on the packing list to apply it.' : 'Saved.');
+          showStatus('Saved.');
         } catch (err) { showStatus(err.message, true); }
       });
       pw.append(sel); card.append(pw);
@@ -3602,40 +3457,8 @@
     // Places: Google Maps links for the key addresses
     if (!isPast) card.append(placesBlock(t));
 
-    // Packing list
-    if (!isPast) {
-      const pk = mk('div', 'packing');
-      const p = t.packing;
-      const head2 = mk('div', 'briefing-head');
-      const total = p ? p.sections.reduce((n, s) => n + s.items.length, 0) : 0;
-      const done = p ? p.sections.reduce((n, s) => n + s.items.filter(i => i.done).length, 0) : 0;
-      head2.append(mk('h4', 'b-title', p ? 'Packing · ' + done + '/' + total : 'Packing list'));
-      head2.append(button(p ? 'Regenerate' : 'Create list', async () => {
-        if (p && !confirm('Replace the packing list (ticks will be cleared)?')) return;
-        showStatus('Wilma is building your packing list…');
-        try { t.packing = (await api('packing', { id: t.id })).packing; render(); showStatus('Packing list ready.'); } catch (err) { showStatus(err.message, true); }
-      }, 'ghost small'));
-      pk.append(head2);
-      if (!p) pk.append(mk('p', 'muted', 'Wilma creates this automatically a week before the trip.'));
-      else {
-        if (p.weatherNote) pk.append(mk('p', 'muted weather', '☁ ' + p.weatherNote + (p.forecast ? ' (forecast)' : ' (typical for the season)')));
-        p.sections.forEach((sec, si) => {
-          pk.append(mk('div', 'pack-sec', sec.name));
-          sec.items.forEach((it, ii) => {
-            const lab = mk('label', 'check pack-item' + (it.done ? ' done' : ''));
-            const cb = mk('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
-            cb.addEventListener('change', async () => {
-              it.done = cb.checked; lab.classList.toggle('done', cb.checked);
-              try { await api('packingToggle', { id: t.id, section: si, index: ii, done: cb.checked }); render(); }
-              catch (err) { showStatus(err.message, true); }
-            });
-            lab.append(cb, document.createTextNode(it.text));
-            pk.append(lab);
-          });
-        });
-      }
-      card.append(pk);
-    }
+    // Weather: days per wear category and flag (instead of a packing list)
+    if (!isPast && t.wear) card.append(tripWearBlock(t.wear));
     return card;
   }
 
@@ -4107,7 +3930,6 @@
     if (h.memory) memory = h.memory;
     if (h.trips) trips = h.trips;
     if (h.destinations) destinations = h.destinations;
-    if (h.wardrobe) wardrobe = h.wardrobe;
     if (h.weekly !== undefined) weekly = h.weekly;
     if (h.texts) texts = h.texts;
   }

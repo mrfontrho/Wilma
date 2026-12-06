@@ -162,9 +162,14 @@ function askTools_() { return [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
   },
   {
-    name: 'clothing_preference',
-    description: 'Save a clothing/comfort preference for weather-based outfit advice (e.g. "I run cold", "hate carrying umbrellas", "my good rain jacket is the navy shell").',
-    input_schema: { type: 'object', properties: { preference: { type: 'string' } }, required: ['preference'] }
+    name: 'rate_day',
+    description: 'Record what a day called for clothing-wise ("today was a shorts day", "yesterday I needed to bundle up", "it is not really rainy tomorrow"). ' +
+      'Wilma learns from these ratings to project the category for other days. Dates: from 30 days ago to 16 days ahead.',
+    input_schema: { type: 'object', properties: {
+      date: { type: 'string', description: 'YYYY-MM-DD' },
+      category: { type: 'string', enum: ['shorts', 'light', 'bundle', 'unchanged'], description: 'light = light outerwear. unchanged = only change flags.' },
+      flags: { type: 'array', items: { type: 'string', enum: ['sun', 'rain', 'snow'] }, description: 'Only if the user corrected the flags: the full set that applies (sun = bright/sunny, snow = ice/snow). Omit otherwise.' }
+    }, required: ['date', 'category'] }
   },
   {
     name: 'add_travel',
@@ -244,9 +249,11 @@ function askTool_(name, input) {
     case 'forget':
       forget_(input.id);
       return { result: { ok: true }, changed: true };
-    case 'clothing_preference':
-      addClothingPreference_(input.preference);
-      return { result: { ok: true }, changed: true };
+    case 'rate_day': {
+      const w = wearRate_({ date: input.date, cat: input.category === 'unchanged' ? undefined : input.category, flags: Array.isArray(input.flags) ? input.flags : undefined });
+      const d = w.days.find(x => x.date === input.date);
+      return { result: { ok: true, day: d ? { cat: d.cat, flags: d.flags } : null, learned: w.model }, changed: true };
+    }
     case 'add_travel': {
       const r = addTravelSegment_(input, '');
       return { result: { ok: true, trip: r.trip.name, duplicate: r.duplicate }, changed: true };
@@ -269,7 +276,8 @@ function askSystem_() {
     '- "When did I last...?" questions: answer from MAINTENANCE LOG and completed tasks.',
     '- If the user asks you to text/message someone, add a task like "Text Sam happy birthday" with the right due date;',
     '  Wilma then drafts the message and notifies them at a suitable time to send it.',
-    '- Clothing/comfort preferences ("I run cold") go through clothing_preference. For "what should I wear" use WEATHER TODAY.',
+    '- What to wear: each day has a category (shorts / light outerwear / bundle up) plus flags (bright/sunny, rainy, ice/snow), in WEAR.',
+    '  For "what should I wear" answer from WEAR. When the user says what a day called for, use rate_day.',
     '- Travel bookings go through add_travel (not add_event). Facts to keep go through remember; check MEMORY first to update',
     '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',
     '- To correct or change a memory ("Leo\'s birthday is actually March 3", "Sam\'s shoe size is now 6", "rename Mom to Linda"),',
@@ -294,9 +302,11 @@ function askContext_() {
     'Now: ' + fmt_(now, "EEEE, MMMM d, yyyy h:mm a") + ' (' + tz_() + '). Today is ' + today_() + '.',
     'OPEN TASKS: ' + JSON.stringify(tasks),
     'CALENDAR, next 14 days: ' + JSON.stringify(upcomingEvents_(14).map(eventForAsk_)),
-    'WEATHER TODAY & OUTFIT ADVICE: ' + JSON.stringify(safe_(() => { const w = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
-      return w && w.date === today_() ? { weather: w.weather.today, unit: w.weather.unit, outfit: w.outfit } : null; }, null)),
-    'WARDROBE (clothes the user owns): ' + JSON.stringify(safe_(() => wardrobeForPrompt_().map(x => x.name + (x.color ? ' (' + x.color + ')' : '')), [])),
+    'WEAR (next days; projected = Wilma\'s guess from past ratings, rated = the user said so): ' + JSON.stringify(safe_(() => {
+      const w = wear_();
+      return w.needsLocation ? null : { unit: w.unit, learned: w.model, days: w.days.filter(d => !d.past).slice(0, 8)
+        .map(d => ({ date: d.date, cat: d.cat, rated: d.rated, flags: d.flags, high: d.high, low: d.low, conditions: d.conditions, rainChance: d.rainChance })) };
+    }, null)),
     'MAINTENANCE LOG (last done): ' + JSON.stringify(safe_(() => maintenanceLog_().slice(0, 40), [])),
     'PEOPLE (profiles; their birthdays and key-fact bullets are in MEMORY with personId): ' + JSON.stringify(safe_(peopleForPrompt_, [])),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),

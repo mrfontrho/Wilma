@@ -25,20 +25,20 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | **Week ahead** in the app (tile + notification): priorities, decisions, a day-by-day plan with how busy each day is, follow-ups, last week's wins, and stale tasks with one-tap **Keep / Defer / Drop** (Undo available). Optional email copy in Settings. Also runs the weekly tidy-up and backup. |
-| `eveningPrep` | every evening (8pm default) | Prepares tomorrow: outfit to lay out, bag checklist, first commitment and leave time; sends one notification. |
+| `eveningPrep` | every evening (8pm default) | Prepares tomorrow: what to wear, bag checklist, first commitment and leave time; sends one notification. |
 | `checkReminders` | every 5 min | Sends a push notification before each event (15 minutes by default, `REMINDER_MINUTES`). |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 | Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
 
 ## Finding things
-- **Search** (magnifier in the header) looks across tasks (open and completed), your calendar (6 months back to a year ahead), memory, wardrobe, trips (including confirmation numbers), maintenance and archived tasks.
+- **Search** (magnifier in the header) looks across tasks (open and completed), your calendar (6 months back to a year ahead), memory, trips (including confirmation numbers), maintenance and archived tasks.
 - **Calendar → Month** shows a month grid with dots on busy days; tap a day to see its events, and use ‹ › to change month.
 - **Ask Wilma history:** your conversations are kept on this device. Tap **History** under a reply to scroll back; **Close** hides the current reply.
 - **Offline:** completing, snoozing, editing or adding tasks without signal is saved on the phone and synced automatically when you're back online. The home screen shows your last saved copy.
 - **Help & tips:** at the bottom of the home screen and in Settings.
 
 ## Backups and calendar health
-- Every Sunday Wilma copies Tasks, Memory, Wardrobe, Trips and Decisions into dated tabs of a **"Wilma — Backups"** spreadsheet in her Drive, keeping 6 weeks (link and last backup date in ⚙ Settings). To restore, copy the rows you need back into the main data sheet.
+- Every Sunday Wilma copies Tasks, Memory, Wardrobe (older data from the retired outfit feature), Trips and Decisions into dated tabs of a **"Wilma — Backups"** spreadsheet in her Drive, keeping 6 weeks (link and last backup date in ⚙ Settings). To restore, copy the rows you need back into the main data sheet.
 - The status light warns if Wilma loses access to your calendar (for example if sharing was removed), since events would then stop reaching Skylight. Wilma can't see inside Skylight itself; if events don't appear on the frame while the light is normal, re-select the calendar in the Skylight app's sync settings.
 
 ## 💬 Text suggestions
@@ -59,7 +59,7 @@ When you start Wilma fresh (from the app icon, after it was closed) an animated 
 ## Talking to Wilma
 - **Ask or tell Wilma** (the box at the top of the board): plain language such as "move the dentist to Friday at 3", "what does next week look like?", "remind me to call Mom Sunday", or "make the water bill repeat monthly". Tap 🎙 to speak (Chrome on Android).
 - The **home screen** opens with a **live day dial**: the outer arc fills as the day passes, the inner green arc shows how much of today's list is done, and the center shows the temperature. The dial turns amber if something needs attention (tap it). Next to it: greeting and your next event.
-- Below it, one card combines **today's briefing headline, your top task (tick it off right there) and the weather with what to wear**.
+- Below it, one card combines **today's briefing headline, your top task (tick it off right there) and the weather with what to wear** (today's category and flags).
 - **Tiles appear only when something needs you** (texts to send, decisions, the evening wind-down, the week ahead, a trip within a week, a birthday within 3 days, maintenance due). Everything else is in a compact list underneath. Tap anything to open it; **‹ Home** or the back gesture returns.
 - **Pull down** at the top of any screen to refresh.
 - **Tasks are minimal:** a circle, the title, and one detail line. **Tap a task** to see details and actions; swipe right to complete, left to snooze.
@@ -72,28 +72,22 @@ When you start Wilma fresh (from the app icon, after it was closed) an animated 
 - **Status light:** "● online" next to the WILMA logo turns amber ("● attention") if something is wrong, such as Claude credit running out. Tap it to see why. Wilma also sends one email and notification per problem, at most every 12 hours.
 
 ## Weather & what to wear
-Open the **Weather & wear** tile and set your location (search for your town, or tap 📍 Here), your units, whether you usually feel colder or warmer than most people, your style, and optionally what's in your wardrobe. Wilma then:
-- shows current conditions, today by morning/afternoon/evening, and tomorrow (forecast from **Open-Meteo**: free, no account or key)
-- writes a daily outfit recommendation based on feels-like temperatures, rain, wind and UV through the parts of the day you're out (from your calendar), naming your own clothes where she can
-- **learns from feedback:** under "In today's outfit, I felt:" tap 🥶 Too cold, 👍 Just right or 🥵 Too warm (with an optional note). If you wore something else, tap 👕 **Wore something else**, say what you wore, then how you felt in it. Wilma calibrates future advice to how you actually feel in what you wear in those conditions
-- adds the weather and outfit to the morning briefing and its notification
-- uses the real forecast for **trip packing lists** when a trip is within 14 days (otherwise typical weather for the season)
-- understands requests like "remember I run cold" or "I hate carrying umbrellas" through Ask Wilma
+Open the **Wear** tile and set your location (search for your town, or tap 📍 Here), your units, and whether you usually feel colder or warmer than most people. The screen shows current conditions, today by morning/afternoon/evening (forecast from **Open-Meteo**: free, no account or key), and a **What to wear** list: one row per day for the next 16 days.
 
-**Locations (personal or work):** under *Locations & preferences* add places such as Home, Office or a lake house, mark each 🏠 personal or 💼 work, choose the days you're usually there, and add notes ("client-facing", "outdoor site"). Set a **work dress code** and a **personal style**. Each day Wilma uses that day's locations (tap the chips at the top of the screen to change them for today), checks the weather at each, and recommends an outfit that suits the dress code and conditions everywhere you're going.
+**One tap per day.** Each row has three category icons and three flags:
+- 🩳 **Shorts** · 🧥 **Light outerwear** · 🧣 **Bundle up** (one per day)
+- ☀️ **Bright/sunny** · ☔ **Rainy** · ❄️ **Ice/snow**: set automatically only when the forecast warrants it (most days have none). Tap a flag to add or remove it for that day; tap it back to return to the automatic flags.
 
-**📸 Outfit selfie review:** tap **Review my outfit** and take or choose a photo. Wilma reviews *only the clothing* against today's weather, locations, plans and dress code: a fit score out of 10, what works, what to change (preferring things you own), and tips for later in the day. Your "too cold / just right / too warm" answer is then linked to the outfit in the photo automatically. The photo is sent to Claude for analysis; Wilma doesn't save it.
-- **Work or Play:** choose **Work** or **Play** next to the button (on Weather & wear and on Wardrobe). Work outfits are judged against your work dress code and work locations, Play outfits against your personal style and personal plans. Wilma picks a default (Work on weekdays when you have a work location today) and remembers your choice for the day. You can review both on the same day, for example one at work and one in the evening, and switch between the two reviews.
-- **Wardrobe by use:** every item is marked Work, Play or Work & play and counts how often it's worn for each. Items you photograph for work start as Work; wearing one for the other occasion makes it Work & play. Change it with Edit. The Wardrobe screen filters by All / Work / Play. Daily outfit advice, the evening "lay out" suggestion and trip packing lists pick items for the right occasion.
+**Wilma learns and projects.** A dashed icon is Wilma's guess; a solid one is your rating. Tap an icon to rate the day (tap the solid one again to clear it). From your ratings Wilma learns two feels-like temperatures (where shorts days start and where bundle-up days start) and re-projects every other day straight away, so the list always follows your latest edits. Recent ratings count more than old ones, and "I usually feel colder/warmer" sets the starting guess before you've rated anything. Open **Earlier days** to rate how the last few days actually felt. You can also tell Wilma: "today was a shorts day", "yesterday I needed to bundle up".
 
-**👕 Wardrobe:** every reviewed photo adds new items (name, type, colour, warmth, waterproof, formality) or updates ones Wilma recognises (times worn, last worn). Open the **Wardrobe** tile to see, edit, add or remove items. Outfit advice and **trip packing lists** choose from your own clothes. On the Trips tab, set a trip's **purpose** (personal / work / mixed) so packing follows the right dress code, and anything you don't own shows under "Consider buying".
+The day's category and flags appear on the home screen's Now card, in the morning briefing notification (e.g. "🧥 Light outerwear · 52°/38° · ☔"), on the Tomorrow screen and in Ask Wilma. No AI is used for any of this, so it costs nothing.
 
-Cost: about 1–2¢ a day for the outfit and about 2–4¢ per photo review in Claude usage; the weather data is free.
+**Locations (personal, work, work from home):** under *Locations & preferences* add places such as Home, Office or a lake house, choose the days you're usually there, and add notes. The current-conditions card follows that day's locations (tap the chips at the top to change them for today); the What to wear list uses your first location.
 
 ## 🌙 Evening wind-down
 Every evening (8pm by default; change it at the bottom of the **Tomorrow** screen) Wilma prepares tomorrow and sends one notification: "Tomorrow is handled". The Tomorrow screen shows:
 - the shape of the day, your first commitment and roughly when to leave
-- **an outfit to lay out tonight**, from tomorrow's forecast at tomorrow's locations, your dress codes, comfort feedback and wardrobe (the morning advice sticks with it unless the forecast changes meaningfully)
+- **what to wear** tomorrow (category and flags, tap to adjust), which also shapes the bag checklist (umbrella on rainy days, sunglasses on bright ones)
 - a **🎒 bag checklist**, small things to do **tonight**, and what's **due tomorrow**
 - a **🧠 brain dump** box: type everything on your mind and Wilma sorts it into tasks, events and memories
 
@@ -129,9 +123,9 @@ Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by
 - **Did Wilma get my email?** Settings → Email → **Recent emails** shows what Wilma did with each email (tasks, events, bookings added, or why nothing happened), with **Process again**.
 Forward flight, hotel, rental car or train confirmations to Wilma, or tell her ("add my flight UA 123 Jan 5 8:15am Boston to Denver, confirmation ABC123"). Bookings with overlapping dates are grouped into a trip on the **Trips** tab, which shows times, confirmation numbers (tap to copy) and addresses (tap for Maps). Wilma also:
 - adds calendar entries (✈️ 🏨 🚗 🚆), which show on Skylight
-- creates a **packing list** a week before, based on the destination's typical weather for the season, trip length and who's travelling; tick items off as you pack
-- sends notifications: packing list ready, trip in 3 days, **check in** 24 hours before a flight, and **time to head to the airport** (`AIRPORT_HOURS`, default 2.5) or station
-- Limits (no paid travel APIs): times are as printed on the confirmation and assume your home time zone for reminders; no live delays or gate changes; weather is typical, not a forecast.
+- shows **how many days call for each kind of clothing** on the trip (e.g. 🩳 2 shorts · 🧥 3 light outerwear · ☔ 1 rainy), with a small day-by-day strip, using your learned thresholds. The place comes from the trip's saved destination, the hotel address or the destination name. Days within the 16-day forecast use it; days further out are estimated from the same dates last year (Open-Meteo's free archive) and marked as estimates
+- sends notifications: trip in 3 days (with the day counts), **check in** 24 hours before a flight, and **time to head to the airport** (`AIRPORT_HOURS`, default 2.5) or station
+- Limits (no paid travel APIs): times are as printed on the confirmation and assume your home time zone for reminders; no live delays or gate changes.
 
 ## How to feed Wilma
 - **Forward** an email and add a note on top if you want, e.g. "Need to reply by Thursday".
@@ -185,25 +179,25 @@ Click Deploy → New deployment → **Web app**, with Execute as **Me** and acce
 ### 6. Board
 Paste the URL into `apiUrl` in [`docs/config.js`](docs/config.js). Optionally add your first name in `userName` for the greeting. Turn on GitHub Pages (Settings → Pages → `main` / `/docs`). On your phone, use "Add to Home Screen".
 
-**Work from home:** in Weather & wear → Locations & preferences, a location can be Personal, Work or **Work from home**, with its own **Work-from-home style** (e.g. "comfortable; collared shirt on call days"). On work-from-home days, outfit advice and reviews use home's weather and that style instead of the office dress code. Days marked WFH in your work schedule switch to it automatically, even without a separate location.
+**Work from home:** in Wear → Locations & preferences, a location can be Personal, Work or **Work from home**. On work-from-home days the current-conditions card shows home's weather instead of the office's. Days marked WFH in your work schedule switch to it automatically, even without a separate location.
 
 ## 🗓 Work schedule
-Settings → **Work schedule**: tick your work days, set hours and where you work each day (office, home, on site, varies), plus commute, lunch and notes ("no meetings before 9"). Or tell Wilma: "I work 8 to 4 on Fridays now", "I'm off Wednesdays". Briefings, the evening wind-down, Ask Wilma's time suggestions and text-send times all plan around it, so personal errands and appointments land outside work hours and Wilma flags clashes. It also sets the Work/Play default for outfit reviews.
+Settings → **Work schedule**: tick your work days, set hours and where you work each day (office, home, on site, varies), plus commute, lunch and notes ("no meetings before 9"). Or tell Wilma: "I work 8 to 4 on Fridays now", "I'm off Wednesdays". Briefings, the evening wind-down, Ask Wilma's time suggestions and text-send times all plan around it, so personal errands and appointments land outside work hours and Wilma flags clashes.
 
 ## Switching off automatic tasks & alerts
-Settings → **Automatic tasks & alerts** has a switch for each thing Wilma adds or sends on her own: **Travel** (calendar entries for bookings, ride/parking tasks, check-in reminder, time-to-leave alert, ride/parking reminder, trip-in-3-days heads-up, packing list, other trip prep tasks), **People & dates** (gift tasks, birthday/anniversary notifications, renewal tasks, expiry notifications, other date notifications) and **Planning** (prep tasks from your calendar, automatic decision briefs). On the **Maintenance** screen, **Turn off** removes a recommended item and keeps it out when the schedule is rebuilt; find it under **Turned off** to turn it back on.
+Settings → **Automatic tasks & alerts** has a switch for each thing Wilma adds or sends on her own: **Travel** (calendar entries for bookings, ride/parking tasks, check-in reminder, time-to-leave alert, ride/parking reminder, trip-in-3-days heads-up, other trip prep tasks), **People & dates** (gift tasks, birthday/anniversary notifications, renewal tasks, expiry notifications, other date notifications) and **Planning** (prep tasks from your calendar, automatic decision briefs). On the **Maintenance** screen, **Turn off** removes a recommended item and keeps it out when the schedule is rebuilt; find it under **Turned off** to turn it back on.
 
 ## 🏠 Home screen
-- **Quick actions** under the Ask box: + Task, ⏰ Remind me, 🅿️ Parking spot (while a trip is underway), 🎁 Gift idea, 📷 Outfit check, 🧠 Remember.
+- **Quick actions** under the Ask box: + Task, ⏰ Remind me, 🅿️ Parking spot (while a trip is underway), 🎁 Gift idea, 🧠 Remember.
 - **Greeting** with today's date and current weather (tap for the forecast).
-- **Now card:** the single most useful task right now (overdue first, then a timed task that's close, then focus and high priority) with **Done / Tomorrow / Open**, plus today's outfit advice.
+- **Now card:** the single most useful task right now (overdue first, then a timed task that's close, then focus and high priority) with **Done / Tomorrow / Open**, plus today's wear category and flags.
 - **Rest of today → tomorrow:** one timeline with untimed and timed tasks, calendar events, flights, the evening wind-down and birthdays, with a red "now" line. Colours: cyan tasks, amber overdue, blue events, gold travel, violet wind-down, pink people.
 - **Contextual tiles** for things that need you now (texts to send, decisions, an upcoming trip or birthday, maintenance due), then an **icon grid** for every section.
 
 ## ⚙ Settings
 Tap **⚙** in the top corner for a short menu: **AI spend · Alerts & automations · Schedule & routines · Email · AI models · Devices & security · System status · Display & help**. Each row shows its current state (e.g. "16 of 18 on"); **Search settings…** finds any switch by name ("airport", "quiet"). Each section is its own screen, so its data only loads when you open it.
-- **Usage & cost:** this month's AI spend, a month-end projection, last month, daily bars for the last 30 days, and an itemised list **by source** (email processing, Ask Wilma, briefings, outfit advice, photo reviews, decisions, packing…) with request and token counts. These are estimates from each request's token counts × list prices; the exact bill is at console.anthropic.com. Weather, Google services and GitHub Pages are free.
-- **AI model by feature:** choose Best (Opus 5.5), Balanced (Sonnet 5.5, about half the cost) or Economy (Haiku 5.5, far cheaper) separately for email processing, briefings, outfit advice, Ask Wilma, decisions, and background jobs. Email processing and background jobs (packing, maintenance, calendar prep) use Balanced; the rest use Best. Each row shows what that feature cost this month and roughly what it would cost on the other options.
+- **Usage & cost:** this month's AI spend, a month-end projection, last month, daily bars for the last 30 days, and an itemised list **by source** (email processing, Ask Wilma, briefings, decisions, maintenance…) with request and token counts. These are estimates from each request's token counts × list prices; the exact bill is at console.anthropic.com. Weather, Google services and GitHub Pages are free.
+- **AI model by feature:** choose Best (Opus 5.5), Balanced (Sonnet 5.5, about half the cost) or Economy (Haiku 5.5, far cheaper) separately for email processing, briefings, Ask Wilma, decisions, and background jobs. Email processing and background jobs (maintenance, travel and calendar prep) use Balanced; the rest use Best. Each row shows what that feature cost this month and roughly what it would cost on the other options.
 - **Cost savers:** optionally skip Gmail's Promotions & Social tabs.
 - **Schedule & notifications:** morning briefing time, evening wind-down time, quiet hours, event reminder lead time, head-to-airport alert, push notification settings.
 - **System status** (with **What Wilma did · last 7 days**: emails read, tasks and calendar entries she added, alerts sent) and **Lock**.
