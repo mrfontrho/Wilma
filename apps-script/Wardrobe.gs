@@ -129,14 +129,14 @@ function defaultOccasion_() {
   if (sched && sched.set) return workDayOn_(today_()) ? 'work' : 'play';
   const w = safe_(weatherNow_, null);
   const day = Number(fmt_(new Date(), 'u'));   // 1 = Monday … 7 = Sunday
-  const work = w && !w.needsLocation && (w.locations || []).some(l => l.type === 'work');
+  const work = w && !w.needsLocation && (w.locations || []).some(l => l.type === 'work' || l.type === 'wfh');
   return work && day <= 5 ? 'work' : 'play';
 }
 
 /** Today's locations that matter for this occasion (all of them if none match). */
 function occasionLocations_(locations, occasion) {
   const ok = (locations || []).filter(l => !l.error);
-  const match = ok.filter(l => (occasion === 'work' ? l.type === 'work' : l.type !== 'work'));
+  const match = ok.filter(l => (occasion === 'work' ? (l.type === 'work' || l.type === 'wfh') : l.type === 'personal'));
   return match.length ? match : ok;
 }
 
@@ -160,7 +160,11 @@ function reviewOutfitPhoto_(image, note, occasion) {
     '3. Be specific and kind; suggest swaps from their own wardrobe where possible, preferring items whose use is "' + occasion + '" or "both".',
     note ? 'User note: ' + String(note).slice(0, 300) : '',
     '', 'TODAY: ' + JSON.stringify(w && !w.needsLocation ? { unit: w.unit, locations: occasionLocations_(w.locations, occasion).map(l => ({ name: l.name, type: l.type, notes: l.notes, current: l.current, today: l.today })) } : 'weather unavailable'),
-    'DRESS CODE FOR THIS OCCASION: ' + JSON.stringify(occasion === 'work' ? { work: prefs.workStyle || '(not set: assume smart business casual)' } : { personal: prefs.personalStyle || prefs.style || '(not set: comfortable, put-together casual)' }),
+    'DRESS CODE FOR THIS OCCASION: ' + JSON.stringify(occasion === 'work'
+      ? (w && !w.needsLocation && (w.locations || []).some(l => l.type === 'wfh') && !(w.locations || []).some(l => l.type === 'work')
+        ? { workingFromHome: prefs.wfhStyle || '(not set: comfortable, presentable from the waist up for video calls)' }
+        : { work: prefs.workStyle || '(not set: assume smart business casual)' })
+      : { personal: prefs.personalStyle || prefs.style || '(not set: comfortable, put-together casual)' }),
     'COMFORT: ' + JSON.stringify({ runs: prefs.runs, notes: prefs.style }),
     'TODAY\'S RECOMMENDATION: ' + JSON.stringify(rec && rec.date === today_() ? rec.outfit.summary : null),
     'CALENDAR: ' + JSON.stringify(events),

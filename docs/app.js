@@ -1012,7 +1012,7 @@
       bar.append(el('span', 'b-title', 'Today:'));
       locs.forEach(l => {
         const on = (weather.todayIds || []).indexOf(l.id) >= 0;
-        const b = el('button', 'chip' + (on ? ' on' : ''), l.name); b.prepend(svgEl(l.type === 'work' ? 'briefcase' : 'home', 13));
+        const b = el('button', 'chip' + (on ? ' on' : ''), l.name); b.prepend(svgEl(l.type === 'work' ? 'briefcase' : 'home', 13)); if (l.type === 'wfh') b.append(document.createTextNode(' · WFH'));
         b.type = 'button';
         b.addEventListener('click', async () => {
           const ids = new Set(weather.todayIds || []);
@@ -1035,7 +1035,7 @@
       info.append(el('div', 'wx-cond', weather.current.conditions));
       info.append(el('div', 'muted', 'Feels like ' + weather.current.feels + '° · wind ' + weather.current.wind + (weather.unit === 'C' ? ' km/h' : ' mph')));
       info.append(el('div', 'muted', 'Today H ' + weather.today.high + '° L ' + weather.today.low + '° · ' + (weather.today.rainChance || 0) + '% chance of ' + (weather.today.snow > 0 ? 'snow' : 'rain')));
-      info.append(el('div', 'b-time', (primary.type === 'work' ? 'Work · ' : '') + (primary.name || '') + (weather.today.sunset ? ' · sunset ' + weather.today.sunset : '')));
+      info.append(el('div', 'b-time', (primary.type === 'work' ? 'Work · ' : primary.type === 'wfh' ? 'Working from home · ' : '') + (primary.name || '') + (weather.today.sunset ? ' · sunset ' + weather.today.sunset : '')));
       now.append(big, info);
       const parts = el('div', 'wx-parts');
       (weather.today.parts || []).forEach(p => {
@@ -1051,7 +1051,7 @@
       (weather.locations || []).slice(1).forEach(l => {
         const c = el('section', 'card wx-other-loc');
         if (l.error) { c.append(el('p', 'muted', l.name + ': weather unavailable')); list.append(c); return; }
-        c.append(el('div', 'b-time', (l.type === 'work' ? 'Work · ' : '') + l.name));
+        c.append(el('div', 'b-time', (l.type === 'work' ? 'Work · ' : l.type === 'wfh' ? 'WFH · ' : '') + l.name));
         const lp = el('p', 'wx-loc-line'); lp.append(wxIcon(l.current.conditions, 18), document.createTextNode(' ' + l.current.temp + '° now (feels ' + l.current.feels + '°) · H ' + l.today.high + '° L ' + l.today.low + '° · ' + (l.today.rainChance || 0) + '% rain')); c.append(lp);
         list.append(c);
       });
@@ -1172,13 +1172,14 @@
         <label>I usually feel<select name="runs"><option value="cold">Colder than most</option><option value="neutral">About average</option><option value="warm">Warmer than most</option></select></label>
       </div>
       <label>Work dress code<textarea name="workStyle" rows="2" placeholder="e.g. Business casual: chinos or trousers, collared shirt, no sneakers"></textarea></label>
+      <label>Work-from-home style<textarea name="wfhStyle" rows="2" placeholder="e.g. Comfortable; a collared shirt or nice sweater on video-call days"></textarea></label>
       <label>Personal style<textarea name="personalStyle" rows="2" placeholder="e.g. Jeans, hoodies, sneakers; dress up a bit for dinners out"></textarea></label>
       <label>Other preferences<textarea name="style" rows="2" placeholder="e.g. Hate carrying umbrellas — prefer a hood. Bike to work Tue/Thu."></textarea></label>
       <label>Clothes not yet in your wardrobe (optional)<textarea name="wardrobe" rows="2" placeholder="Anything Wilma hasn't seen in a photo yet"></textarea></label>
       <div class="sheet-actions"><span class="spacer"></span><button class="primary" type="submit">Save</button></div>`;
     const f = form.elements;
     f.unit.value = prefs.unit || 'F'; f.runs.value = prefs.runs || 'neutral';
-    f.workStyle.value = prefs.workStyle || ''; f.personalStyle.value = prefs.personalStyle || '';
+    f.workStyle.value = prefs.workStyle || ''; f.wfhStyle.value = prefs.wfhStyle || ''; f.personalStyle.value = prefs.personalStyle || '';
     f.style.value = prefs.style || ''; f.wardrobe.value = prefs.wardrobe || '';
     const locBox = form.querySelector('.wx-locs');
     const drawLocs = () => {
@@ -1188,7 +1189,7 @@
         const card = el('div', 'wx-loc-card');
         const top = el('div', 'wx-loc-top');
         const name = el('input'); name.value = l.name; name.maxLength = 100; name.addEventListener('input', () => { l.name = name.value; });
-        const type = el('select'); type.innerHTML = '<option value="personal">Personal</option><option value="work">Work</option>'; type.value = l.type || 'personal';
+        const type = el('select'); type.innerHTML = '<option value="personal">Personal</option><option value="work">Work</option><option value="wfh">Work from home</option>'; type.value = l.type || 'personal';
         type.addEventListener('change', () => { l.type = type.value; });
         const del = el('button', 'chip-x', '×'); del.type = 'button'; del.title = 'Remove location';
         del.addEventListener('click', () => { locs.splice(i, 1); drawLocs(); });
@@ -1242,7 +1243,7 @@
       e.preventDefault();
       if (!locs.length) return showStatus('Add at least one location first.', true);
       try {
-        await api('weatherPrefs', { unit: f.unit.value, runs: f.runs.value, workStyle: f.workStyle.value, personalStyle: f.personalStyle.value,
+        await api('weatherPrefs', { unit: f.unit.value, runs: f.runs.value, workStyle: f.workStyle.value, wfhStyle: f.wfhStyle.value, personalStyle: f.personalStyle.value,
           style: f.style.value, wardrobe: f.wardrobe.value, locations: locs });
         showStatus('Saved. Updating your forecast…');
         weather = null; render();
@@ -2145,7 +2146,7 @@
       const st = el('input'); st.type = 'time'; st.name = k + '_start'; st.value = defaults.start || '09:00'; st.setAttribute('aria-label', label + ' start');
       const en = el('input'); en.type = 'time'; en.name = k + '_end'; en.value = defaults.end || '17:00'; en.setAttribute('aria-label', label + ' end');
       const wh = el('select'); wh.name = k + '_where'; wh.setAttribute('aria-label', label + ' location');
-      [['office', 'Office'], ['home', 'Home'], ['site', 'On site'], ['varies', 'Varies']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; wh.append(o); });
+      [['office', 'Office'], ['home', 'WFH'], ['site', 'On site'], ['varies', 'Varies']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; wh.append(o); });
       wh.value = defaults.where || 'office';
       cb.addEventListener('change', () => row.classList.toggle('off', !cb.checked));
       row.append(on, st, el('span', 'muted', '–'), en, wh);

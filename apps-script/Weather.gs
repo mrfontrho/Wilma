@@ -26,13 +26,15 @@ function wmo_(code) { return WMO[code] || ['Unknown', '🌡️']; }
 
 function weatherPrefs_() {
   const p = JSON.parse(prop_('WEATHER_PREFS', '{}'));
-  const prefs = Object.assign({ unit: 'F', runs: 'neutral', style: '', workStyle: '', personalStyle: '', wardrobe: '', locations: [] }, p);
+  const prefs = Object.assign({ unit: 'F', runs: 'neutral', style: '', workStyle: '', wfhStyle: '', personalStyle: '', wardrobe: '', locations: [] }, p);
   if (!prefs.locations.length && p.location) {          // upgrade from the single-location version
     prefs.locations = [{ id: 'home', name: p.location.name, lat: p.location.lat, lon: p.location.lon, type: 'personal', days: [0, 1, 2, 3, 4, 5, 6], notes: '' }];
   }
   prefs.location = prefs.locations[0] || null;
   return prefs;
 }
+
+const LOCATION_TYPES = ['personal', 'work', 'wfh'];   // wfh = working from home
 
 function cleanLocation_(l, i) {
   if (!l || !isFinite(Number(l.lat)) || !isFinite(Number(l.lon))) return null;
@@ -41,7 +43,7 @@ function cleanLocation_(l, i) {
     id: String(l.id || ('loc' + Utilities.getUuid().slice(0, 6))).slice(0, 20),
     name: String(l.name || 'Location ' + (i + 1)).slice(0, 100),
     lat: Math.round(Number(l.lat) * 1000) / 1000, lon: Math.round(Number(l.lon) * 1000) / 1000,
-    type: l.type === 'work' ? 'work' : 'personal',
+    type: LOCATION_TYPES.indexOf(l.type) >= 0 ? l.type : 'personal',
     days: Array.from(new Set(days)).sort(),
     notes: String(l.notes || '').slice(0, 300)
   };
@@ -49,7 +51,7 @@ function cleanLocation_(l, i) {
 
 function saveWeatherPrefs_(p) {
   const cur = weatherPrefs_();
-  ['unit', 'runs', 'style', 'workStyle', 'personalStyle', 'wardrobe'].forEach(k => { if (p[k] !== undefined) cur[k] = String(p[k]).slice(0, 2000); });
+  ['unit', 'runs', 'style', 'workStyle', 'wfhStyle', 'personalStyle', 'wardrobe'].forEach(k => { if (p[k] !== undefined) cur[k] = String(p[k]).slice(0, 2000); });
   if (cur.unit !== 'C') cur.unit = 'F';
   if (['cold', 'neutral', 'warm'].indexOf(cur.runs) < 0) cur.runs = 'neutral';
   if (Array.isArray(p.locations)) {
@@ -76,8 +78,22 @@ function todayLocations_(prefs) {
     if (chosen.length) return chosen;
   }
   const dow = new Date().getDay();
-  const scheduled = locs.filter(l => (l.days || []).indexOf(dow) >= 0);
-  return scheduled.length ? scheduled : [locs[0]];
+  let scheduled = locs.filter(l => (l.days || []).indexOf(dow) >= 0);
+  if (!scheduled.length) scheduled = [locs[0]];
+  // The work schedule says where today's work happens: working from home swaps the office for home (as WFH),
+  // and an office day swaps a WFH location for the office.
+  const wd = safe_(() => workDayOn_(today_()), null);
+  if (wd && wd.where === 'home' && scheduled.some(l => l.type === 'work')) {
+    const wfh = locs.find(l => l.type === 'wfh') || Object.assign({}, locs.find(l => l.type === 'personal') || locs[0], { type: 'wfh' });
+    scheduled = scheduled.filter(l => l.type !== 'work' && l.id !== wfh.id).concat([wfh]);
+  } else if (wd && wd.where === 'home' && !scheduled.some(l => l.type === 'wfh')) {
+    const home = scheduled.find(l => l.type === 'personal');
+    if (home) scheduled = scheduled.map(l => (l === home ? Object.assign({}, l, { type: 'wfh' }) : l));
+  } else if (wd && (wd.where === 'office' || wd.where === 'site') && scheduled.some(l => l.type === 'wfh') && !scheduled.some(l => l.type === 'work')) {
+    const office = locs.find(l => l.type === 'work');
+    if (office) scheduled = scheduled.filter(l => l.type !== 'wfh').concat([office]);
+  }
+  return scheduled;
 }
 
 function setTodayLocations_(ids) {
@@ -207,7 +223,9 @@ function outfitForToday_(force) {
     'It is ' + fmt_(new Date(), 'EEEE, MMMM d, h:mm a') + '. Recommend what the user should wear today and what to bring.',
     'Temperatures are in °' + prefs.unit + '. Base it on FEELS-LIKE temperatures, rain/snow chances, wind and UV across the parts of the day',
     'the user is out (use their calendar). Be practical and specific; avoid generic advice.',
-    'The outfit must suit ALL of today\'s locations: the dress code for each location\'s type (work vs personal) and the weather',
+    'The outfit must suit ALL of today\'s locations: the dress code for each location\'s type (work, wfh = working from home, or personal) and the weather',
+    'there. Working from home: comfortable, but presentable from the waist up for video calls if there are meetings; only outdoor',
+    'outings (school run, lunch out, a walk) need weather gear.',
     'there, including getting between them. If a change is needed during the day, say so in timing (e.g. "gym clothes in a bag").',
     'Choose items from WARDROBE by name whenever suitable; only suggest something they don\'t own if nothing fits.',
     'Each WARDROBE item has a use (work / play / both) and how often it was worn for each: for work locations pick work or both',
@@ -216,7 +234,7 @@ function outfitForToday_(force) {
     'something else) and how they FELT in it ("rating": cold = felt too cold, warm = felt too warm, right = comfortable),',
     'in those conditions. If they felt cold in a given outfit and similar conditions, recommend warmer than that outfit;',
     'if warm, lighter; if right, that outfit is a good reference. Notes may say which part of the day was off.',
-    '', 'PREFERENCES: ' + JSON.stringify({ runs: prefs.runs, generalNotes: prefs.style, workDressCode: prefs.workStyle, personalStyle: prefs.personalStyle, otherClothes: prefs.wardrobe }),
+    '', 'PREFERENCES: ' + JSON.stringify({ runs: prefs.runs, generalNotes: prefs.style, workDressCode: prefs.workStyle, workFromHomeStyle: prefs.wfhStyle || '(not set: comfortable, video-call ready)', personalStyle: prefs.personalStyle, otherClothes: prefs.wardrobe }),
     'FEEDBACK HISTORY (most recent last): ' + JSON.stringify(feedback),
     'TODAY\'S LOCATIONS & WEATHER: ' + JSON.stringify(w.locations.filter(l => !l.error).map(l => ({ name: l.name, type: l.type, notes: l.notes, now: l.current, today: l.today }))),
     'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),

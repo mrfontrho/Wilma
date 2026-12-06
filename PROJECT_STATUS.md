@@ -86,6 +86,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+- **Work from home (backend version 33):** weather location type `wfh` and `wfhStyle` preference; `todayLocations_` follows the work schedule (WFH day swaps the office for home as wfh, office day swaps wfh for the office); outfit advice/evening/review prompts use the WFH style; WFH counts as the Work occasion.
 - **Work schedule (backend version 32):** Schedule.gs; WORK_SCHEDULE property (per-day on/start/end/where, commute, lunch, notes); `workScheduleText_()` added to `systemPrompt_` (every brief and request) with today/tomorrow hours and planning rules, plus text-send prompt; Ask tool `update_work_schedule`; Settings card; outfit Work/Play default follows it.
 - **Mark as read (backend version 31):** after an email is handled (including ones read as "nothing to act on" or skipped by Only email involving me) its thread is marked read in Wilma's Gmail; emails that failed stay unread.
 - **Dates a day early fixed (backend version 30):** a hotel check-in on 12/14 showed as 12/13 because the data spreadsheet's time zone (e.g. GMT) differed from the script's (New York): date cells read as midnight GMT = 7 pm the previous day in New York. The spreadsheet's time zone is now aligned automatically (logged as `timezone` in the Log tab), dates/times are written as text, and trip prep task due dates refresh.

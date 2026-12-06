@@ -183,6 +183,8 @@ Click Deploy → New deployment → **Web app**, with Execute as **Me** and acce
 ### 6. Board
 Paste the URL into `apiUrl` in [`docs/config.js`](docs/config.js). Optionally add your first name in `userName` for the greeting. Turn on GitHub Pages (Settings → Pages → `main` / `/docs`). On your phone, use "Add to Home Screen".
 
+**Work from home:** in Weather & wear → Locations & preferences, a location can be Personal, Work or **Work from home**, with its own **Work-from-home style** (e.g. "comfortable; collared shirt on call days"). On work-from-home days, outfit advice and reviews use home's weather and that style instead of the office dress code. Days marked WFH in your work schedule switch to it automatically, even without a separate location.
+
 ## 🗓 Work schedule
 Settings → **Work schedule**: tick your work days, set hours and where you work each day (office, home, on site, varies), plus commute, lunch and notes ("no meetings before 9"). Or tell Wilma: "I work 8 to 4 on Fridays now", "I'm off Wednesdays". Briefings, the evening wind-down, Ask Wilma's time suggestions and text-send times all plan around it, so personal errands and appointments land outside work hours and Wilma flags clashes. It also sets the Work/Play default for outfit reviews.
 
