@@ -525,20 +525,41 @@
         }
         if (o.why) of.append(el('p', 'muted wx-why', o.why));
 
-        // Feedback
+        // Feedback: how you felt in what you actually wore
         const fb = el('div', 'wx-feedback');
-        const given = weather.feedback && weather.feedback.date === today ? weather.feedback.rating : '';
-        fb.append(el('h4', 'b-title', given ? 'Thanks — Wilma will remember' : 'How did it feel today?'));
+        const f0 = weather.feedback && weather.feedback.date === today ? weather.feedback : null;
+        const LABELS = { cold: '🥶 Too cold', right: '👍 Just right', warm: '🥵 Too warm' };
+        const send = async (rating, wore) => {
+          const note = rating === 'right' ? '' : (prompt('Anything specific? (optional, e.g. "fine until the evening game")') || '');
+          try { const r = await api('weatherFeedback', { rating, note, wore: wore || '' }); weather.feedback = r.feedback; render(); showStatus('Got it. Future advice will adjust.'); }
+          catch (err) { showStatus(err.message, true); }
+        };
+        if (f0) {
+          fb.append(el('h4', 'b-title', 'Thanks — Wilma will remember'));
+          fb.append(el('p', 'muted wx-fb-given', 'You felt ' + LABELS[f0.rating].replace(/^\S+ /, '').toLowerCase() + ' in ' +
+            (f0.followedAdvice === false ? f0.outfit : 'the suggested outfit') + '. Tap again to change.'));
+        } else {
+          fb.append(el('h4', 'b-title', 'In today\'s outfit, I felt:'));
+        }
         const row = el('div', 'wx-fb-row');
-        [['cold', '🥶 Too cold'], ['right', '👍 Just right'], ['warm', '🥵 Too warm']].forEach(([val, label]) => {
-          const b = button(label, async () => {
-            const note = val === 'right' ? '' : (prompt('Anything specific? (optional, e.g. "hands were cold")') || '');
-            try { const r = await api('weatherFeedback', { rating: val, note }); weather.feedback = r.feedback; render(); showStatus('Got it. Future advice will adjust.'); }
-            catch (err) { showStatus(err.message, true); }
-          }, given === val ? 'primary small' : 'ghost small');
-          row.append(b);
-        });
+        Object.keys(LABELS).forEach(val => row.append(button(LABELS[val], () => send(val, ''),
+          f0 && f0.rating === val && f0.followedAdvice !== false ? 'primary small' : 'ghost small')));
+        const other = button('👕 Wore something else', async () => {
+          const box = fb.querySelector('.wx-other'); box.hidden = !box.hidden;
+          if (!box.hidden) box.querySelector('input').focus();
+        }, f0 && f0.followedAdvice === false ? 'primary small' : 'ghost small');
+        row.append(other);
         fb.append(row);
+        // "Wore something else": what you wore + how you felt in it
+        const otherBox = el('div', 'wx-other'); otherBox.hidden = true;
+        const wore = el('input'); wore.placeholder = 'What did you wear? e.g. "fleece and jeans, no hat"'; wore.maxLength = 300;
+        const row2 = el('div', 'wx-fb-row');
+        otherBox.append(el('p', 'muted', 'What did you wear, and how did you feel in it?'), wore, row2);
+        Object.keys(LABELS).forEach(val => row2.append(button(LABELS[val], () => {
+          if (!wore.value.trim()) { wore.focus(); return showStatus('Tell Wilma what you wore first.', true); }
+          return send(val, wore.value.trim());
+        }, 'ghost small')));
+        fb.append(otherBox);
         of.append(fb);
       } else if (!weather.outfitError) {
         of.append(el('p', 'muted', 'Tap Suggest for today\'s outfit.'));

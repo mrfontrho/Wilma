@@ -41,7 +41,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 Open the **Weather & wear** tile and set your location (search for your town, or tap 📍 Here), your units, whether you usually feel colder or warmer than most people, your style, and optionally what's in your wardrobe. Wilma then:
 - shows current conditions, today by morning/afternoon/evening, and tomorrow (forecast from **Open-Meteo**: free, no account or key)
 - writes a daily outfit recommendation based on feels-like temperatures, rain, wind and UV through the parts of the day you're out (from your calendar), naming your own clothes where she can
-- **learns from feedback:** tap 🥶 Too cold, 👍 Just right or 🥵 Too warm (with an optional note), and future advice adjusts to how you actually feel in those conditions
+- **learns from feedback:** under "In today's outfit, I felt:" tap 🥶 Too cold, 👍 Just right or 🥵 Too warm (with an optional note). If you wore something else, tap 👕 **Wore something else**, say what you wore, then how you felt in it. Wilma calibrates future advice to how you actually feel in what you wear in those conditions
 - adds the weather and outfit to the morning briefing and its notification
 - uses the real forecast for **trip packing lists** when a trip is within 14 days (otherwise typical weather for the season)
 - understands requests like "remember I run cold" or "I hate carrying umbrellas" through Ask Wilma

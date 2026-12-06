@@ -427,3 +427,7 @@ label.import-item.done { color: var(--muted); }
 .wx-locname { font-size: .82rem; margin: 0 0 6px !important; }
 .wx-results { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .wx-place { text-transform: none; letter-spacing: .02em; }
+
+.wx-other { margin-top: 10px; display: grid; gap: 6px; }
+.wx-other p { margin: 0; font-size: .85rem; }
+.wx-fb-given { font-size: .85rem; margin: 0 0 6px !important; }

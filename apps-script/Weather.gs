@@ -146,7 +146,10 @@ function outfitForToday_(force) {
     'It is ' + fmt_(new Date(), 'EEEE, MMMM d, h:mm a') + '. Recommend what the user should wear today and what to bring.',
     'Temperatures are in °' + prefs.unit + '. Base it on FEELS-LIKE temperatures, rain/snow chances, wind and UV across the parts of the day',
     'the user is out (use their calendar). Be practical and specific; avoid generic advice. If their wardrobe is listed, name those items.',
-    'Calibrate to their feedback history: if they reported feeling cold in similar conditions, go warmer, and vice versa.',
+    'Calibrate to their feedback history. Each entry says what they WORE ("outfit"; followedAdvice=false means they chose',
+    'something else) and how they FELT in it ("rating": cold = felt too cold, warm = felt too warm, right = comfortable),',
+    'in those conditions. If they felt cold in a given outfit and similar conditions, recommend warmer than that outfit;',
+    'if warm, lighter; if right, that outfit is a good reference. Notes may say which part of the day was off.',
     '', 'PREFERENCES: ' + JSON.stringify({ runs: prefs.runs, style: prefs.style, wardrobe: prefs.wardrobe }),
     'FEEDBACK HISTORY (most recent last): ' + JSON.stringify(feedback),
     'WEATHER: ' + JSON.stringify({ now: w.current, today: w.today }),
@@ -158,8 +161,11 @@ function outfitForToday_(force) {
   return rec;
 }
 
-/** "Too cold" / "Just right" / "Too warm" for today's outfit (or a typed note). */
-function addWeatherFeedback_(rating, note) {
+/**
+ * How the user felt today in what they wore: "cold" / "right" / "warm".
+ * `wore` is set when they wore something other than the recommendation.
+ */
+function addWeatherFeedback_(rating, note, wore) {
   if (['cold', 'right', 'warm'].indexOf(rating) < 0) throw new Error('Choose too cold, just right or too warm');
   const rec = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
   const t = rec && rec.weather && rec.weather.today;
@@ -168,7 +174,8 @@ function addWeatherFeedback_(rating, note) {
     date: today_(), rating: rating, note: String(note || '').slice(0, 300),
     feelsLow: t ? t.feelsLow : null, feelsHigh: t ? t.feelsHigh : null,
     conditions: t ? t.conditions : '', wind: t ? t.wind : null, unit: rec && rec.weather ? rec.weather.unit : weatherPrefs_().unit,
-    outfit: rec && rec.outfit ? rec.outfit.summary : ''
+    followedAdvice: !String(wore || '').trim(),
+    outfit: String(wore || '').trim().slice(0, 300) || (rec && rec.outfit ? rec.outfit.summary : '')
   };
   const filtered = list.filter(f => f.date !== entry.date);   // one rating per day; latest wins
   filtered.push(entry);

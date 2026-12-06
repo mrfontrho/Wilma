@@ -817,7 +817,7 @@ function handle_(p) {
       case 'geocode':
         return json_({ ok: true, places: geocode_(p.query) });
       case 'weatherFeedback':
-        return json_({ ok: true, feedback: addWeatherFeedback_(p.rating, p.note) });
+        return json_({ ok: true, feedback: addWeatherFeedback_(p.rating, p.note, p.wore) });
       case 'rememberBatch':
         return json_(Object.assign({ ok: true }, rememberBatch_(p.items)));
       case 'trips':
