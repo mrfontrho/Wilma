@@ -235,6 +235,7 @@ function askContext_() {
     'CALENDAR, next 14 days: ' + JSON.stringify(upcomingEvents_(14).map(eventForAsk_)),
     'WEATHER TODAY & OUTFIT ADVICE: ' + JSON.stringify(safe_(() => { const w = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
       return w && w.date === today_() ? { weather: w.weather.today, unit: w.weather.unit, outfit: w.outfit } : null; }, null)),
+    'WARDROBE (clothes the user owns): ' + JSON.stringify(safe_(() => wardrobeForPrompt_().map(x => x.name + (x.color ? ' (' + x.color + ')' : '')), [])),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
     'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate,
       bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))

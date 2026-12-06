@@ -156,8 +156,16 @@ function vapidJwt_(audience, keys) {
 const PUSH_COLUMNS = ['token', 'endpoint', 'createdAt', 'lastSentAt', 'lastStatus', 'device'];
 const OUTBOX_COLUMNS = ['id', 'token', 'title', 'body', 'url', 'tag', 'createdAt', 'deliveredAt'];
 
+const headerChecked_ = {};
 function dataSheet_(name, cols) {
-  return ensureSheet_(SpreadsheetApp.openById(prop_('SHEET_ID')), name, cols);
+  const sh = ensureSheet_(SpreadsheetApp.openById(prop_('SHEET_ID')), name, cols);
+  if (!headerChecked_[name]) {
+    // newer versions may add columns at the end: extend the header row to match
+    const width = sh.getLastColumn();
+    if (width && width < cols.length) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    headerChecked_[name] = true;
+  }
+  return sh;
 }
 function rows_(sh) {
   const values = sh.getDataRange().getValues();

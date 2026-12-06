@@ -26,20 +26,64 @@ function wmo_(code) { return WMO[code] || ['Unknown', '🌡️']; }
 
 function weatherPrefs_() {
   const p = JSON.parse(prop_('WEATHER_PREFS', '{}'));
-  return Object.assign({ unit: 'F', runs: 'neutral', style: '', wardrobe: '', location: null }, p);
+  const prefs = Object.assign({ unit: 'F', runs: 'neutral', style: '', workStyle: '', personalStyle: '', wardrobe: '', locations: [] }, p);
+  if (!prefs.locations.length && p.location) {          // upgrade from the single-location version
+    prefs.locations = [{ id: 'home', name: p.location.name, lat: p.location.lat, lon: p.location.lon, type: 'personal', days: [0, 1, 2, 3, 4, 5, 6], notes: '' }];
+  }
+  prefs.location = prefs.locations[0] || null;
+  return prefs;
 }
+
+function cleanLocation_(l, i) {
+  if (!l || !isFinite(Number(l.lat)) || !isFinite(Number(l.lon))) return null;
+  const days = Array.isArray(l.days) ? l.days.map(Number).filter(d => d >= 0 && d <= 6) : [];
+  return {
+    id: String(l.id || ('loc' + Utilities.getUuid().slice(0, 6))).slice(0, 20),
+    name: String(l.name || 'Location ' + (i + 1)).slice(0, 100),
+    lat: Math.round(Number(l.lat) * 1000) / 1000, lon: Math.round(Number(l.lon) * 1000) / 1000,
+    type: l.type === 'work' ? 'work' : 'personal',
+    days: Array.from(new Set(days)).sort(),
+    notes: String(l.notes || '').slice(0, 300)
+  };
+}
+
 function saveWeatherPrefs_(p) {
   const cur = weatherPrefs_();
-  ['unit', 'runs', 'style', 'wardrobe'].forEach(k => { if (p[k] !== undefined) cur[k] = String(p[k]).slice(0, 2000); });
+  ['unit', 'runs', 'style', 'workStyle', 'personalStyle', 'wardrobe'].forEach(k => { if (p[k] !== undefined) cur[k] = String(p[k]).slice(0, 2000); });
   if (cur.unit !== 'C') cur.unit = 'F';
   if (['cold', 'neutral', 'warm'].indexOf(cur.runs) < 0) cur.runs = 'neutral';
-  if (p.location && isFinite(Number(p.location.lat)) && isFinite(Number(p.location.lon))) {
-    cur.location = { name: String(p.location.name || 'My location').slice(0, 100), lat: Number(p.location.lat), lon: Number(p.location.lon) };
+  if (Array.isArray(p.locations)) {
+    cur.locations = p.locations.slice(0, 8).map(cleanLocation_).filter(Boolean);
+  } else if (p.location) {
+    const loc = cleanLocation_(Object.assign({ id: 'home', type: 'personal', days: [0, 1, 2, 3, 4, 5, 6] }, p.location), 0);
+    if (loc) { if (cur.locations.length) cur.locations[0] = Object.assign(cur.locations[0], { name: loc.name, lat: loc.lat, lon: loc.lon }); else cur.locations = [loc]; }
   }
-  PropertiesService.getScriptProperties().setProperty('WEATHER_PREFS', JSON.stringify(cur));
-  // preferences changed: today's advice should be rewritten next time it's requested
-  PropertiesService.getScriptProperties().deleteProperty('WEATHER_OUTFIT');
-  return cur;
+  delete cur.location;
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('WEATHER_PREFS', JSON.stringify(cur));
+  props.deleteProperty('WEATHER_OUTFIT');   // preferences changed: rewrite today's advice next time
+  return weatherPrefs_();
+}
+
+/** Today's locations: a manual pick for today, else by weekday schedule, else the first location. */
+function todayLocations_(prefs) {
+  prefs = prefs || weatherPrefs_();
+  const locs = prefs.locations;
+  if (!locs.length) return [];
+  const pick = JSON.parse(prop_('TODAY_LOCATIONS', 'null'));
+  if (pick && pick.date === today_()) {
+    const chosen = locs.filter(l => pick.ids.indexOf(l.id) >= 0);
+    if (chosen.length) return chosen;
+  }
+  const dow = new Date().getDay();
+  const scheduled = locs.filter(l => (l.days || []).indexOf(dow) >= 0);
+  return scheduled.length ? scheduled : [locs[0]];
+}
+
+function setTodayLocations_(ids) {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('TODAY_LOCATIONS', JSON.stringify({ date: today_(), ids: (ids || []).map(String) }));
+  props.deleteProperty('WEATHER_OUTFIT');
 }
 
 function fetchJson_(url) {
@@ -99,19 +143,28 @@ function summarizeDay_(fc, dayIndex) {
   };
 }
 
-/** Current conditions + today + tomorrow, for the board. Free (no Claude). */
+/** Current conditions + today + tomorrow for each of today's locations. Free (no Claude). */
 function weatherNow_() {
   const prefs = weatherPrefs_();
-  if (!prefs.location) return { needsLocation: true, prefs: prefs };
-  const fc = forecast_(prefs.location.lat, prefs.location.lon, prefs.unit, 3);
-  const c = fc.current || {};
+  if (!prefs.locations.length) return { needsLocation: true, prefs: prefs };
+  const todays = todayLocations_(prefs);
+  const locations = todays.map(l => {
+    try {
+      const fc = forecast_(l.lat, l.lon, prefs.unit, 3);
+      const c = fc.current || {};
+      return {
+        id: l.id, name: l.name, type: l.type, notes: l.notes,
+        current: { temp: Math.round(c.temperature_2m), feels: Math.round(c.apparent_temperature), conditions: wmo_(c.weather_code)[0],
+          emoji: wmo_(c.weather_code)[1], wind: Math.round(c.wind_speed_10m), isDay: c.is_day },
+        today: summarizeDay_(fc, 0), tomorrow: summarizeDay_(fc, 1)
+      };
+    } catch (e) { return { id: l.id, name: l.name, type: l.type, error: e.message }; }
+  });
+  const primary = locations.find(l => !l.error) || null;
+  if (!primary) throw new Error(locations[0].error);
   return {
-    prefs: prefs,
-    unit: prefs.unit,
-    current: { temp: Math.round(c.temperature_2m), feels: Math.round(c.apparent_temperature), conditions: wmo_(c.weather_code)[0],
-      emoji: wmo_(c.weather_code)[1], wind: Math.round(c.wind_speed_10m), isDay: c.is_day },
-    today: summarizeDay_(fc, 0),
-    tomorrow: summarizeDay_(fc, 1)
+    prefs: prefs, unit: prefs.unit, locations: locations, todayIds: todays.map(l => l.id),
+    current: primary.current, today: primary.today, tomorrow: primary.tomorrow
   };
 }
 
@@ -135,7 +188,8 @@ function weatherFeedback_() { return JSON.parse(prop_('WEATHER_FEEDBACK', '[]'))
 /** Claude-written outfit for today, cached for the day. */
 function outfitForToday_(force) {
   const cached = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
-  if (!force && cached && cached.date === today_()) return cached;
+  const locKey = todayLocations_().map(l => l.id).join(',');
+  if (!force && cached && cached.date === today_() && cached.locKey === locKey) return cached;
   const w = weatherNow_();
   if (w.needsLocation) return null;
   const prefs = w.prefs;
@@ -145,18 +199,23 @@ function outfitForToday_(force) {
   const prompt = [
     'It is ' + fmt_(new Date(), 'EEEE, MMMM d, h:mm a') + '. Recommend what the user should wear today and what to bring.',
     'Temperatures are in °' + prefs.unit + '. Base it on FEELS-LIKE temperatures, rain/snow chances, wind and UV across the parts of the day',
-    'the user is out (use their calendar). Be practical and specific; avoid generic advice. If their wardrobe is listed, name those items.',
+    'the user is out (use their calendar). Be practical and specific; avoid generic advice.',
+    'The outfit must suit ALL of today\'s locations: the dress code for each location\'s type (work vs personal) and the weather',
+    'there, including getting between them. If a change is needed during the day, say so in timing (e.g. "gym clothes in a bag").',
+    'Choose items from WARDROBE by name whenever suitable; only suggest something they don\'t own if nothing fits.',
     'Calibrate to their feedback history. Each entry says what they WORE ("outfit"; followedAdvice=false means they chose',
     'something else) and how they FELT in it ("rating": cold = felt too cold, warm = felt too warm, right = comfortable),',
     'in those conditions. If they felt cold in a given outfit and similar conditions, recommend warmer than that outfit;',
     'if warm, lighter; if right, that outfit is a good reference. Notes may say which part of the day was off.',
-    '', 'PREFERENCES: ' + JSON.stringify({ runs: prefs.runs, style: prefs.style, wardrobe: prefs.wardrobe }),
+    '', 'PREFERENCES: ' + JSON.stringify({ runs: prefs.runs, generalNotes: prefs.style, workDressCode: prefs.workStyle, personalStyle: prefs.personalStyle, otherClothes: prefs.wardrobe }),
     'FEEDBACK HISTORY (most recent last): ' + JSON.stringify(feedback),
-    'WEATHER: ' + JSON.stringify({ now: w.current, today: w.today }),
+    'TODAY\'S LOCATIONS & WEATHER: ' + JSON.stringify(w.locations.filter(l => !l.error).map(l => ({ name: l.name, type: l.type, notes: l.notes, now: l.current, today: l.today }))),
+    'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
     'TODAY\'S CALENDAR: ' + JSON.stringify(events)
   ].join('\n');
   const outfit = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], OUTFIT_SCHEMA, 4000);
-  const rec = { date: today_(), generatedAt: nowIso_(), outfit: outfit, weather: { today: w.today, unit: prefs.unit } };
+  const rec = { date: today_(), locKey: locKey, generatedAt: nowIso_(), outfit: outfit,
+    weather: { today: w.today, unit: prefs.unit, locations: w.locations.map(l => l.name + ' (' + l.type + ')') } };
   PropertiesService.getScriptProperties().setProperty('WEATHER_OUTFIT', JSON.stringify(rec));
   return rec;
 }
@@ -170,6 +229,8 @@ function addWeatherFeedback_(rating, note, wore) {
   const rec = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
   const t = rec && rec.weather && rec.weather.today;
   const list = weatherFeedback_();
+  const selfie = safe_(todaysReview_, null);
+  if (!String(wore || '').trim() && selfie) wore = selfie.review.woreSummary + ' (from outfit photo)';
   const entry = {
     date: today_(), rating: rating, note: String(note || '').slice(0, 300),
     feelsLow: t ? t.feelsLow : null, feelsHigh: t ? t.feelsHigh : null,

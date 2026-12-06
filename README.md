@@ -46,7 +46,13 @@ Open the **Weather & wear** tile and set your location (search for your town, or
 - uses the real forecast for **trip packing lists** when a trip is within 14 days (otherwise typical weather for the season)
 - understands requests like "remember I run cold" or "I hate carrying umbrellas" through Ask Wilma
 
-Cost: about 1–2¢ a day in Claude usage for the outfit; the weather data is free.
+**Locations (personal or work):** under *Locations & preferences* add places such as Home, Office or a lake house, mark each 🏠 personal or 💼 work, choose the days you're usually there, and add notes ("client-facing", "outdoor site"). Set a **work dress code** and a **personal style**. Each day Wilma uses that day's locations (tap the chips at the top of the screen to change them for today), checks the weather at each, and recommends an outfit that suits the dress code and conditions everywhere you're going.
+
+**📸 Outfit selfie review:** tap **Review my outfit** and take or choose a photo. Wilma reviews *only the clothing* against today's weather, locations, plans and dress code: a fit score out of 10, what works, what to change (preferring things you own), and tips for later in the day. Your "too cold / just right / too warm" answer is then linked to the outfit in the photo automatically. The photo is sent to Claude for analysis; Wilma doesn't save it.
+
+**👕 Wardrobe:** every reviewed photo adds new items (name, type, colour, warmth, waterproof, formality) or updates ones Wilma recognises (times worn, last worn). Open the **Wardrobe** tile to see, edit, add or remove items. Outfit advice and **trip packing lists** choose from your own clothes. On the Trips tab, set a trip's **purpose** (personal / work / mixed) so packing follows the right dress code, and anything you don't own shows under "Consider buying".
+
+Cost: about 1–2¢ a day for the outfit and about 2–4¢ per photo review in Claude usage; the weather data is free.
 
 ## Memory
 Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by telling Wilma ("remember Leo's shoe size is 5", "Sam's birthday is Dec 15, he wants a smoker"), with **+ Remember** on the board's **Memory** tab, or by forwarding an email with "remember this". Ask later ("what's Leo's shoe size?").

@@ -5,7 +5,7 @@
  * packing list uses typical weather for the destination and season.
  */
 
-const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt'];
+const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose'];
 const SEGMENT_COLUMNS = ['id', 'tripId', 'type', 'title', 'provider', 'number', 'confirmation', 'startDate', 'startTime',
   'endDate', 'endTime', 'from', 'to', 'address', 'details', 'sourceRef', 'createdAt'];
 const SEGMENT_TYPES = ['flight', 'hotel', 'car', 'train', 'other'];
@@ -161,6 +161,14 @@ function deleteTrip_(id) {
   rows_(tSheet).filter(t => t.id === id).reverse().forEach(t => tSheet.deleteRow(t._row));
 }
 
+function setTripPurpose_(id, purpose) {
+  const trip = readTrips_().find(t => t.id === id);
+  if (!trip) throw new Error('Trip not found');
+  trip.purpose = ['work', 'personal', 'mixed'].indexOf(purpose) >= 0 ? purpose : 'personal';
+  trip.packing = trip.packing ? JSON.stringify(trip.packing) : '';
+  writeRow_(tripsSheet_(), TRIP_COLUMNS, trip);
+}
+
 function renameTrip_(id, name) {
   const trip = readTrips_().find(t => t.id === id);
   if (!trip) throw new Error('Trip not found');
@@ -193,7 +201,12 @@ function buildPacking_(trip) {
       ? 'Base clothing on the FORECAST below for the trip dates, '
       : 'Base clothing on the TYPICAL weather for the destination and time of year (no forecast is available yet), ') +
     'the trip length, and the bookings (e.g. car rental, flights).',
-    'Respect the user\'s clothing preferences: ' + JSON.stringify({ runs: prefs.runs, style: prefs.style, wardrobe: prefs.wardrobe }),
+    'Respect the user\'s clothing preferences: ' + JSON.stringify({ runs: prefs.runs, notes: prefs.style, workDressCode: prefs.workStyle, personalStyle: prefs.personalStyle }),
+    'Trip purpose: ' + (trip.purpose || 'personal') + ' (use the work dress code for work days).',
+    'Pick clothing from the user\'s WARDROBE by item name where suitable (e.g. "Grey quilted puffer"); avoid packing near-duplicates.',
+    'If something the forecast or purpose needs is not in the wardrobe, put it in a section named "Consider buying". If the',
+    'wardrobe is empty, give generic items instead.',
+    'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
     'Tailor it to the user and any family members mentioned in what you know about them.',
     'Keep it concise: 5-8 sections, short item names, quantities where useful (e.g. "Socks ×5").',
     'Include a "Before you leave" section (e.g. hold mail, chargers, check-in, passport if international).',

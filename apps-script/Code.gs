@@ -806,6 +806,7 @@ function handle_(p) {
         w.outfit = rec ? rec.outfit : null;
         w.outfitAt = rec ? rec.generatedAt : null;
         w.feedback = weatherFeedback_().slice(-1)[0] || null;
+        w.review = safe_(todaysReview_, null);
         return json_(Object.assign({ ok: true }, w));
       }
       case 'weatherRefresh': {
@@ -816,6 +817,18 @@ function handle_(p) {
         return json_({ ok: true, prefs: saveWeatherPrefs_(p) });
       case 'geocode':
         return json_({ ok: true, places: geocode_(p.query) });
+      case 'todayLocations':
+        setTodayLocations_(p.ids); return json_({ ok: true });
+      case 'outfitReview':
+        return json_(Object.assign({ ok: true }, reviewOutfitPhoto_(p.image, p.note)));
+      case 'wardrobe':
+        return json_({ ok: true, items: readWardrobe_().map(w => { delete w._row; return w; }), review: safe_(todaysReview_, null) });
+      case 'wardrobeSave':
+        return json_({ ok: true, item: (r => { delete r._row; return r; })(saveWardrobeItem_(p.item || {}, 'me')) });
+      case 'wardrobeDelete':
+        deleteWardrobeItem_(p.id); return json_({ ok: true });
+      case 'tripPurpose':
+        setTripPurpose_(p.id, p.purpose); return json_({ ok: true });
       case 'weatherFeedback':
         return json_({ ok: true, feedback: addWeatherFeedback_(p.rating, p.note, p.wore) });
       case 'rememberBatch':
