@@ -169,6 +169,13 @@ function nextYearly_(date, today) {
   return candidate;
 }
 
+/** A memory's subject with the person's other names, e.g. "Paul Racone (Teacher Paul)". */
+function displayName_(m) {
+  if (!m.personId) return m.subject;
+  const p = safe_(readPeople_, []).find(x => x.id === m.personId);   // rows are cached per request
+  return p ? (String(p.aliases || '').trim() ? p.name + ' (' + String(p.aliases).trim() + ')' : p.name) : m.subject;
+}
+
 function daysUntil_(from, to) {
   const a = new Date(from + 'T12:00:00Z'), b = new Date(to + 'T12:00:00Z');
   return Math.round((b - a) / 864e5);
@@ -186,7 +193,7 @@ function upcomingMemoryDates_(days) {
     const d = daysUntil_(today, when);
     if (d < 0 || d > days) return;
     const age = yearly && !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
-    out.push({ id: m.id, kind: m.kind, subject: m.subject, detail: m.detail, when: when, inDays: d, turning: age, personId: m.personId || '' });
+    out.push({ id: m.id, kind: m.kind, subject: m.subject, display: displayName_(m), detail: m.detail, when: when, inDays: d, turning: age, personId: m.personId || '' });
   });
   return out.sort((a, b) => a.inDays - b.inDays);
 }
@@ -214,14 +221,15 @@ function memoryReminders_() {
       const age = !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
       if (d === 10) {
         addTask_({
-          title: (m.kind === 'birthday' ? 'Gift / card for ' : 'Plan something for ') + m.subject + '\'s ' + label,
+          title: (m.kind === 'birthday' ? 'Birthday gift / card: ' : 'Anniversary plans: ') + displayName_(m),
           details: label.charAt(0).toUpperCase() + label.slice(1) + ' on ' + when + (age ? ' (turning ' + age + ')' : '') +
             (m.detail ? '. Notes: ' + m.detail : ''),
           due: fmt_(new Date(new Date(when + 'T12:00:00').getTime() - 3 * 864e5)), category: 'family', priority: 'normal',
           needsDecision: false, waitingOn: '', source: 'memory'
         }, 'wilma');
       }
-      notify_(d === 0 ? '🎉 ' + m.subject + '\'s ' + label + ' is today' : '🎁 ' + m.subject + '\'s ' + label + ' in ' + d + ' days',
+      const Label = label.charAt(0).toUpperCase() + label.slice(1);
+      notify_(d === 0 ? '🎉 ' + Label + ' today: ' + displayName_(m) : '🎁 ' + Label + ' in ' + d + ' days: ' + displayName_(m),
         (age ? 'Turning ' + age + '. ' : '') + (m.detail || ''), { url: './?tab=memory', tag: 'mem-' + m.id });
       sent = true;
     }

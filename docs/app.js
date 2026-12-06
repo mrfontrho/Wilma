@@ -874,7 +874,7 @@
     if (nextTrip && tripIn <= 7) { shown.trips = 1; tiles.push(tile('trips', { count: tripIn > 0 ? tripIn + 'd' : '', sub: nextTrip.name.replace(/^Trip to /, '') + (tripIn > 0 ? ' · in ' + tripIn + ' days' : ' · underway') })); }
     const soonDate = memory && memory.upcoming && memory.upcoming.find(m => m.inDays <= 3);
     if (soonDate) { shown.memory = 1; tiles.push(tile('memory', { label: soonDate.kind === 'birthday' ? 'Birthday' : soonDate.kind === 'anniversary' ? 'Anniversary' : 'Coming up',
-      sub: soonDate.subject + (soonDate.inDays === 0 ? ' · today' : ' · in ' + soonDate.inDays + ' day' + (soonDate.inDays === 1 ? '' : 's')) })); }
+      sub: (soonDate.display || soonDate.subject) + (soonDate.inDays === 0 ? ' · today' : ' · in ' + soonDate.inDays + ' day' + (soonDate.inDays === 1 ? '' : 's')) })); }
     const maintDue = maint && maint.items ? maint.items.filter(i => i.due && daysBetween(today, i.due) <= 7) : [];
     if (maintDue.length) { shown.maintenance = 1; tiles.push(tile('maintenance', { count: maintDue.length, alert: maintDue.some(i => i.due < today), sub: maintDue[0].title })); }
     if (tiles.length) {
@@ -899,9 +899,9 @@
     {
       const ppl = memory && memory.people || [];
       const nextBd = ppl.filter(p => p.birthday).sort((a, b) => a.birthday.inDays - b.birthday.inDays)[0];
-      rows.append(listRow('people', ppl.length || '', nextBd ? nextBd.name.split(' ')[0] + '\'s birthday · ' + (nextBd.birthday.inDays === 0 ? 'today' : nextBd.birthday.inDays === 1 ? 'tomorrow' : 'in ' + nextBd.birthday.inDays + 'd') : 'Contacts, birthdays and key facts'));
+      rows.append(listRow('people', ppl.length || '', nextBd ? nameWithAka(nextBd) + ' · birthday ' + (nextBd.birthday.inDays === 0 ? 'today' : nextBd.birthday.inDays === 1 ? 'tomorrow' : 'in ' + nextBd.birthday.inDays + 'd') : 'Contacts, birthdays and key facts'));
     }
-    if (!shown.memory) rows.append(listRow('memory', memory && memory.items ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? memory.upcoming[0].subject + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
+    if (!shown.memory) rows.append(listRow('memory', memory && memory.items ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? (memory.upcoming[0].display || memory.upcoming[0].subject) + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
     if (!shown.maintenance) rows.append(listRow('maintenance', '', maint && !maint.profile ? 'Set up your schedule' : maint && maint.items && maint.items[0] ? 'Next: ' + maint.items[0].title : ''));
     rows.append(listRow('weather', '', 'Forecast, outfit, photo review'));
     rows.append(listRow('wardrobe', wardrobe ? (wardrobe.length || '') : '', ''));
@@ -2392,7 +2392,7 @@
         const row = mk('div', 'ev');
         row.append(mk('div', 'ev-time', u.inDays === 0 ? 'Today' : u.inDays === 1 ? 'Tomorrow' : 'In ' + u.inDays + 'd'));
         const body = mk('div');
-        const ud = mk('div', 'mem-up'); if (KIND_ICON[u.kind]) ud.append(svgEl(KIND_ICON[u.kind], 15)); ud.append(document.createTextNode(' ' + u.subject + (u.kind === 'birthday' ? '\'s birthday' : u.kind === 'anniversary' ? ' anniversary' : u.kind === 'expiry' ? ' expires' : ''))); body.append(ud);
+        const ud = mk('div', 'mem-up'); if (KIND_ICON[u.kind]) ud.append(svgEl(KIND_ICON[u.kind], 15)); ud.append(document.createTextNode(' ' + (u.display || u.subject) + (u.kind === 'birthday' ? ' · birthday' : u.kind === 'anniversary' ? ' · anniversary' : u.kind === 'expiry' ? ' expires' : ''))); body.append(ud);
         const sub = [fmtDate(u.when), u.turning ? 'turning ' + u.turning : '', u.detail].filter(Boolean).join(' · ');
         body.append(mk('div', 'muted', sub));
         row.append(body);
