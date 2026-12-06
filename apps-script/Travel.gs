@@ -214,7 +214,7 @@ function buildPacking_(trip) {
       bookings: trip.segments.map(s => ({ type: s.type, title: s.title, from: s.from, to: s.to, startDate: s.startDate, details: s.details })) }),
     fc ? 'FORECAST (°' + fc.unit + ', ' + fc.place + '): ' + JSON.stringify(fc.days) : ''
   ].join('\n');
-  const res = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], PACKING_SCHEMA, 6000);
+  const res = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], PACKING_SCHEMA, 6000, 'packing');
   const packing = {
     weatherNote: res.weatherNote,
     forecast: !!fc,

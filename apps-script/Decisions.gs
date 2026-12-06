@@ -86,7 +86,7 @@ function buildDecisionBrief_(taskId) {
     'MEMORY: ' + JSON.stringify(safe_(memoryForPrompt_, [])),
     'OTHER OPEN TASKS: ' + JSON.stringify(readTasks_().filter(t => t.status !== 'done' && t.id !== taskId).slice(0, 60).map(t => t.title + (t.due ? ' (' + t.due + ')' : '')))
   ].join('\n') });
-  const brief = callClaude_(systemPrompt_(), content, decisionSchema_(), 8000);
+  const brief = callClaude_(systemPrompt_(), content, decisionSchema_(), 8000, 'decision');
   const sh = decisionsSheet_();
   const existing = rows_(sh).find(x => x.taskId === taskId);
   const rec = { _row: existing ? existing._row : undefined, taskId: taskId, brief: JSON.stringify(brief), createdAt: nowIso_(), chosen: '', chosenAt: '', note: '' };

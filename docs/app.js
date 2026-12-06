@@ -23,7 +23,8 @@
   let evening = null;       // { prep, hour }
   let maint = null;         // maintenance summary
   let brainReply = '';      // last brain-dump result, kept across re-renders
-  let manualSource = '';    // 'maintenance' when the manual form is opened from Maintenance
+  let manualSource = '';
+  let settingsData = null;  // usage, models, schedule prefs    // 'maintenance' when the manual form is opened from Maintenance
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -347,6 +348,8 @@
       renderWeather(list);
     } else if (tab === 'wardrobe') {
       renderWardrobe(list);
+    } else if (tab === 'settings') {
+      renderSettings(list);
     } else if (tab === 'tomorrow') {
       renderTomorrow(list);
     } else if (tab === 'maintenance') {
@@ -390,7 +393,7 @@
   const VIEWS = {
     home: { label: 'Home' },
     today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
-    weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' },
+    weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' }, settings: { label: 'Settings' },
     tomorrow: { label: 'Tomorrow' }, maintenance: { label: 'Maintenance' }, decisions: { label: 'Decisions' },
     calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, done: { label: 'Done' }
   };
@@ -577,6 +580,7 @@
   function renderWeather(list) {
     const el = elx;
     if (weather === null || weather.loading) { empty(list, 'Checking the sky…'); if (weather === null) loadWeather(); return; }
+    if (weather.fromHome) { weather.fromHome = false; loadWeather(); }   // fetch today's advice + feedback
     if (weather.error) { list.append(el('p', 'status err', weather.error)); }
     const prefs = weather.prefs || {};
     const locs = prefs.locations || [];
@@ -1170,6 +1174,124 @@
     }
   }
 
+  // ---------- Settings: usage & costs, models, schedule ----------
+  const MODEL_LABEL = { 'claude-opus-5-5': 'Best · Opus 5.5', 'claude-sonnet-5-5': 'Balanced · Sonnet 5.5 (≈½ cost)', 'claude-haiku-5-5': 'Economy · Haiku 5.5 (≈¹⁄₄₀ cost)' };
+  const MODEL_FACTOR = { 'claude-opus-5-5': 1, 'claude-sonnet-5-5': 0.5, 'claude-haiku-5-5': 0.025 };
+  const money = (n) => n >= 1 ? '$' + n.toFixed(2) : n >= 0.01 ? '$' + n.toFixed(2) : n > 0 ? '<$0.01' : '$0.00';
+  async function loadSettings() {
+    try { settingsData = await api('settings'); } catch (err) { settingsData = { error: err.message }; }
+    if (tab === 'settings') render();
+  }
+  async function saveSettings(patch, msg) {
+    try { settingsData = Object.assign({ }, settingsData, await api('settingsSave', patch)); showStatus(msg || 'Saved.'); render(); }
+    catch (err) { showStatus(err.message, true); }
+  }
+  function hourSelect(value, from, to, onChange) {
+    const sel = elx('select');
+    for (let h = from; h <= to; h++) { const o = elx('option', '', fmtHour(h)); o.value = h; sel.append(o); }
+    sel.value = String(value);
+    sel.addEventListener('change', () => onChange(Number(sel.value)));
+    return sel;
+  }
+  function settingRow(label, control, hint) {
+    const row = elx('div', 'set-row');
+    const l = elx('div', 'set-label'); l.append(elx('div', '', label)); if (hint) l.append(elx('div', 'muted set-hint', hint));
+    row.append(l, control);
+    return row;
+  }
+  function renderSettings(list) {
+    const el = elx;
+    if (settingsData === null) { empty(list, 'Loading…'); loadSettings(); return; }
+    if (settingsData.error) { list.append(el('p', 'status err', settingsData.error)); return; }
+    const u = settingsData.usage;
+    const groupCost = {};
+    u.bySource.forEach(s => { groupCost[s.group] = (groupCost[s.group] || 0) + s.cost; });
+
+    // Usage & cost
+    const c = el('section', 'card usage');
+    c.append(el('h3', 'b-title', 'Usage & cost · ' + new Date(u.month + '-15').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })));
+    const kpis = el('div', 'kpis');
+    [['This month', money(u.total)], ['Projected', money(u.projected)], ['Last month', money(u.lastMonth)]].forEach(([k, v]) => {
+      const d = el('div', 'kpi'); d.append(el('div', 'kpi-v', v), el('div', 'b-title', k)); kpis.append(d);
+    });
+    c.append(kpis);
+    // daily bars
+    const max = Math.max.apply(null, u.daily.map(d => d.cost).concat([0.0001]));
+    const bars = el('div', 'daybars'); bars.setAttribute('aria-label', 'Daily cost, last 30 days');
+    u.daily.forEach(d => { const b = el('span', 'daybar'); b.style.height = Math.max(2, Math.round(d.cost / max * 48)) + 'px'; b.title = fmtDate(d.date) + ': ' + money(d.cost); bars.append(b); });
+    c.append(bars, el('div', 'muted set-hint', 'Last 30 days · tap a bar for the day'));
+    bars.addEventListener('click', (e) => { if (e.target.title) showStatus(e.target.title); });
+    // by source
+    c.append(el('h4', 'b-title', 'By source'));
+    if (!u.bySource.length) c.append(el('p', 'muted', 'No AI usage recorded yet this month.'));
+    u.bySource.forEach(s => {
+      const row = el('div', 'src-row');
+      const top = el('div', 'src-top');
+      top.append(el('span', '', s.label), el('strong', '', money(s.cost)));
+      const bar = el('div', 'src-bar'); const fill = el('span'); fill.style.width = (u.total ? Math.round(s.cost / u.total * 100) : 0) + '%'; bar.append(fill);
+      const meta = el('div', 'muted set-hint', s.calls + ' request' + (s.calls === 1 ? '' : 's') + ' · ' + Math.round((s.input + s.cacheRead + s.cacheWrite) / 1000) + 'k in / ' +
+        Math.round(s.output / 1000) + 'k out tokens' + (s.cacheRead ? ' · ' + Math.round(s.cacheRead / Math.max(1, s.input + s.cacheRead) * 100) + '% from cache' : ''));
+      row.append(top, bar, meta); c.append(row);
+    });
+    const other = el('div', 'src-row');
+    const ot = el('div', 'src-top'); ot.append(el('span', '', 'Weather (Open-Meteo), Google Apps Script, Gmail, Calendar, Sheets, GitHub Pages'), el('strong', '', '$0.00'));
+    other.append(ot); c.append(other);
+    c.append(el('p', 'muted set-hint', 'Estimates from each request\'s token counts × list prices' + (u.trackingSince ? ', tracked since ' + fmtDate(u.trackingSince) : '') +
+      '. Your exact bill is on the Usage page at console.anthropic.com.'));
+    list.append(c);
+
+    // Models per feature
+    const m = el('section', 'card');
+    m.append(el('h3', 'b-title', 'AI model by feature'));
+    m.append(el('p', 'muted set-hint', 'Best gives the most careful judgement. Balanced is very good at about half the cost. Economy is far cheaper but may miss nuance.'));
+    Object.keys(settingsData.modelGroups).forEach(g => {
+      const sel = el('select');
+      Object.keys(MODEL_LABEL).forEach(k => { const o = el('option', '', MODEL_LABEL[k]); o.value = k; sel.append(o); });
+      sel.value = settingsData.models[g];
+      const spent = groupCost[g] || 0;
+      const base = spent / (MODEL_FACTOR[settingsData.models[g]] || 1);
+      const hint = spent ? 'This month ' + money(spent) + ' · on Balanced ≈ ' + money(base * 0.5) + ' · on Economy ≈ ' + money(base * 0.025) : 'No usage yet this month';
+      sel.addEventListener('change', () => saveSettings({ models: { [g]: sel.value } }, settingsData.modelGroups[g] + ' now uses ' + MODEL_LABEL[sel.value].split(' ·')[0] + '.'));
+      const rowEl = settingRow(settingsData.modelGroups[g], sel, hint); rowEl.classList.add('stack'); m.append(rowEl);
+    });
+    list.append(m);
+
+    // Cost savers
+    const cs = el('section', 'card');
+    cs.append(el('h3', 'b-title', 'Cost savers'));
+    const tog = el('input'); tog.type = 'checkbox'; tog.checked = !!settingsData.prefs.skipPromotions;
+    tog.addEventListener('change', () => saveSettings({ prefs: { skipPromotions: tog.checked } }, tog.checked ? 'Promotions & Social emails will be skipped.' : 'All inbox emails will be processed.'));
+    cs.append(settingRow('Skip Gmail Promotions & Social', tog, 'Wilma ignores emails Gmail files under those tabs. Forwarded emails are usually in Primary, but check nothing important lands in Promotions first.'));
+    list.append(cs);
+
+    // Schedule & notifications
+    const sc = el('section', 'card');
+    sc.append(el('h3', 'b-title', 'Schedule & notifications'));
+    const pr = settingsData.prefs;
+    sc.append(settingRow('Morning briefing', hourSelect(pr.briefingHour, 4, 11, h => saveSettings({ prefs: { briefingHour: h } }, 'Morning briefing at ' + fmtHour(h) + '.'))));
+    sc.append(settingRow('Evening wind-down', hourSelect(pr.eveningHour, 15, 23, h => saveSettings({ prefs: { eveningHour: h } }, 'Evening wind-down at ' + fmtHour(h) + '.'))));
+    const q = el('div', 'set-pair');
+    q.append(hourSelect(pr.quietStart, 0, 23, h => saveSettings({ prefs: { quietStart: h } })), el('span', 'muted', 'to'), hourSelect(pr.quietEnd, 0, 23, h => saveSettings({ prefs: { quietEnd: h } })));
+    sc.append(settingRow('Quiet hours', q, 'No "new from email" notifications during these hours.'));
+    const rm = el('select'); [5, 10, 15, 20, 30, 45, 60].forEach(n => { const o = el('option', '', n + ' min before'); o.value = n; rm.append(o); }); rm.value = String(pr.reminderMinutes);
+    rm.addEventListener('change', () => saveSettings({ prefs: { reminderMinutes: Number(rm.value) } }));
+    sc.append(settingRow('Event reminders', rm));
+    const ap = el('select'); [1.5, 2, 2.5, 3, 3.5].forEach(n => { const o = el('option', '', n + ' hours before'); o.value = n; ap.append(o); }); ap.value = String(pr.airportHours);
+    ap.addEventListener('change', () => saveSettings({ prefs: { airportHours: Number(ap.value) } }));
+    sc.append(settingRow('Head-to-airport alert', ap));
+    sc.append(settingRow('Push notifications', button('Manage', () => $('#bellBtn').click(), 'ghost small')));
+    list.append(sc);
+
+    // Status & account
+    const st = el('section', 'card');
+    st.append(el('h3', 'b-title', 'System status'));
+    const h = settingsData.health || { ok: true, issues: [] };
+    if (h.ok) st.append(el('p', '', '● All systems normal'));
+    else h.issues.forEach(i => st.append(el('p', 'error', i.label + ': ' + i.message)));
+    st.append(settingRow('Lock Wilma on this device', button('Lock', () => $('#logoutBtn').click(), 'ghost small'), 'You\'ll need the access code to open it again.'));
+    list.append(st);
+  }
+
   // ---------- Memory ----------
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const KIND_ICON = { fact: '•', birthday: '🎂', anniversary: '💍', expiry: '📄', date: '📌' };
@@ -1583,7 +1705,11 @@
     if (history.length > 1 && location.hash) history.back();
     else { history.replaceState(null, '', location.pathname); syncFromHash(); }
   });
-  $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; weather = null; wardrobe = null; evening = null; maint = null; load(); loadBriefing(); });
+  $('#refreshBtn').addEventListener('click', () => {
+    if (tab === 'settings') { settingsData = null; render(); return; }
+    loadHome();
+  });
+  $('#settingsBtn').addEventListener('click', () => go('settings'));
 
   // ---------- Manual add ----------
   $('#moreBtn').addEventListener('click', () => {
@@ -1841,11 +1967,39 @@
     return cfg.userName ? `${part}, ${cfg.userName}` : part;
   }
 
+  // ---------- Home data: one request, shown instantly from the last copy ----------
+  function applyHome(h) {
+    if (!h) return;
+    tasks = h.tasks || tasks; today = h.today || today;
+    if (h.health) { health = h.health; renderHealth(); }
+    briefing = h.briefing || null;
+    events = h.events || events;
+    if (h.weather) weather = h.weather;
+    if (h.evening) evening = h.evening;
+    if (h.maintenance) maint = h.maintenance;
+    if (h.memory) memory = h.memory;
+    if (h.trips) trips = h.trips;
+    if (h.wardrobe) wardrobe = h.wardrobe;
+  }
+  async function loadHome() {
+    $('#refreshBtn').classList.add('spin');
+    try {
+      const h = await api('home');
+      applyHome(h);
+      try { localStorage.setItem('wilma.home', JSON.stringify(h)); } catch (e) { /* storage full or unavailable */ }
+      render();
+    } catch (err) {
+      if (/access code/i.test(err.message)) return showLogin(err.message);
+      showStatus(err.message, true);
+    }
+    $('#refreshBtn').classList.remove('spin');
+  }
+
   function start() {
     $('#login').hidden = true;
     $('#app').hidden = false;
     $('#greeting').textContent = greeting();
-    loadBriefing();
+    try { const cached = JSON.parse(localStorage.getItem('wilma.home') || 'null'); if (cached && cached.today === localDate(new Date())) { applyHome(cached); render(); } } catch (e) { /* no cache */ }
     const params = new URLSearchParams(location.search);
     const deepLink = params.get('tab');
     if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
@@ -1858,11 +2012,11 @@
     } else if (location.hash) syncFromHash();
     if (pushSupported) currentSubscription().then(sub => $('#bellBtn').classList.toggle('on', !!sub)).catch(() => {});
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
-    load();
+    loadHome();
   }
 
   setInterval(() => { if (!document.hidden && code) load(); }, 120000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && code) load(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && code) loadHome(); });
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

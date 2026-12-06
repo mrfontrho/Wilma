@@ -128,7 +128,7 @@ function reviewOutfitPhoto_(image, note) {
     { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } },
     { type: 'text', text: prompt }
   ];
-  const review = callClaude_(systemPrompt_(), content, reviewSchema_(), 6000);
+  const review = callClaude_(systemPrompt_(), content, reviewSchema_(), 6000, 'selfie');
   if (!review.isOutfitPhoto) return { review: review, added: 0, updated: 0 };
 
   // Update the wardrobe

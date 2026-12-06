@@ -111,7 +111,14 @@ function forecast_(lat, lon, unit, days) {
     'precipitation_probability_max,precipitation_sum,snowfall_sum,wind_speed_10m_max,uv_index_max,sunrise,sunset' +
     '&timezone=auto&forecast_days=' + Math.min(Math.max(days || 3, 1), 16) +
     (unit === 'C' ? '&wind_speed_unit=kmh' : '&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch');
-  return fetchJson_(url);
+  // Forecasts change slowly: reuse one for 15 minutes (faster screens, fewer requests)
+  const cache = CacheService.getScriptCache();
+  const key = 'fc_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, url)).slice(0, 22);
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const data = fetchJson_(url);
+  try { cache.put(key, JSON.stringify(data), 900); } catch (e) { /* too large to cache: fine */ }
+  return data;
 }
 
 /** Compact summary of one day: overall + morning / afternoon / evening. */
@@ -215,7 +222,7 @@ function outfitForToday_(force) {
     'LAST NIGHT\'S SUGGESTION FOR TODAY (they may have laid it out — keep it unless the forecast changed meaningfully, and say so if you change it): ' +
       JSON.stringify(safe_(() => { const e = JSON.parse(prop_('EVENING_PREP', 'null')); return e && e.date === today_() ? e.data.outfit : null; }, null))
   ].join('\n');
-  const outfit = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], OUTFIT_SCHEMA, 4000);
+  const outfit = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], OUTFIT_SCHEMA, 4000, 'outfit');
   const rec = { date: today_(), locKey: locKey, generatedAt: nowIso_(), outfit: outfit,
     weather: { today: w.today, unit: prefs.unit, locations: w.locations.map(l => l.name + ' (' + l.type + ')') } };
   PropertiesService.getScriptProperties().setProperty('WEATHER_OUTFIT', JSON.stringify(rec));

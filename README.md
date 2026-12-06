@@ -139,6 +139,14 @@ Click Deploy → New deployment → **Web app**, with Execute as **Me** and acce
 ### 6. Board
 Paste the URL into `apiUrl` in [`docs/config.js`](docs/config.js). Optionally add your first name in `userName` for the greeting. Turn on GitHub Pages (Settings → Pages → `main` / `/docs`). On your phone, use "Add to Home Screen".
 
+## ⚙ Settings
+Tap **⚙** in the top corner.
+- **Usage & cost:** this month's AI spend, a month-end projection, last month, daily bars for the last 30 days, and an itemised list **by source** (email processing, Ask Wilma, briefings, outfit advice, photo reviews, decisions, packing…) with request and token counts. These are estimates from each request's token counts × list prices; the exact bill is at console.anthropic.com. Weather, Google services and GitHub Pages are free.
+- **AI model by feature:** choose Best (Opus 5.5), Balanced (Sonnet 5.5, about half the cost) or Economy (Haiku 5.5, far cheaper) separately for email processing, briefings, outfit advice, Ask Wilma, decisions, and background jobs. Each row shows what that feature cost this month and roughly what it would cost on the other options.
+- **Cost savers:** optionally skip Gmail's Promotions & Social tabs.
+- **Schedule & notifications:** morning briefing time, evening wind-down time, quiet hours, event reminder lead time, head-to-airport alert, push notification settings.
+- **System status** and **Lock**.
+
 ## Costs
 The Claude API is the only ongoing cost: roughly $10–20/month on Opus with about 10 emails a day, about half that on Sonnet. Your spend limit caps it. Google Apps Script, Gmail, Calendar, Sheets and GitHub Pages are free.
 

@@ -489,3 +489,31 @@ button.day.on { color: #031018; background: var(--accent); border-color: var(--a
 .maint-feats label { margin: 3px 0; text-transform: none; letter-spacing: 0; font: 400 .88rem var(--font-body); color: var(--text); }
 @media (max-width: 420px) { .maint-feats { grid-template-columns: 1fr; } }
 .maint-form { margin-bottom: 12px; }
+
+/* ---------- Settings & usage ---------- */
+#settingsBtn { font-size: 1rem; padding: 6px 10px; }
+#refreshBtn.spin { animation: spin 1s linear infinite; }
+.usage .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 12px; }
+.kpi { text-align: center; border: 1px solid var(--line); border-radius: 6px; padding: 10px 4px; }
+.kpi .b-title { margin: 4px 0 0; }
+.kpi-v { font: 700 1.25rem var(--font-logo); color: var(--accent); text-shadow: var(--glow); }
+.daybars { display: flex; align-items: flex-end; gap: 2px; height: 52px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.daybar { flex: 1; background: linear-gradient(to top, var(--accent-2), var(--accent)); border-radius: 2px 2px 0 0; opacity: .85; min-width: 3px; }
+.src-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.src-top { display: flex; justify-content: space-between; gap: 10px; }
+.src-top strong { color: var(--accent); font-family: var(--font-ui); letter-spacing: .04em; }
+.src-bar { height: 5px; background: rgba(95, 216, 255, .08); border-radius: 3px; margin: 5px 0 3px; overflow: hidden; }
+.src-bar span { display: block; height: 100%; background: var(--accent); box-shadow: var(--glow); }
+.set-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.set-row:first-of-type { border-top: 0; }
+.set-label { flex: 1; min-width: 0; }
+.set-hint { font-size: .78rem; margin-top: 2px; }
+.set-row select { width: auto; max-width: 55%; margin: 0; }
+.set-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+.set-pair { display: flex; align-items: center; gap: 6px; }
+.set-pair select { max-width: none; }
+section.card + section.card { margin-top: 12px; }
+@media (max-width: 520px) { .set-row { flex-wrap: wrap; } .set-row select { max-width: 100%; } }
+
+.set-row.stack { flex-direction: column; align-items: stretch; gap: 6px; }
+.set-row.stack select { max-width: 100%; width: 100%; }

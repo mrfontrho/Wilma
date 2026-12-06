@@ -280,8 +280,10 @@ function ask_(p) {
   for (let i = 0; i < 8; i++) {
     const body = callClaudeRaw_({
       system: askSystem_(), messages: messages, tools: askTools_(), max_tokens: 8000,
-      output_config: { effort: 'low' }
-    });
+      output_config: { effort: 'low' },
+      // Automatic prompt caching: the large context is re-sent on every tool round, so later rounds read it from cache
+      cache_control: { type: 'ephemeral' }
+    }, 'ask');
     messages.push({ role: 'assistant', content: body.content });
     if (body.stop_reason === 'tool_use') {
       const results = body.content.filter(b => b.type === 'tool_use').map(b => {

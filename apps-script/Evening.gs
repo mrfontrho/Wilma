@@ -89,7 +89,7 @@ function buildEveningPrep_() {
     'FOCUS TASKS: ' + JSON.stringify(focus),
     'TRAVEL TOMORROW: ' + JSON.stringify(trips)
   ].join('\n');
-  const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], eveningSchema_(), 6000);
+  const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], eveningSchema_(), 6000, 'evening');
   const w0 = weather[0] || null;
   const prep = { date: date, generatedAt: nowIso_(), data: data,
     weather: w0 ? { emoji: w0.emoji, conditions: w0.conditions, high: w0.high, low: w0.low, rainChance: w0.rainChance, unit: prefs.unit, locations: weather.map(w => w.name) } : null };

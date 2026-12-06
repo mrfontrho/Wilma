@@ -122,7 +122,14 @@ function tasksSheet_() {
   return sh;
 }
 
+// Tasks are read once per request and reused (copies are handed out, so callers can modify them safely)
+let tasksMemo_ = null;
+function invalidateTasks_() { tasksMemo_ = null; }
 function readTasks_() {
+  if (!tasksMemo_) tasksMemo_ = readTasksFromSheet_();
+  return tasksMemo_.map(t => Object.assign({}, t));
+}
+function readTasksFromSheet_() {
   const values = tasksSheet_().getDataRange().getValues();
   const header = values.shift();
   return values.map((row, i) => {
@@ -139,6 +146,7 @@ function readTasks_() {
 }
 
 function writeTask_(task) {
+  invalidateTasks_();
   const sh = tasksSheet_();
   const row = TASK_COLUMNS.map(c => task[c] === undefined ? '' : task[c]);
   if (task._row) sh.getRange(task._row, 1, 1, row.length).setValues([row]);
@@ -222,7 +230,7 @@ function openTaskSummary_() {
 // Claude API (raw HTTPS — Apps Script has no official Anthropic SDK)
 // ---------------------------------------------------------------------------
 
-function callClaude_(system, content, schema, maxTokens) {
+function callClaude_(system, content, schema, maxTokens, source) {
   const req = {
     max_tokens: maxTokens || 8000,
     system: system,
@@ -230,20 +238,24 @@ function callClaude_(system, content, schema, maxTokens) {
     output_config: { effort: 'medium' }
   };
   if (schema) req.output_config.format = { type: 'json_schema', schema: schema };
-  const body = callClaudeRaw_(req);
+  const body = callClaudeRaw_(req, source);
   if (body.stop_reason === 'refusal') throw new Error('Claude declined this request.');
   if (body.stop_reason === 'max_tokens') throw new Error('Claude response was cut off (max_tokens).');
   const text = body.content.filter(b => b.type === 'text').map(b => b.text).join('');
   return schema ? JSON.parse(text) : text;
 }
 
-/** Sends one Messages API request (model, fallbacks and auth filled in) and returns the parsed response. */
-function callClaudeRaw_(req) {
-  const payload = Object.assign({
-    model: prop_('CLAUDE_MODEL', 'claude-opus-5-5'),
-    // If the primary model declines for safety reasons, the API retries on a suitable fallback model.
-    fallbacks: 'default'
-  }, req);
+/**
+ * Sends one Messages API request and returns the parsed response.
+ * `source` names the feature (see SOURCES in Usage.gs): it picks the model chosen for that feature
+ * in Settings and is used to itemise usage costs.
+ */
+function callClaudeRaw_(req, source) {
+  source = source || 'other';
+  const model = modelFor_(source);
+  const payload = Object.assign({ model: model }, req);
+  // Server-side refusal fallback (not available on Haiku): the API retries on a suitable model if declined.
+  if (!/haiku/.test(model)) payload.fallbacks = 'default';
 
   const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
     method: 'post',
@@ -251,14 +263,16 @@ function callClaudeRaw_(req) {
     headers: {
       'x-api-key': prop_('ANTHROPIC_API_KEY'),
       'anthropic-version': '2026-10-21',
-      'anthropic-beta': 'server-side-fallback-2026-07-01'
+      ...(payload.fallbacks ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {})
     },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
   });
   const code = res.getResponseCode();
   if (code !== 200) throw new Error('Claude API error ' + code + ': ' + res.getContentText().slice(0, 500));
-  return JSON.parse(res.getContentText());
+  const body = JSON.parse(res.getContentText());
+  recordUsage_(source, body.model || model, body.usage);
+  return body;
 }
 
 const TASK_ITEM_SCHEMA = {
@@ -351,7 +365,9 @@ function processInbox_() {
   const errors = [];
   try {
     const label = GmailApp.getUserLabelByName(PROCESSED_LABEL);
-    const threads = GmailApp.search('in:inbox -label:' + PROCESSED_LABEL.replace('/', '-') + ' newer_than:30d', 0, 15);
+    // Optional cost saver (Settings): leave Gmail's Promotions & Social tabs unprocessed
+    const skip = prop_('SKIP_PROMOTIONS', 'false') === 'true' ? ' -category:promotions -category:social' : '';
+    const threads = GmailApp.search('in:inbox -label:' + PROCESSED_LABEL.replace('/', '-') + ' newer_than:30d' + skip, 0, 15);
     const started = Date.now();
     for (const thread of threads) {
       if (Date.now() - started > 4.5 * 60 * 1000) break; // stay under Apps Script's 6-minute limit
@@ -402,7 +418,7 @@ function processThread_(thread) {
     ].join('\n')
   });
 
-  const result = callClaude_(systemPrompt_(), content, extractionSchema_(), 8000);
+  const result = callClaude_(systemPrompt_(), content, extractionSchema_(), 8000, 'email');
   if (!result.relevant) return;
 
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
@@ -602,7 +618,7 @@ function scanCalendar_() {
     'Events:', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, location: e.location, notes: e.notes })))
   ].join('\n');
 
-  const result = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], schema, 8000);
+  const result = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], schema, 8000, 'calendar-scan');
   result.tasks.forEach(t => addTask_(Object.assign({}, t, { source: 'calendar' })));
 
   events.forEach(e => { seen[e.id + e.date] = today_(); });
@@ -715,7 +731,7 @@ function buildBriefing_() {
       .map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate, packingDone: t.packing ? t.packing.sections.every(sec => sec.items.every(i => i.done)) : false })), []))
   ].join('\n');
 
-  const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], BRIEFING_SCHEMA, 8000);
+  const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], BRIEFING_SCHEMA, 8000, 'briefing');
   const briefing = { date: today, generatedAt: now.toISOString(), data: data };
   PropertiesService.getScriptProperties().setProperty('LATEST_BRIEFING', JSON.stringify(briefing));
   log_('wilma', 'briefing', '', 'Daily briefing prepared');
@@ -755,7 +771,7 @@ function weeklyReview_() {
     '', 'COMPLETED LAST 7 DAYS:', JSON.stringify(doneThisWeek.map(t => t.title))
   ].join('\n');
 
-  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 12000);
+  const html = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], null, 12000, 'weekly-review');
   sendBriefing_('🗓️ Week Ahead — ' + fmt_(new Date(), 'MMM d'), html);
   log_('wilma', 'review', '', 'Weekly review sent');
 }
@@ -789,6 +805,12 @@ function handle_(p) {
     switch (p.action) {
       case 'list':
         return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_() });
+      case 'home':
+        return json_(Object.assign({ ok: true }, homeData_()));
+      case 'settings':
+        return json_(Object.assign({ ok: true }, settings_()));
+      case 'settingsSave':
+        return json_(Object.assign({ ok: true }, saveSettings_(p)));
       case 'ask':
         return json_(Object.assign({ ok: true }, ask_(p)));
       case 'memory':
@@ -900,6 +922,32 @@ function handle_(p) {
   }
 }
 
+/**
+ * Everything the home screen needs in ONE request (instead of ~9). Uses cached weather advice only:
+ * nothing here calls Claude, so opening the app never costs anything.
+ */
+function homeData_() {
+  const strip = o => { if (o && typeof o === 'object') delete o._row; return o; };
+  let weather = null;
+  try {
+    weather = weatherNow_();
+    const rec = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
+    weather.outfit = rec && rec.date === today_() ? rec.outfit : null;
+    weather.fromHome = true;
+  } catch (e) { weather = { error: friendlyError_(e.message) }; }
+  return {
+    tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(),
+    briefing: latestBriefing_(),
+    events: safe_(() => upcomingEvents_(14), []),
+    weather: weather,
+    evening: { prep: safe_(eveningPrepLatest_, null), hour: eveningHour_() },
+    maintenance: safe_(maintenanceSummary_, null),
+    memory: safe_(() => ({ items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60) }), null),
+    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); return t; }), null),
+    wardrobe: safe_(() => readWardrobe_().map(strip), null)
+  };
+}
+
 function clean_(t) {
   const c = Object.assign({}, t);
   delete c._row; delete c.fingerprint;
@@ -953,6 +1001,7 @@ function mutate_(p) {
         break;
       case 'delete':
         tasksSheet_().deleteRow(task._row);
+        invalidateTasks_();
         log_('me', 'delete', task.id, task.title);
         return { ok: true };
     }
@@ -970,5 +1019,5 @@ function mutate_(p) {
 // ---------------------------------------------------------------------------
 
 function testClaude() {
-  Logger.log(callClaude_('Reply briefly.', [{ type: 'text', text: 'Introduce yourself as Wilma in one sentence.' }], null, 2000));
+  Logger.log(callClaude_('Reply briefly.', [{ type: 'text', text: 'Introduce yourself as Wilma in one sentence.' }], null, 2000, 'test'));
 }

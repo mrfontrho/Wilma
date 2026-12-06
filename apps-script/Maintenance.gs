@@ -53,7 +53,7 @@ function setupMaintenance_(answers) {
     'ALREADY SCHEDULED: ' + JSON.stringify(existing),
     'ABOUT THE USER: ' + aboutMe_()
   ].join('\n');
-  const res = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], maintenanceSchema_(), 8000);
+  const res = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], maintenanceSchema_(), 8000, 'maintenance');
   const created = [];
   res.items.forEach(it => {
     if (existing.indexOf(String(it.title).toLowerCase()) >= 0) return;
