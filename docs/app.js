@@ -581,6 +581,10 @@
       group('Open decisions', ds, list);
     } else if (tab === 'memory') {
       renderMemory(list);
+    } else if (tab === 'people') {
+      if (memory === null) { skeleton(list); loadMemory(); }
+      else if (personOpen) renderPerson(list);
+      else renderPeople(list);
     } else if (tab === 'trips') {
       renderTrips(list);
     } else if (tab === 'calendar') {
@@ -631,6 +635,7 @@
     pin: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
     phone: '<path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
     mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="M4 7l8 6 8-6"/>',
+    people: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.3 2.8-5.2 5.5-5.2s4.9 1.9 5.5 5.2"/><circle cx="16.8" cy="9.2" r="2.5"/><path d="M15.6 14.5c2.4-.3 4.3 1.3 4.9 4.6"/>',
     cake: '<path d="M4 20h16v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M4 16c2 1.5 4 1.5 5.3 0 1.4 1.5 4 1.5 5.4 0 1.3 1.5 3.3 1.5 5.3 0M12 12V8.5"/><path d="M12 4.5c.9 1 .9 2 0 2.6-.9-.6-.9-1.6 0-2.6z"/>',
     heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
     doc: '<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6"/>',
@@ -690,7 +695,7 @@
     weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' }, settings: { label: 'Settings' },
     week: { label: 'Week ahead' }, search: { label: 'Search' }, help: { label: 'Help & tips' },
     tomorrow: { label: 'Tomorrow' }, maintenance: { label: 'Maintenance' }, decisions: { label: 'Decisions' },
-    calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, done: { label: 'Done' }
+    calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, people: { label: 'People' }, done: { label: 'Done' }
   };
   function icon(name) {
     const span = document.createElement('span');
@@ -870,6 +875,11 @@
     if (!shown.week) rows.append(listRow('week', pending || '', weekly ? '' : 'Arrives Sunday afternoon'));
     if (!shown.trips) rows.append(listRow('trips', '', nextTrip ? nextTrip.name.replace(/^Trip to /, '') + ' · ' + fmtDate(nextTrip.startDate) : ''));
     if (!shown.decisions && decisionsOpen.length) rows.append(listRow('decisions', decisionsOpen.length, ''));
+    {
+      const ppl = memory && memory.people || [];
+      const nextBd = ppl.filter(p => p.birthday).sort((a, b) => a.birthday.inDays - b.birthday.inDays)[0];
+      rows.append(listRow('people', ppl.length || '', nextBd ? nextBd.name.split(' ')[0] + '\'s birthday · ' + (nextBd.birthday.inDays === 0 ? 'today' : nextBd.birthday.inDays === 1 ? 'tomorrow' : 'in ' + nextBd.birthday.inDays + 'd') : 'Contacts, birthdays and key facts'));
+    }
     if (!shown.memory) rows.append(listRow('memory', memory ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? memory.upcoming[0].subject + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
     if (!shown.maintenance) rows.append(listRow('maintenance', '', maint && !maint.profile ? 'Set up your schedule' : maint && maint.items && maint.items[0] ? 'Next: ' + maint.items[0].title : ''));
     rows.append(listRow('weather', '', 'Forecast, outfit, photo review'));
@@ -2204,7 +2214,7 @@
 
   async function loadMemory() {
     try { memory = await api('memory'); } catch (err) { memory = { items: [], upcoming: [] }; showStatus(err.message, true); }
-    if (tab === 'memory' || tab === 'home') render();
+    if (tab === 'memory' || tab === 'people' || tab === 'home') render();
   }
 
   function fmtMemDate(m) {
@@ -2290,24 +2300,8 @@
     }
 
     // People
-    const people = (memory.people || []).filter(p => !q || [p.name, p.aliases, p.relationship, p.phone, p.email, p.address].concat(p.facts.map(f => f.text)).join(' ').toLowerCase().includes(q));
-    if (people.length) {
-      const pc = mk('section', 'card people-card');
-      pc.append(mk('h3', 'b-title', 'People · ' + people.length));
-      people.forEach(p => {
-        const row = mk('button', 'person-row'); row.type = 'button';
-        row.append(mk('span', 'person-avatar', initials(p.name)));
-        const info = mk('span', 'person-info');
-        info.append(mk('span', 'person-name', p.name));
-        const bits = [p.relationship, p.birthday ? 'Birthday ' + fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.inDays <= 30 ? ' (in ' + (p.birthday.inDays === 0 ? 'today' : p.birthday.inDays + 'd') + ')' : '') : '',
-          p.facts.length ? p.facts.length + ' fact' + (p.facts.length === 1 ? '' : 's') : ''].filter(Boolean);
-        info.append(mk('span', 'muted small', bits.join(' · ') || 'No details yet'));
-        row.append(info, mk('span', 'person-chev', '›'));
-        row.addEventListener('click', () => openPerson(p.id));
-        pc.append(row);
-      });
-      list.append(pc);
-    }
+    const people = filterPeople(q);
+    if (people.length) list.append(peopleCard(people));
 
     // linked rows that a profile doesn't show (e.g. an expiry date about someone) stay listed here so they can be edited
     const others = items.filter(m => !m.personId || ['birthday', 'anniversary', 'fact'].indexOf(m.kind) < 0);
@@ -2356,6 +2350,67 @@
       });
       list.append(card);
     });
+  }
+
+  // ---------- People (contacts) ----------
+  let peopleQuery = '';
+  function filterPeople(q) {
+    return ((memory && memory.people) || []).filter(p => !q || [p.name, p.aliases, p.relationship, p.phone, p.email, p.address]
+      .concat(p.facts.map(f => f.text)).join(' ').toLowerCase().includes(q));
+  }
+  function peopleCard(people, opts) {
+    opts = opts || {};
+    const pc = mk('section', 'card people-card');
+    if (!opts.noTitle) pc.append(mk('h3', 'b-title', 'People · ' + people.length));
+    people.forEach(p => {
+      const line = mk('div', 'person-line');
+      const row = mk('button', 'person-row'); row.type = 'button';
+      row.append(mk('span', 'person-avatar', initials(p.name)));
+      const info = mk('span', 'person-info');
+      info.append(mk('span', 'person-name', p.name));
+      const bits = [p.relationship, p.birthday ? 'Birthday ' + fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.inDays <= 30 ? ' (' + (p.birthday.inDays === 0 ? 'today' : 'in ' + p.birthday.inDays + 'd') + ')' : '') : '',
+        p.facts.length ? p.facts.length + ' fact' + (p.facts.length === 1 ? '' : 's') : ''].filter(Boolean);
+      info.append(mk('span', 'muted small', bits.join(' · ') || 'No details yet'));
+      row.append(info);
+      row.addEventListener('click', () => openPerson(p.id));
+      line.append(row);
+      if (opts.quick && p.phone) {
+        const call = mk('a', 'person-quick', ''); call.href = 'tel:' + p.phone; call.title = 'Call ' + p.name; call.setAttribute('aria-label', 'Call ' + p.name); call.append(svgEl('phone', 17));
+        const text = mk('a', 'person-quick', ''); text.href = 'sms:' + p.phone; text.title = 'Text ' + p.name; text.setAttribute('aria-label', 'Text ' + p.name); text.append(svgEl('chat', 17));
+        line.append(call, text);
+      } else line.append(mk('span', 'person-chev', '›'));
+      pc.append(line);
+    });
+    return pc;
+  }
+  function renderPeople(list) {
+    const bar = mk('div', 'mem-bar');
+    const search = mk('input'); search.type = 'search'; search.placeholder = 'Search people…'; search.value = peopleQuery;
+    search.addEventListener('input', () => { peopleQuery = search.value; const pos = search.selectionStart; render(); const s2 = $('.mem-bar input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
+    const add = mk('button', 'primary', '+ Person'); add.addEventListener('click', () => openPerson('new'));
+    bar.append(search, add); list.append(bar);
+    const all = (memory.people || []);
+    const q = peopleQuery.trim().toLowerCase();
+    // Birthdays coming up
+    const soon = all.filter(p => p.birthday && p.birthday.inDays <= 30).sort((a, b) => a.birthday.inDays - b.birthday.inDays);
+    if (!q && soon.length) {
+      const sc = mk('section', 'card mem-upcoming');
+      sc.append(mk('h3', 'b-title', 'Birthdays coming up'));
+      soon.slice(0, 5).forEach(p => {
+        const row = mk('div', 'ev mem-edit');
+        row.append(mk('div', 'ev-time', p.birthday.inDays === 0 ? 'Today' : p.birthday.inDays === 1 ? 'Tomorrow' : 'In ' + p.birthday.inDays + 'd'));
+        const body = mk('div'); body.append(mk('div', '', p.name), mk('div', 'muted', fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.turning ? ' · turning ' + p.birthday.turning : '')));
+        row.append(body); row.addEventListener('click', () => openPerson(p.id));
+        sc.append(row);
+      });
+      list.append(sc);
+    }
+    const people = filterPeople(q);
+    if (!people.length) { empty(list, q ? 'No one matches.' : 'No people yet. Tap + Person, import birthdays on the Memory screen, or tell Wilma about someone.'); return; }
+    list.append(peopleCard(people, { quick: true }));
+    const more = mk('p', 'muted small people-more');
+    const ml = mk('a', 'ghost-link', 'Other memories →'); ml.href = '#memory';
+    more.append(ml); list.append(more);
   }
 
   // ---------- Person profiles ----------
@@ -2889,7 +2944,7 @@
   function syncFromHash() {
     const h = location.hash.replace('#', '');
     const pm = h.match(/^person\/(.+)$/);
-    if (pm) { tab = 'memory'; personOpen = decodeURIComponent(pm[1]); }
+    if (pm) { tab = 'people'; personOpen = decodeURIComponent(pm[1]); }
     else { personOpen = null; tab = VIEWS[h] ? h : 'home'; }
     $('#status').hidden = true;
     render();

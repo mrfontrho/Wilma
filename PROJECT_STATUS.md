@@ -85,6 +85,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+- **People screen (board only):** home-screen People row (count + next birthday) opening a People view (search, birthdays in the next 30 days, list with Call/Text); profiles open as `#person/<id>` under it.
 - **Year-unknown birthdays fixed (backend version 25):** Sheets turned "0000-MM-DD" into 2000-MM-DD date cells, inventing a birth year and age. Memory dates are now written as text (`memoryCells_`); one-time `MEMORY_DATE_FIX_1` reverts birthday/anniversary date cells in 2000 to year-unknown and notifies the user with the names, and rewrites other date cells as text.
 - **Profiles pick up existing notes (backend version 24):** `tidyLinks_()` (no AI, on memory/home load) links unlinked notes whose subject matches a person's name or alias and moves birthday/anniversary detail text into key-fact bullets; profiles list "Notes that mention…" (unlinked notes containing the first name or an alias) with Add to profile (`linkMemory`), plus linked one-off/expiry dates.
 - **Editable older memories (backend version 23):** visible Edit on every note; "Make a profile" turns a subject group into a person (personFromSubject); one-time PEOPLE_MIGRATION_2 (from the inbox job) asks Claude which older subjects are people and links their notes as bullets; linked rows a profile doesn't display (e.g. expiry) stay listed under Other memories.
