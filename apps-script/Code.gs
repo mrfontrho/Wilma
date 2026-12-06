@@ -1159,8 +1159,17 @@ function handle_(p) {
           delete t._row; t.segments.forEach(s => delete s._row);
           const upcoming = (t.endDate || t.startDate) >= today_();
           t.placesList = tripPlaces_(t, upcoming ? safe_(() => eventsRange_(t.startDate, t.endDate || t.startDate), []) : []);
+          t.destinationSuggestions = destinationSuggestions_(t, readDestinations_());
           return t;
-        }), today: today_() });
+        }), destinations: readDestinations_().map(d => { delete d._row; return d; }), today: today_() });
+      case 'destinations':
+        return json_({ ok: true, destinations: readDestinations_().map(d => { delete d._row; return d; }) });
+      case 'destinationSave':
+        return json_({ ok: true, destination: (d => { delete d._row; return d; })(saveDestination_(p.destination || {})) });
+      case 'destinationDelete':
+        deleteDestination_(p.id); return json_({ ok: true });
+      case 'tripDestination':
+        setTripDestination_(p.id, p.destinationId || ''); return json_({ ok: true });
       case 'tripPlaceAdd':
         addTripPlace_(p.id, p.label, p.address); return json_({ ok: true });
       case 'tripPlaceDelete':
@@ -1234,7 +1243,8 @@ function homeData_() {
     evening: { prep: safe_(eveningPrepLatest_, null), hour: eveningHour_() },
     maintenance: safe_(maintenanceSummary_, null),
     memory: safe_(() => { ensurePeopleMigrated_(); const people = peopleData_(); return { items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60), people: people }; }, null),
-    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); t.placesList = tripPlaces_(t, homeEvents); return t; }), null),
+    trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); t.placesList = tripPlaces_(t, homeEvents); t.destinationSuggestions = destinationSuggestions_(t, readDestinations_()); return t; }), null),
+    destinations: safe_(() => readDestinations_().map(strip), []),
     wardrobe: safe_(() => readWardrobe_().map(strip), null),
     weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null),
     texts: safe_(pendingTexts_, [])

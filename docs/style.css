@@ -959,3 +959,11 @@ body.wl-open { overflow: hidden; }
 .place-acts { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
 .place-add { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
 @media (min-width: 560px) { .place-add { grid-template-columns: 1fr 1.6fr auto; } }
+
+/* Saved destinations */
+.trip-dest { margin-top: 6px; }
+.dest-sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
+.trips-bar { align-items: center; }
+.trips-bar .muted { flex: 1; }
+.place-save { grid-column: 1 / -1; }
+.place-row:has(.place-label) .place-label { font-weight: 500; }

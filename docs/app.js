@@ -26,6 +26,7 @@
   let attachments = [];     // files shared to Wilma / attached
   let memory = null;        // { items, upcoming }
   let trips = null;
+  let destinations = null;   // saved travel destinations
   let memQuery = '';
   let personOpen = null;     // id of the person profile being shown ('new' = adding someone)
   let weather = null;       // weather + outfit from the backend
@@ -599,6 +600,8 @@
       group('Open decisions', ds, list);
     } else if (tab === 'memory') {
       renderMemory(list);
+    } else if (tab === 'destinations') {
+      renderDestinations(list);
     } else if (tab === 'people') {
       if (memory === null) { skeleton(list); loadMemory(); }
       else if (personOpen) renderPerson(list);
@@ -713,7 +716,7 @@
     weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' }, settings: { label: 'Settings' },
     week: { label: 'Week ahead' }, search: { label: 'Search' }, help: { label: 'Help & tips' },
     tomorrow: { label: 'Tomorrow' }, maintenance: { label: 'Maintenance' }, decisions: { label: 'Decisions' },
-    calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, people: { label: 'People' }, done: { label: 'Done' }
+    calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, people: { label: 'People' }, destinations: { label: 'Saved destinations' }, done: { label: 'Done' }
   };
   function icon(name) {
     const span = document.createElement('span');
@@ -2795,8 +2798,8 @@
   const SEG_ICON = { flight: 'plane', hotel: 'hotel', car: 'car', train: 'train', other: 'pin' };
 
   async function loadTrips() {
-    try { trips = (await api('trips')).trips; } catch (err) { trips = []; showStatus(err.message, true); }
-    if (tab === 'trips' || tab === 'home') render();
+    try { const r = await api('trips'); trips = r.trips; if (r.destinations) destinations = r.destinations; } catch (err) { trips = []; showStatus(err.message, true); }
+    if (tab === 'trips' || tab === 'home' || tab === 'destinations') render();
   }
 
   function fmtTime(hm) {
@@ -2809,6 +2812,10 @@
     if (trips === null) { skeleton(list); loadTrips(); return; }
     const upcoming = trips.filter(t => (t.endDate || t.startDate) >= today);
     const past = trips.filter(t => (t.endDate || t.startDate) < today).reverse();
+    const tb = mk('div', 'mem-bar trips-bar');
+    tb.append(mk('span', 'muted small', (destinations || []).length ? (destinations.length + ' saved destination' + (destinations.length === 1 ? '' : 's')) : 'Save the places you travel to'));
+    tb.append(button('Saved destinations', () => go('destinations'), 'ghost small'));
+    list.append(tb);
     if (!upcoming.length) {
       empty(list, 'No upcoming trips. Forward flight, hotel or rental confirmations to Wilma, or tell her "add my flight UA 123 on Jan 5 at 8am".');
     }
@@ -2821,9 +2828,106 @@
     }
   }
 
+  // ---------- Saved destinations ----------
+  function destinationRow(t) {
+    const wrap = mk('div', 'trip-dest');
+    const lab = mk('label', 'trip-purpose');
+    lab.append(document.createTextNode('Destination '));
+    const sel = mk('select');
+    const opt = (v, txt) => { const o = mk('option', '', txt); o.value = v; sel.append(o); };
+    opt('', '— Not set —');
+    (destinations || []).slice().sort((a, b) => (b.timesUsed || 0) - (a.timesUsed || 0) || a.name.localeCompare(b.name)).forEach(d => opt(d.id, d.name));
+    opt('__new', '+ New destination…');
+    sel.value = t.destinationId || '';
+    sel.addEventListener('change', () => {
+      if (sel.value === '__new') { sel.value = t.destinationId || ''; wrap.append(destinationForm(null, (d) => assign(d.id))); return; }
+      assign(sel.value);
+    });
+    const assign = (id) => {
+      const d = (destinations || []).find(x => x.id === id);
+      t.destinationId = id;
+      if (d && (/^Trip( to |$)/.test(t.name))) t.name = 'Trip to ' + d.name;
+      t.placesList = (t.placesList || []).filter(p => p.kind !== 'destination');
+      if (d) { t.placesList.unshift({ kind: 'destination', label: 'Destination · ' + d.name, query: d.address || d.name }); if (d.kind === 'work' && !t.purpose) t.purpose = 'work'; }
+      render();
+      saveInBackground('tripDestination', { id: t.id, destinationId: id }, { refresh: loadTrips });
+    };
+    lab.append(sel); wrap.append(lab);
+    // one-tap suggestions: saved destinations near the arrival airport
+    const sugg = (t.destinationSuggestions || []).map(id => (destinations || []).find(d => d.id === id)).filter(Boolean);
+    if (!t.destinationId && sugg.length) {
+      const chips = mk('div', 'dest-sugg');
+      chips.append(mk('span', 'muted small', 'Going to '));
+      sugg.forEach(d => chips.append(button(d.name + '?', () => assign(d.id), 'chip')));
+      wrap.append(chips);
+    }
+    return wrap;
+  }
+
+  function destinationForm(d, onSaved) {
+    const form = mk('form', 'card mem-form dest-form');
+    form.innerHTML = `
+      <h3 class="b-title">${d ? 'Edit destination' : 'New destination'}</h3>
+      <label>Name<input name="name" required maxlength="80" placeholder="e.g. Acme Fremont plant, Mom's house"></label>
+      <label>Address<input name="address" maxlength="300" placeholder="Street, city"></label>
+      <div class="row2">
+        <label>Usual airport<input name="airport" maxlength="4" placeholder="e.g. SFO" autocapitalize="characters"></label>
+        <label>Type<select name="kind"><option value="work">Work</option><option value="personal">Personal</option></select></label>
+      </div>
+      <label>Notes<input name="notes" maxlength="500" placeholder="e.g. Badge at front desk · Building C · ask for Priya"></label>
+      <p class="muted small">Trips that fly into the usual airport get this destination automatically (when it's the only one there).</p>
+      <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost dest-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
+    const f = form.elements;
+    if (d) { f.name.value = d.name; f.address.value = d.address || ''; f.airport.value = d.airport || ''; f.kind.value = d.kind || 'work'; f.notes.value = d.notes || ''; }
+    form.querySelector('.dest-cancel').addEventListener('click', () => form.remove());
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = { id: d ? d.id : undefined, name: f.name.value, address: f.address.value, airport: f.airport.value, kind: f.kind.value, notes: f.notes.value };
+      try {
+        const r = await api('destinationSave', { destination: payload });
+        destinations = (destinations || []).filter(x => x.id !== r.destination.id).concat([r.destination]);
+        form.remove(); showStatus('Saved ' + r.destination.name + '.');
+        if (onSaved) onSaved(r.destination); else render();
+      } catch (err) { showStatus(err.message, true); }
+    });
+    setTimeout(() => f.name.focus(), 0);
+    return form;
+  }
+
+  function renderDestinations(list) {
+    if (destinations === null) { skeleton(list); loadTrips(); return; }
+    const bar = mk('div', 'mem-bar');
+    bar.append(mk('span', 'muted small', 'Offices, plants, client sites, family: the places your trips are for. Not hotels or airports.'));
+    const add = button('+ Destination', () => { const fm = destinationForm(null); bar.after(fm); }, 'primary');
+    bar.append(add); list.append(bar);
+    if (!destinations.length) { empty(list, 'No saved destinations yet. Add one here, or pick "+ New destination…" on a trip.'); return; }
+    const card = mk('section', 'card');
+    destinations.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(d => {
+      const row = mk('div', 'place-row');
+      const ic = mk('span', 'place-ic'); ic.append(svgEl('pin', 17)); row.append(ic);
+      const info = mk('div', 'place-info');
+      info.append(mk('div', 'place-label', d.name));
+      info.append(mk('div', 'muted small', [d.kind === 'personal' ? 'Personal' : 'Work', d.airport ? 'flies into ' + d.airport : '', d.address,
+        d.timesUsed ? d.timesUsed + ' trip' + (d.timesUsed === 1 ? '' : 's') + (d.lastUsed ? ', last ' + fmtDate(d.lastUsed) : '') : 'not used yet'].filter(Boolean).join(' · ')));
+      if (d.notes) info.append(mk('div', 'muted small', d.notes));
+      row.append(info);
+      const acts = mk('div', 'place-acts');
+      if (d.address || d.name) { const m = mk('a', 'ghost-link small', 'Map'); m.href = mapsSearch(d.address || d.name); m.target = '_blank'; m.rel = 'noopener'; acts.append(m); }
+      acts.append(button('Edit', () => { const fm = destinationForm(d); row.after(fm); }, 'ghost small'));
+      const x = mk('button', 'chip-x', '×'); x.title = 'Delete destination'; x.setAttribute('aria-label', 'Delete destination');
+      x.addEventListener('click', async () => {
+        if (!confirm('Delete "' + d.name + '"? Trips keep their bookings.')) return;
+        destinations = destinations.filter(y => y.id !== d.id); render();
+        saveInBackground('destinationDelete', { id: d.id }, { refresh: loadTrips });
+      });
+      acts.append(x); row.append(acts); card.append(row);
+    });
+    list.append(card);
+  }
+
   const mapsSearch = (q) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
   const mapsDirections = (q) => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(q);
-  const PLACE_ICON = { airport: 'plane', station: 'train', hotel: 'hotel', car: 'car', place: 'pin' };
+  const PLACE_ICON = { airport: 'plane', station: 'train', hotel: 'hotel', car: 'car', place: 'pin', destination: 'pin' };
   function placesBlock(t) {
     const box = mk('div', 'places');
     const head = mk('div', 'briefing-head');
@@ -2854,11 +2958,21 @@
       row.append(acts); box.append(row);
     });
     const form = mk('form', 'place-add'); form.hidden = true;
-    form.innerHTML = '<input name="label" maxlength="80" placeholder="Name, e.g. Acme plant" aria-label="Place name"><input name="address" maxlength="300" required placeholder="Address" aria-label="Address"><button class="primary small" type="submit">Add</button>';
+    form.innerHTML = '<input name="label" maxlength="80" placeholder="Name, e.g. Acme plant" aria-label="Place name"><input name="address" maxlength="300" required placeholder="Address" aria-label="Address"><button class="primary small" type="submit">Add</button><label class="check place-save"><input type="checkbox" name="save"> Save as this trip\'s destination (reusable on future trips)</label>';
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const label = form.elements.label.value.trim(), address = form.elements.address.value.trim();
       if (!address) return;
+      if (form.elements.save.checked) {
+        // a reusable destination instead of a one-off place
+        const air = (t.segments || []).filter(s => s.type === 'flight').sort((a, b) => (a.startDate < b.startDate ? -1 : 1))[0];
+        api('destinationSave', { destination: { name: label || address, address, airport: air ? air.to : '', kind: t.purpose === 'personal' ? 'personal' : 'work' } })
+          .then(r => { destinations = (destinations || []).concat([r.destination]); return api('tripDestination', { id: t.id, destinationId: r.destination.id }); })
+          .then(() => { showStatus('Saved as a destination.'); loadTrips(); })
+          .catch(err => showStatus(err.message, true));
+        t.placesList = [{ kind: 'destination', label: 'Destination · ' + (label || address), query: address }].concat(places); render();
+        return;
+      }
       t.placesList = places.concat([{ kind: 'place', label: label || address, query: address, source: 'manual' }]); render();
       saveInBackground('tripPlaceAdd', { id: t.id, label, address }, { refresh: async () => { try { trips = (await api('trips')).trips; if (tab === 'trips') render(); } catch (e2) { /* keep */ } } });
     });
@@ -2897,6 +3011,7 @@
         } catch (err) { showStatus(err.message, true); }
       });
       pw.append(sel); card.append(pw);
+      card.append(destinationRow(t));
     }
 
     // Bookings
@@ -3420,6 +3535,7 @@
     if (h.maintenance) maint = h.maintenance;
     if (h.memory) memory = h.memory;
     if (h.trips) trips = h.trips;
+    if (h.destinations) destinations = h.destinations;
     if (h.wardrobe) wardrobe = h.wardrobe;
     if (h.weekly !== undefined) weekly = h.weekly;
     if (h.texts) texts = h.texts;

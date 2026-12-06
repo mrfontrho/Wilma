@@ -5,7 +5,7 @@
  * packing list uses typical weather for the destination and season.
  */
 
-const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places'];
+const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places', 'destinationId'];
 const SEGMENT_COLUMNS = ['id', 'tripId', 'type', 'title', 'provider', 'number', 'confirmation', 'startDate', 'startTime',
   'endDate', 'endTime', 'from', 'to', 'address', 'details', 'sourceRef', 'createdAt'];
 const SEGMENT_TYPES = ['flight', 'hotel', 'car', 'train', 'other'];
@@ -78,7 +78,7 @@ function refreshTrip_(trip, segs) {
   const ends = segs.map(s => s.endDate || s.startDate).filter(Boolean).sort();
   trip.startDate = starts[0] || trip.startDate;
   trip.endDate = ends[ends.length - 1] || trip.endDate;
-  const locked = trip.name && trip.name !== 'Trip' && !/^Trip to /.test(trip.name);   // renamed by the user
+  const locked = (trip.name && trip.name !== 'Trip' && !/^Trip to /.test(trip.name)) || !!trip.destinationId;   // renamed, or named after a saved destination
   if (!locked) {
     const outbound = segs.find(s => s.type === 'flight' || s.type === 'train');
     const hotel = segs.find(s => s.type === 'hotel');
@@ -134,6 +134,10 @@ function addTravelSegment_(seg, sourceRef) {
     address: seg.address || '', details: String(seg.details || '').slice(0, 500), sourceRef: sourceRef || '', createdAt: nowIso_()
   };
   writeRow_(segmentsSheet_(), SEGMENT_COLUMNS, segment);
+  if (!trip.destinationId) {
+    const d = safe_(() => destinationForTrip_(trip.segments.concat([segment])), null);
+    if (d) applyDestination_(trip, d);
+  }
   refreshTrip_(trip, trip.segments.concat([segment]));
   saveTrip_(trip);
   log_('wilma', 'travel', segment.id, segment.title);
@@ -406,6 +410,8 @@ function tripPlaces_(trip, events) {
     seen[k] = true;
     out.push(Object.assign({ source: 'auto' }, p, { query: q }));
   };
+  const dest = trip.destinationId ? readDestinations_().find(d => d.id === trip.destinationId) : null;
+  if (dest) add({ kind: 'destination', label: 'Destination · ' + dest.name, query: dest.address || dest.name, destinationId: dest.id });
   const segs = (trip.segments || []).slice().sort((a, b) => (a.startDate + (a.startTime || '') < b.startDate + (b.startTime || '') ? -1 : 1));
   const legs = segs.filter(s => s.type === 'flight' || s.type === 'train');
   const term = (code, type) => {
@@ -449,4 +455,92 @@ function deleteTripPlace_(tripId, placeId) {
   trip.places = (trip.places || []).filter(p => p.id !== placeId);
   saveTrip_(trip);
   return trip.places;
+}
+
+// ---------------------------------------------------------------------------
+// Saved destinations: the places you travel to (an office, plant, client site, family's house) — not hotels,
+// airports or rental counters. Assign one to a trip; trips into its usual airport get it automatically.
+// ---------------------------------------------------------------------------
+
+const DEST_COLUMNS = ['id', 'name', 'address', 'airport', 'kind', 'notes', 'timesUsed', 'lastUsed', 'createdAt', 'updatedAt'];
+
+function destinationsSheet_() { return trackedSheet_('Destinations', DEST_COLUMNS); }
+
+function readDestinations_() {
+  return rows_(destinationsSheet_()).map(d => {
+    d.timesUsed = Number(d.timesUsed) || 0;
+    d.lastUsed = d.lastUsed ? cleanDate_(d.lastUsed) : '';
+    d.airport = String(d.airport || '').toUpperCase();
+    return d;
+  });
+}
+
+function saveDestination_(d) {
+  d = d || {};
+  const name = String(d.name || '').trim().slice(0, 80);
+  if (!name) throw new Error('Give the destination a name');
+  const all = readDestinations_();
+  let rec = d.id ? all.find(x => x.id === d.id) : all.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (d.id && !rec) throw new Error('That destination no longer exists.');
+  rec = rec || { id: 'd' + Utilities.getUuid().slice(0, 7), timesUsed: 0, lastUsed: '', createdAt: nowIso_() };
+  Object.assign(rec, {
+    name: name, address: String(d.address || '').trim().slice(0, 300),
+    airport: String(d.airport || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4),
+    kind: d.kind === 'personal' ? 'personal' : 'work', notes: String(d.notes || '').trim().slice(0, 500), updatedAt: nowIso_()
+  });
+  writeRow_(destinationsSheet_(), DEST_COLUMNS, rec);
+  log_('me', 'destination', rec.id, rec.name);
+  return rec;
+}
+
+/** Deletes a saved destination; trips that used it keep their bookings and just lose the link. */
+function deleteDestination_(id) {
+  const rec = readDestinations_().find(x => x.id === id);
+  if (!rec) throw new Error('That destination no longer exists.');
+  readTrips_().filter(t => t.destinationId === id).forEach(t => { t.destinationId = ''; saveTrip_(t); });
+  destinationsSheet_().deleteRow(rec._row);
+}
+
+function applyDestination_(trip, d) {
+  trip.destinationId = d.id;
+  trip.destination = d.name;
+  if (!trip.name || trip.name === 'Trip' || /^Trip to /.test(trip.name)) trip.name = 'Trip to ' + d.name;
+  if (!trip.purpose && d.kind === 'work') trip.purpose = 'work';
+  const sh = destinationsSheet_();
+  const cur = readDestinations_().find(x => x.id === d.id);
+  if (cur) { cur.timesUsed = (cur.timesUsed || 0) + 1; cur.lastUsed = trip.startDate || today_(); writeRow_(sh, DEST_COLUMNS, cur); }
+}
+
+/** Assigns (or with an empty id, removes) a trip's saved destination. */
+function setTripDestination_(tripId, destId) {
+  const trip = readTrips_().find(t => t.id === tripId);
+  if (!trip) throw new Error('Trip not found');
+  if (!destId) {
+    trip.destinationId = '';
+    if (/^Trip to /.test(trip.name)) { trip.name = 'Trip'; trip.destination = ''; refreshTrip_(trip, trip.segments); }
+  } else {
+    const d = readDestinations_().find(x => x.id === destId);
+    if (!d) throw new Error('That destination no longer exists.');
+    if (/^Trip to /.test(trip.name) || trip.name === 'Trip') trip.name = '';   // let it take the destination's name
+    applyDestination_(trip, d);
+  }
+  saveTrip_(trip);
+  return trip;
+}
+
+/** The saved destination for a new trip: the only one whose usual airport is where the trip flies in. */
+function destinationForTrip_(segs) {
+  const legs = segs.filter(s => s.type === 'flight' || s.type === 'train').sort((a, b) => (a.startDate + (a.startTime || '') < b.startDate + (b.startTime || '') ? -1 : 1));
+  const arrive = legs.length ? String(legs[0].to || '').trim().toUpperCase() : '';
+  if (!arrive) return null;
+  const matches = readDestinations_().filter(d => d.airport && d.airport === arrive);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** Saved destinations that could fit a trip (same arrival airport), for one-tap assignment on the board. */
+function destinationSuggestions_(trip, dests) {
+  if (trip.destinationId) return [];
+  const legs = (trip.segments || []).filter(s => s.type === 'flight' || s.type === 'train').sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
+  const arrive = legs.length ? String(legs[0].to || '').toUpperCase() : '';
+  return arrive ? dests.filter(d => d.airport === arrive).map(d => d.id) : [];
 }
