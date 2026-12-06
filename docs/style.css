@@ -560,3 +560,16 @@ section.card + section.card { margin-top: 12px; }
 .chat-day { margin: 10px 0 2px; }
 .reply-tools { display: flex; gap: 6px; margin-top: 6px; }
 .ghost-link { color: var(--accent); font: 600 .74rem var(--font-ui); letter-spacing: .12em; text-transform: uppercase; text-decoration: none; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
+
+/* ---------- Text suggestions ---------- */
+.texts-card { margin-bottom: 12px; border-color: var(--line-strong); }
+.texts-card .b-title { margin-top: 0; }
+.text-sheet { width: min(520px, calc(100vw - 16px)); }
+.text-to { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 5px; }
+.text-to input { margin-top: 0; }
+.text-contact-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: -4px 0 8px; }
+.text-contact-row label { margin: 0; }
+.text-styles { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -2px 0 10px; }
+.text-styles .muted { font-size: .8rem; }
+.text-send { width: 100%; min-height: 46px; font-size: .9rem; }
+.text-sheet textarea, .brain textarea { font: 400 1rem/1.45 var(--font-body); }

@@ -37,6 +37,7 @@ const SOURCES = {
   decision:        { label: 'Decision briefs',    group: 'decisions' },
   packing:         { label: 'Packing lists',      group: 'background' },
   maintenance:     { label: 'Maintenance setup',  group: 'background' },
+  texts:           { label: 'Text suggestions',   group: 'background' },
   test:            { label: 'Tests',              group: 'background' },
   other:           { label: 'Other',              group: 'background' }
 };
@@ -136,7 +137,8 @@ function settings_() {
       quietStart: Number(prop_('QUIET_START', '22')), quietEnd: Number(prop_('QUIET_END', '7')),
       reminderMinutes: Number(prop_('REMINDER_MINUTES', '15')), airportHours: Number(prop_('AIRPORT_HOURS', '2.5')),
       skipPromotions: prop_('SKIP_PROMOTIONS', 'false') === 'true',
-      weeklyEmail: prop_('WEEKLY_EMAIL', 'false') === 'true'
+      weeklyEmail: prop_('WEEKLY_EMAIL', 'false') === 'true',
+      textSuggestions: prop_('TEXT_SUGGESTIONS', 'true') === 'true'
     },
     backup: {
       last: prop_('LAST_BACKUP', ''),
@@ -160,6 +162,7 @@ function saveSettings_(p) {
   if (pr.airportHours !== undefined) props.setProperty('AIRPORT_HOURS', String(Math.min(Math.max(Number(pr.airportHours) || 2.5, 1), 5)));
   if (pr.skipPromotions !== undefined) props.setProperty('SKIP_PROMOTIONS', pr.skipPromotions ? 'true' : 'false');
   if (pr.weeklyEmail !== undefined) props.setProperty('WEEKLY_EMAIL', pr.weeklyEmail ? 'true' : 'false');
+  if (pr.textSuggestions !== undefined) props.setProperty('TEXT_SUGGESTIONS', pr.textSuggestions ? 'true' : 'false');
   if (pr.eveningHour !== undefined && Number(pr.eveningHour) !== eveningHour_()) setEveningHour_(pr.eveningHour);
   if (pr.briefingHour !== undefined && Number(pr.briefingHour) !== Number(prop_('BRIEFING_HOUR', '6'))) {
     const h = clamp(pr.briefingHour, 4, 11);

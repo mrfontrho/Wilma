@@ -185,6 +185,38 @@
     </form>
   </dialog>
 
+  <dialog id="textDialog" class="sheet text-sheet">
+    <form method="dialog" id="textForm">
+      <h3 id="textTitle">Text</h3>
+      <p id="textReason" class="muted"></p>
+      <label>To<div class="text-to">
+        <input name="person" maxlength="80" placeholder="Name">
+        <input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="Phone number">
+      </div></label>
+      <div class="text-contact-row">
+        <button type="button" id="pickContact" class="ghost small" hidden>👤 Choose contact</button>
+        <label class="check"><input type="checkbox" name="remember" checked> Remember this number</label>
+      </div>
+      <label>Message<textarea name="draft" rows="4" maxlength="600"></textarea></label>
+      <div class="text-styles">
+        <span class="muted">Rewrite:</span>
+        <button type="button" class="chip" data-style="shorter">Shorter</button>
+        <button type="button" class="chip" data-style="warmer">Warmer</button>
+        <button type="button" class="chip" data-style="funnier">Funnier</button>
+        <button type="button" class="chip" data-style="formal">More formal</button>
+      </div>
+      <p id="textError" class="error" hidden></p>
+      <button type="button" id="textSend" class="primary text-send">📱 Send via Messages</button>
+      <div class="sheet-actions">
+        <button type="button" id="textShare" class="ghost small">Share…</button>
+        <button type="button" id="textCopy" class="ghost small">Copy</button>
+        <span class="spacer"></span>
+        <button type="button" id="textLater" class="ghost small">In 1 hour</button>
+        <button type="button" id="textDismiss" class="ghost small">Dismiss</button>
+      </div>
+    </form>
+  </dialog>
+
   <template id="taskTpl">
     <article class="task card">
       <button class="check-btn" aria-label="Mark done"></button>

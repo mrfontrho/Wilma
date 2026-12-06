@@ -41,6 +41,13 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 - Every Sunday Wilma copies Tasks, Memory, Wardrobe, Trips and Decisions into dated tabs of a **"Wilma — Backups"** spreadsheet in her Drive, keeping 6 weeks (link and last backup date in ⚙ Settings). To restore, copy the rows you need back into the main data sheet.
 - The status light warns if Wilma loses access to your calendar (for example if sharing was removed), since events would then stop reaching Skylight. Wilma can't see inside Skylight itself; if events don't appear on the frame while the light is normal, re-select the calendar in the Skylight app's sync settings.
 
+## 💬 Text suggestions
+When a task or reminder involves someone you'd normally text (birthday or anniversary wishes, a thank-you after dinner, congratulations, checking in, confirming plans, good luck), Wilma drafts the message in your voice and sends you a push notification at a socially sensible time (birthdays mid-morning on the day, thank-yous the next morning, confirmations the afternoon before; never in quiet hours).
+- Tap the notification (or **Open** on the Today screen's "Texts to send" card, or **💬 Text …** on the task) to see the draft. Edit it, or tap **Shorter / Warmer / Funnier / More formal**.
+- **📱 Send via Messages** opens your texting app with the number and message filled in; you just press send. Wilma marks it sent and completes the related task (Undo available). **Share…** sends it via WhatsApp or another app; **In 1 hour** reminds you later; **Dismiss** drops it.
+- **Contacts:** tap **👤 Choose contact** to pick from your phone's contacts (only that one number is shared with Wilma), or type the number. With "Remember this number" ticked, Wilma fills it in next time. Numbers live in the "Contacts" tab of Wilma's data sheet.
+- Turn it off in ⚙ Settings → "Suggest texts to send". Each check costs about 1–2¢ (on the Balanced model) and runs only when new tasks or birthdays come up.
+
 ## Quick gestures
 - **Swipe a task right** to complete it, **left** to snooze it until tomorrow.
 - **Undo** appears for a few seconds after completing, snoozing or deleting a task, or deleting an event.

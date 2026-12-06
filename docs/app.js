@@ -32,6 +32,7 @@
   let manualSource = '';
   let settingsData = null;  // usage, models, schedule prefs
   let weekly;               // latest weekly review (undefined = not loaded)
+  let texts = [];           // pending text suggestions
   let searchQ = '', searchRemote = null, searchTimer = null;
   let calMode = store.get('calMode') || 'list', calMonth = '', monthEvents = {}, calDay = '';    // 'maintenance' when the manual form is opened from Maintenance
   let today = localDate(new Date());
@@ -374,6 +375,8 @@
     if (!done) enableSwipe(el, t);
     const actions = $('.task-actions', el);
     if (!done && t.needsDecision) actions.append(button('🧭 Decide', () => openDecision(t), 'primary'));
+    const draftFor = !done && texts.find(x => x.taskId === t.id);
+    if (draftFor) actions.append(button('💬 Text ' + draftFor.person, () => openText(draftFor), 'primary'));
     if (!done) {
       actions.append(button(t.focus ? '☆ Unfocus' : '★ Focus', () =>
         act('update', t.id, { focus: !t.focus }, t.focus ? 'Removed from Today.' : 'Added to Today.')));
@@ -445,6 +448,7 @@
       renderHome(list, { todayList, upcoming, waiting });
     } else if (tab === 'today') {
       if (events === null) loadEvents();
+      textsCard(list);
       briefingCard(list);
       const todays = (events || []).filter(e => e.date === today);
       if (todays.length) eventsCard(list, todays, 'Schedule');
@@ -1548,6 +1552,120 @@
     });
   }
 
+  // ---------- Text suggestions ----------
+  const tdlg = $('#textDialog');
+  const tf = $('#textForm').elements;
+  let curText = null;
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  function textsCard(list) {
+    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const due = texts.filter(x => x.status === 'notified' || (x.sendAt && x.sendAt <= nowLocal));
+    const later = texts.filter(x => due.indexOf(x) < 0 && x.sendAt && x.sendAt.slice(0, 10) === today);
+    if (!due.length && !later.length) return;
+    const c = elx('section', 'card texts-card');
+    c.append(elx('h3', 'b-title', '💬 Texts to send'));
+    due.concat(later).forEach(x => {
+      const row = elx('div', 'mem-row');
+      const t = elx('div', 'mem-text');
+      t.append(elx('div', 'wd-name', x.person + (x.reason ? ' · ' + x.reason : '')));
+      t.append(elx('div', 'muted set-hint', (due.indexOf(x) >= 0 ? 'Now' : 'At ' + new Date(x.sendAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + ' · ' + x.draft));
+      row.append(t, button('Open', () => openText(x), due.indexOf(x) >= 0 ? 'primary small' : 'ghost small'));
+      c.append(row);
+    });
+    list.append(c);
+  }
+  async function openTextById(id) {
+    let x = texts.find(t => t.id === id);
+    if (!x) { try { x = (await api('text', { id })).text; } catch (err) { return showStatus(err.message, true); } }
+    openText(x);
+  }
+  function openText(x) {
+    curText = Object.assign({}, x);
+    $('#textTitle').textContent = 'Text ' + (x.person || '');
+    $('#textReason').textContent = (x.reason || '') + (x.sendAt ? ' · suggested for ' + new Date(x.sendAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+    tf.person.value = x.person || ''; tf.phone.value = x.phone || ''; tf.draft.value = x.draft || '';
+    tf.remember.checked = !x.phone;
+    $('#textError').hidden = true;
+    $('#pickContact').hidden = !('contacts' in navigator && 'select' in navigator.contacts);
+    $('#textShare').hidden = !navigator.share;
+    if (tdlg.showModal) tdlg.showModal(); else tdlg.setAttribute('open', '');
+  }
+  const closeText = () => { if (tdlg.close) tdlg.close(); else tdlg.removeAttribute('open'); };
+  const textErr = (m) => { $('#textError').textContent = m; $('#textError').hidden = false; };
+  $('#pickContact').addEventListener('click', async () => {
+    try {
+      const picked = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+      if (!picked || !picked.length) return;
+      const c = picked[0];
+      if (c.tel && c.tel.length) tf.phone.value = c.tel[0];
+      if (c.name && c.name.length && !tf.person.value) tf.person.value = c.name[0];
+      tf.remember.checked = true;
+    } catch (err) { textErr('Could not open contacts: ' + err.message); }
+  });
+  document.querySelectorAll('.text-styles [data-style]').forEach(b => b.addEventListener('click', async () => {
+    if (!curText) return;
+    const label = b.textContent; b.disabled = true; b.textContent = '…';
+    try {
+      if (tf.draft.value !== curText.draft) await api('textUpdate', { id: curText.id, draft: tf.draft.value });
+      const r2 = await api('textRewrite', { id: curText.id, style: b.dataset.style });
+      tf.draft.value = r2.text.draft; curText.draft = r2.text.draft;
+    } catch (err) { textErr(err.message); }
+    b.disabled = false; b.textContent = label;
+  }));
+  async function persistTextEdits() {
+    const phone = tf.phone.value.trim(), person = tf.person.value.trim();
+    if (tf.remember.checked && phone && person) { try { await api('contactSave', { name: person, phone }); } catch (e) { /* not fatal */ } }
+    return { person, phone, draft: tf.draft.value.trim() };
+  }
+  $('#textSend').addEventListener('click', async () => {
+    if (!curText) return;
+    const v = { person: tf.person.value.trim(), phone: tf.phone.value.trim(), draft: tf.draft.value.trim() };
+    if (!v.draft) return textErr('Write a message first.');
+    // Open Messages right away (inside the tap) so the phone allows it, then save in the background
+    const href = 'sms:' + v.phone.replace(/[^\d+]/g, '') + (isIOS ? '&' : '?') + 'body=' + encodeURIComponent(v.draft);
+    window.location.href = href;
+    const x = curText; closeText();
+    try {
+      await persistTextEdits();
+      await api('textUpdate', { id: x.id, person: v.person, phone: v.phone, draft: v.draft, status: 'sent' });
+      texts = texts.filter(t => t.id !== x.id);
+      const task = x.taskId && tasks.find(t => t.id === x.taskId && t.status !== 'done');
+      if (task) await api('complete', { id: task.id });
+      render();
+      showUndo('Marked as sent' + (task ? ' and task completed' : '') + '.', async () => {
+        await api('textUpdate', { id: x.id, snoozeMinutes: 1 });   // back to scheduled
+        if (task) await api('reopen', { id: task.id });
+        texts.push(Object.assign({}, x, { status: 'scheduled' })); render();
+      });
+      load();
+    } catch (err) { showStatus(err.message, true); }
+  });
+  $('#textShare').addEventListener('click', async () => {
+    try { await navigator.share({ text: tf.draft.value }); await persistTextEdits(); }
+    catch (err) { if (err.name !== 'AbortError') textErr(err.message); }
+  });
+  $('#textCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(tf.draft.value); showStatus('Copied.'); } catch (err) { textErr('Copy failed: ' + err.message); }
+  });
+  $('#textLater').addEventListener('click', async () => {
+    if (!curText) return;
+    try {
+      const v = await persistTextEdits();
+      const r2 = await api('textUpdate', { id: curText.id, person: v.person, phone: v.phone, draft: v.draft, snoozeMinutes: 60 });
+      texts = texts.map(t => (t.id === curText.id ? r2.text : t));
+      closeText(); render(); showStatus('Wilma will remind you in an hour.');
+    } catch (err) { textErr(err.message); }
+  });
+  $('#textDismiss').addEventListener('click', async () => {
+    if (!curText) return;
+    const x = curText;
+    try {
+      await api('textUpdate', { id: x.id, status: 'dismissed' });
+      texts = texts.filter(t => t.id !== x.id); closeText(); render();
+      showUndo('Text suggestion dismissed.', async () => { await api('textUpdate', { id: x.id, snoozeMinutes: 1 }); texts.push(x); render(); });
+    } catch (err) { textErr(err.message); }
+  });
+
   // ---------- Settings: usage & costs, models, schedule ----------
   const MODEL_LABEL = { 'claude-opus-5-5': 'Best · Opus 5.5', 'claude-sonnet-5-5': 'Balanced · Sonnet 5.5 (≈½ cost)', 'claude-haiku-5-5': 'Economy · Haiku 5.5 (≈¹⁄₄₀ cost)' };
   const MODEL_FACTOR = { 'claude-opus-5-5': 1, 'claude-sonnet-5-5': 0.5, 'claude-haiku-5-5': 0.025 };
@@ -1657,6 +1775,9 @@
     const we = el('input'); we.type = 'checkbox'; we.checked = !!pr.weeklyEmail;
     we.addEventListener('change', () => saveSettings({ prefs: { weeklyEmail: we.checked } }, we.checked ? 'Week ahead will also be emailed.' : 'Week ahead: app only.'));
     sc.append(settingRow('Also email the Week ahead', we, 'It always appears in the app on Sunday afternoon.'));
+    const tsug = el('input'); tsug.type = 'checkbox'; tsug.checked = pr.textSuggestions !== false;
+    tsug.addEventListener('change', () => saveSettings({ prefs: { textSuggestions: tsug.checked } }, tsug.checked ? 'Text suggestions on.' : 'Text suggestions off.'));
+    sc.append(settingRow('Suggest texts to send', tsug, 'Birthday wishes, thank-yous, check-ins… drafted and sent to you as a notification at the right time.'));
     const ts = el('select');
     [['1', 'Normal'], ['1.12', 'Large'], ['1.25', 'Extra large']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; ts.append(o); });
     ts.value = store.get('textScale') || '1';
@@ -2410,6 +2531,7 @@
     if (h.trips) trips = h.trips;
     if (h.wardrobe) wardrobe = h.wardrobe;
     if (h.weekly !== undefined) weekly = h.weekly;
+    if (h.texts) texts = h.texts;
   }
   async function loadHome() {
     $('#refreshBtn').classList.add('spin');
@@ -2435,6 +2557,7 @@
     const deepLink = params.get('tab');
     if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
     if (params.get('shared')) loadShared();
+    if (params.get('text')) setTimeout(() => openTextById(params.get('text')), 400);
     if (params.get('ask')) setTimeout(() => { askInput.focus(); askInput.scrollIntoView({ block: 'center' }); }, 300);
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
     if (deepLink && VIEWS[deepLink] && deepLink !== 'home') {

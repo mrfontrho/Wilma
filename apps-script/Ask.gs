@@ -217,6 +217,8 @@ function askSystem_() {
     '- A message starting "BRAIN DUMP:" is a stream of thoughts: capture every actionable item as tasks (with sensible due dates),',
     '  dated items as events, facts as memories. Do not ask questions; reply with a short list of what you captured.',
     '- "When did I last...?" questions: answer from MAINTENANCE LOG and completed tasks.',
+    '- If the user asks you to text/message someone, add a task like "Text Sam happy birthday" with the right due date;',
+    '  Wilma then drafts the message and notifies them at a suitable time to send it.',
     '- Clothing/comfort preferences ("I run cold") go through clothing_preference. For "what should I wear" use WEATHER TODAY.',
     '- Travel bookings go through add_travel (not add_event). Facts to keep go through remember; check MEMORY first to update',
     '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',

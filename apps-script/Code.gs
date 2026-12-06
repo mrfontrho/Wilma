@@ -356,6 +356,7 @@ function systemPrompt_() {
 function processInbox() {
   try { ensureTriggers_(); } catch (e) { /* not fatal */ }
   runJob_('processInbox', processInbox_);
+  try { textScan_(); } catch (e) { log_('wilma', 'error', '', 'Text suggestions: ' + e.message); }
   try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
 }
 
@@ -906,6 +907,18 @@ function handle_(p) {
         return json_(Object.assign({ ok: true }, search_(p.q)));
       case 'eventsRange':
         return json_({ ok: true, events: eventsRange_(p.from, p.to) });
+      case 'texts':
+        return json_({ ok: true, texts: pendingTexts_() });
+      case 'text': {
+        const t = readTexts_().find(x => x.id === p.id); if (t) delete t._row;
+        return json_(t ? { ok: true, text: t } : { ok: false, error: 'That text suggestion is no longer available' });
+      }
+      case 'textUpdate':
+        return json_({ ok: true, text: updateText_(p) });
+      case 'textRewrite':
+        return json_({ ok: true, text: rewriteText_(p.id, p.style) });
+      case 'contactSave':
+        return json_({ ok: true, contact: saveContact_(p.name, p.phone) });
       case 'settings':
         return json_(Object.assign({ ok: true }, settings_()));
       case 'settingsSave':
@@ -1044,7 +1057,8 @@ function homeData_() {
     memory: safe_(() => ({ items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60) }), null),
     trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); return t; }), null),
     wardrobe: safe_(() => readWardrobe_().map(strip), null),
-    weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null)
+    weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null),
+    texts: safe_(pendingTexts_, [])
   };
 }
 
