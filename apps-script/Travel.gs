@@ -143,7 +143,7 @@ function addTravelSegment_(seg, sourceRef) {
   log_('wilma', 'travel', segment.id, segment.title);
 
   // Calendar entry for the booking (deduplicated by addCalendarEvent_)
-  try { addSegmentEvent_(segment, trip.name, sourceRef); } catch (e) { /* calendar issues shouldn't lose the booking */ }
+  try { if (auto_('travelCalendar')) addSegmentEvent_(segment, trip.name, sourceRef); } catch (e) { /* calendar issues shouldn't lose the booking */ }
   trip.segments = trip.segments.concat([segment]);
   try { travelPrep_(trip); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
   return { trip: trip, segment: segment, duplicate: false };
@@ -333,13 +333,13 @@ function travelDaily_() {
   upcomingTrips_().forEach(t => {
     try { travelPrep_(t); } catch (e) { /* not fatal */ }   // once per leg; recorded on the trip
     const d = daysUntil_(today, t.startDate);
-    if (d >= 0 && d <= 7 && !t.packing) {
+    if (d >= 0 && d <= 7 && !t.packing && auto_('travelPacking')) {
       try {
         buildPacking_(t);
         notify_('🧳 Packing list ready', t.name + ' starts ' + fmt_(new Date(t.startDate + 'T12:00:00'), 'EEE MMM d'), { url: './?tab=trips', tag: 'trip-' + t.id });
       } catch (e) { log_('wilma', 'error', '', 'Packing list: ' + e.message); }
     }
-    if (d === 3) {
+    if (d === 3 && auto_('travelHeadsup')) {
       notify_('🧳 ' + t.name + ' in 3 days', t.segments.length + ' booking' + (t.segments.length === 1 ? '' : 's') +
         ' saved. Check your packing list.', { url: './?tab=trips', tag: 'trip-' + t.id });
     }
@@ -356,14 +356,14 @@ function travelReminders_(reminded) {
     const dep = at_(dt, s.startTime).getTime();   // as printed; assumes your home time zone
     const hoursTo = (dep - now) / 3600000;
     const checkKey = 'checkin|' + s.id, leaveKey = 'leave|' + s.id;
-    if (s.type === 'flight' && hoursTo <= 24 && hoursTo > 23.4 && !reminded[checkKey]) {
+    if (s.type === 'flight' && hoursTo <= 24 && hoursTo > 23.4 && !reminded[checkKey] && auto_('travelCheckin')) {
       reminded[checkKey] = now;
       notify_('✈️ Check in now: ' + s.title, 'Departs ' + fmt_(new Date(dep), 'EEE h:mm a') + (s.confirmation ? ' · Conf ' + s.confirmation : ''),
         { url: './?tab=trips', tag: 'checkin-' + s.id });
     }
     const groundId = t.prep && t.prep['ground-out:' + s.id];
     const groundKey = 'ground|' + s.id;
-    if (groundId && hoursTo <= 26 && hoursTo > 23.4 && !reminded[groundKey]) {
+    if (groundId && hoursTo <= 26 && hoursTo > 23.4 && !reminded[groundKey] && auto_('travelGroundPush')) {
       const task = readTasks_().find(x => x.id === groundId);
       if (task && task.status !== 'done') {
         reminded[groundKey] = now;
@@ -371,7 +371,7 @@ function travelReminders_(reminded) {
       }
     }
     const lead = s.type === 'flight' ? airportLead : 0.75;
-    if (hoursTo <= lead + 0.5 && hoursTo > lead && !reminded[leaveKey]) {
+    if (hoursTo <= lead + 0.5 && hoursTo > lead && !reminded[leaveKey] && auto_('travelLeave')) {
       reminded[leaveKey] = now;
       notify_(s.type === 'flight' ? '🚕 Time to head to the airport' : '🚆 Time to head to the station',
         s.title + ' departs ' + fmt_(new Date(dep), 'h:mm a') + (s.from ? ' from ' + s.from : ''), { url: './?tab=trips', tag: 'leave-' + s.id });
@@ -589,7 +589,7 @@ function updateSegment_(id, p) {
   if (trip) { refreshTrip_(trip, trip.segments); saveTrip_(trip); }
   const moved = ['startDate', 'startTime', 'endDate', 'endTime', 'title', 'provider', 'address'].some(k => String(before[k] || '') !== String(seg[k] || ''));
   if (moved) {
-    try { removeSegmentEvent_(before); addSegmentEvent_(seg, trip ? trip.name : 'Trip', seg.sourceRef); } catch (e) { log_('wilma', 'error', '', 'Moving calendar entry: ' + e.message); }
+    try { removeSegmentEvent_(before); if (auto_('travelCalendar')) addSegmentEvent_(seg, trip ? trip.name : 'Trip', seg.sourceRef); } catch (e) { log_('wilma', 'error', '', 'Moving calendar entry: ' + e.message); }
     if (trip) { try { travelPrep_(trip); } catch (e) { /* not fatal */ } }
   }
   log_('me', 'travel-edit', seg.id, seg.title + ' ' + seg.startDate);

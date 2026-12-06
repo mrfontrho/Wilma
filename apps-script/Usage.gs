@@ -222,6 +222,7 @@ function settings_() {
     },
     spend: spendStatus_(),
     workSchedule: safe_(workSchedule_, null),
+    automations: { state: automations_(), list: AUTOMATIONS },
     email: {
       reportTo: addressesIn_(reportTo_()), mine: addressesIn_(prop_('TRUSTED_SENDERS', '')),
       allowed: allowedSenders_(), recent: recentSenders_()
@@ -265,6 +266,7 @@ function saveSettings_(p) {
     const v = String(pr.spendAlert);
     if (v === 'auto' || v === 'off' || (Number(v) > 0 && Number(v) <= 1000)) props.setProperty('SPEND_ALERT', v);
   }
+  if (p.automations) saveAutomations_(p.automations);
   const em = p.email || {};
   if (em.addMine || em.removeMine) {
     editAddressList_('TRUSTED_SENDERS', em.addMine, em.removeMine, false);
@@ -281,4 +283,42 @@ function saveSettings_(p) {
     ensureTriggers_();
   }
   return settings_();
+}
+
+// ---------------------------------------------------------------------------
+// Automatic tasks & alerts: each can be switched off in Settings (AUTOMATIONS, all on by default)
+// ---------------------------------------------------------------------------
+
+const AUTOMATIONS = [
+  { key: 'travelCalendar',   group: 'Travel', label: 'Add bookings to the calendar', hint: 'Flights, hotel check-ins, car pick-ups' },
+  { key: 'travelCheckin',    group: 'Travel', label: 'Check-in reminder', hint: 'Notification 24 hours before each flight' },
+  { key: 'travelLeave',      group: 'Travel', label: 'Time-to-leave alert', hint: 'When to head to the airport or station' },
+  { key: 'travelGroundPush', group: 'Travel', label: 'Ride / parking reminder', hint: 'Notification the day before if the booking task is still open' },
+  { key: 'travelHeadsup',    group: 'Travel', label: 'Trip in 3 days', hint: 'Heads-up notification' },
+  { key: 'travelPacking',    group: 'Travel', label: 'Packing list', hint: 'Built automatically a week before, with a notification' },
+  { key: 'travelPrepTasks',  group: 'Travel', label: 'Other trip prep tasks', hint: 'E.g. check passport, arrange pet care, from booking emails' },
+  { key: 'giftTasks',        group: 'People & dates', label: 'Birthday & anniversary gift tasks', hint: '10 days ahead' },
+  { key: 'dateAlerts',       group: 'People & dates', label: 'Birthday & anniversary notifications', hint: '10 and 3 days ahead, and on the day' },
+  { key: 'renewalTasks',     group: 'People & dates', label: 'Renewal tasks for expiry dates', hint: '60 days ahead (passport, insurance…)' },
+  { key: 'renewalAlerts',    group: 'People & dates', label: 'Expiry notifications', hint: '60 and 14 days ahead, and on the day' },
+  { key: 'otherDateAlerts',  group: 'People & dates', label: 'Other date notifications', hint: 'A week before and on the day' },
+  { key: 'calendarPrep',     group: 'Planning', label: 'Prep tasks from your calendar', hint: 'Agendas, RSVPs, gifts for upcoming events' },
+  { key: 'decisionBriefs',   group: 'Planning', label: 'Automatic decision briefs', hint: 'For decisions due within 5 days' }
+];
+
+function automations_() {
+  let s = {};
+  try { s = JSON.parse(prop_('AUTOMATIONS', '{}')) || {}; } catch (e) { s = {}; }
+  const out = {};
+  AUTOMATIONS.forEach(a => { out[a.key] = s[a.key] !== false; });
+  return out;
+}
+/** Whether an automatic task / alert type is on (default on). */
+function auto_(key) { return automations_()[key] !== false; }
+
+function saveAutomations_(changes) {
+  const cur = automations_();
+  Object.keys(changes || {}).forEach(k => { if (k in cur) cur[k] = !!changes[k]; });
+  scriptProps_().setProperty('AUTOMATIONS', JSON.stringify(cur));
+  return cur;
 }

@@ -219,7 +219,7 @@ function memoryReminders_() {
     if (yearly && (d === 10 || d === 0 || d === 3)) {
       const label = m.kind === 'birthday' ? 'birthday' : 'anniversary';
       const age = !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
-      if (d === 10) {
+      if (d === 10 && auto_('giftTasks')) {
         addTask_({
           title: (m.kind === 'birthday' ? 'Birthday gift / card: ' : 'Anniversary plans: ') + displayName_(m),
           details: label.charAt(0).toUpperCase() + label.slice(1) + ' on ' + when + (age ? ' (turning ' + age + ')' : '') +
@@ -229,24 +229,24 @@ function memoryReminders_() {
         }, 'wilma');
       }
       const Label = label.charAt(0).toUpperCase() + label.slice(1);
-      notify_(d === 0 ? '🎉 ' + Label + ' today: ' + displayName_(m) : '🎁 ' + Label + ' in ' + d + ' days: ' + displayName_(m),
+      if (auto_('dateAlerts')) notify_(d === 0 ? '🎉 ' + Label + ' today: ' + displayName_(m) : '🎁 ' + Label + ' in ' + d + ' days: ' + displayName_(m),
         (age ? 'Turning ' + age + '. ' : '') + (m.detail || ''), { url: './?tab=memory', tag: 'mem-' + m.id });
       sent = true;
     }
     if (m.kind === 'expiry' && (d === 60 || d === 14 || d === 0)) {
-      if (d === 60) {
+      if (d === 60 && auto_('renewalTasks')) {
         addTask_({
           title: 'Renew ' + m.subject, details: 'Expires ' + when + (m.detail ? '. ' + m.detail : ''),
           due: fmt_(new Date(new Date(when + 'T12:00:00').getTime() - 21 * 864e5)), category: 'personal', priority: 'high',
           needsDecision: false, waitingOn: '', source: 'memory'
         }, 'wilma');
       }
-      notify_(d === 0 ? '⚠️ ' + m.subject + ' expires today' : '📄 ' + m.subject + ' expires in ' + d + ' days',
+      if (auto_('renewalAlerts')) notify_(d === 0 ? '⚠️ ' + m.subject + ' expires today' : '📄 ' + m.subject + ' expires in ' + d + ' days',
         m.detail || '', { url: './?tab=memory', tag: 'mem-' + m.id });
       sent = true;
     }
     if (m.kind === 'date' && (d === 7 || d === 0)) {
-      notify_(d === 0 ? '📌 Today: ' + m.subject : '📌 In a week: ' + m.subject, m.detail || '', { url: './?tab=memory', tag: 'mem-' + m.id });
+      if (auto_('otherDateAlerts')) notify_(d === 0 ? '📌 Today: ' + m.subject : '📌 In a week: ' + m.subject, m.detail || '', { url: './?tab=memory', tag: 'mem-' + m.id });
       sent = true;
     }
     if (sent) { m.lastReminded = stamp; writeMemoryRow_(sh, m); }

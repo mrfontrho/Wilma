@@ -1611,10 +1611,32 @@
             maint = null; load(); render();
           } catch (err) { showStatus(err.message, true); }
         }, 'primary small'));
+        tools.append(button('Turn off', () => {
+          if (!confirm('Turn off "' + i.title + '"? It is removed and won\'t come back when your schedule is rebuilt. You can turn it back on below.')) return;
+          maint.items = maint.items.filter(x => x.id !== i.id);
+          maint.excluded = (maint.excluded || []).concat([{ title: i.title, category: i.category, repeat: i.repeat, details: i.details }]);
+          tasks = tasks.filter(t => t.id !== i.id); render();
+          saveInBackground('maintenanceExclude', { id: i.id }, { ok: (r) => { if (r) maint = Object.assign(maint, r); render(); } });
+        }, 'ghost small'));
         row.append(text, tools); card.append(row);
       });
       list.append(card);
     });
+    if ((maint.excluded || []).length) {
+      const d = el('details', 'past-trips');
+      d.append(el('summary', 'group-title', 'Turned off (' + maint.excluded.length + ')'));
+      const c = el('section', 'card');
+      maint.excluded.forEach(x => {
+        const r = el('div', 'mem-row');
+        const t = el('div', 'mem-text'); t.append(el('div', '', x.title), el('div', 'muted small', (x.repeat ? '↻ ' + (x.repeat === 'semiannual' ? 'every 6 months' : x.repeat) : '') + (x.details ? ' · ' + x.details : '')));
+        r.append(t, button('Turn back on', async () => {
+          try { const res = await api('maintenanceInclude', { title: x.title }); maint = Object.assign(maint, res); load(); render(); showStatus('Back on the schedule, first due in two weeks.'); }
+          catch (err) { showStatus(err.message, true); }
+        }, 'ghost small'));
+        c.append(r);
+      });
+      d.append(c); list.append(d);
+    }
     if (maint.log && maint.log.length) {
       const d = el('details', 'past-trips');
       d.append(el('summary', 'group-title', 'History (' + maint.log.length + ')'));
@@ -2057,6 +2079,7 @@
     list.append(cs);
 
     list.append(workScheduleCard());
+    list.append(automationsCard());
     list.append(emailCard());
 
     // Schedule & notifications
@@ -2074,12 +2097,6 @@
     const ap = el('select'); [1.5, 2, 2.5, 3, 3.5].forEach(n => { const o = el('option', '', n + ' hours before'); o.value = n; ap.append(o); }); ap.value = String(pr.airportHours);
     ap.addEventListener('change', () => saveSettings({ prefs: { airportHours: Number(ap.value) } }));
     sc.append(settingRow('Head-to-airport alert', ap));
-    const gr = el('select');
-    [['either', 'Parking or a ride: remind me'], ['rideshare', 'I usually take an Uber/Lyft'], ['parking', 'I usually park'], ['none', 'Don\'t add these tasks']]
-      .forEach(([v, t]) => { const o = el('option', '', t); o.value = v; gr.append(o); });
-    gr.value = pr.travelGround || 'either';
-    gr.addEventListener('change', () => saveSettings({ prefs: { travelGround: gr.value } }, 'Trip prep updated for new trips.'));
-    sc.append(settingRow('Getting to the airport', gr, 'For each trip Wilma adds a task due the day before you leave (and one for the ride home), with a reminder 24 hours ahead.'));
     sc.append(settingRow('Push notifications', button('Manage', () => $('#bellBtn').click(), 'ghost small')));
     const we = el('input'); we.type = 'checkbox'; we.checked = !!pr.weeklyEmail;
     we.addEventListener('change', () => saveSettings({ prefs: { weeklyEmail: we.checked } }, we.checked ? 'Week ahead will also be emailed.' : 'Week ahead: app only.'));
@@ -2126,6 +2143,36 @@
     st.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
     list.append(st);
     list.append(devicesCard());
+  }
+
+  // ---------- Automatic tasks & alerts ----------
+  function automationsCard() {
+    const el = elx;
+    const au = settingsData.automations || { state: {}, list: [] };
+    const card = el('section', 'card'); card.id = 'automationsCard';
+    card.append(el('h3', 'b-title', 'Automatic tasks & alerts'));
+    card.append(el('p', 'muted set-hint', 'Things Wilma adds or sends on her own. Switch off any you don\'t want; it only affects new ones.'));
+    let group = '';
+    au.list.forEach(a => {
+      if (a.group !== group) { group = a.group; card.append(el('div', 'set-sub', group)); }
+      const tog = el('input'); tog.type = 'checkbox'; tog.checked = au.state[a.key] !== false;
+      tog.setAttribute('aria-label', a.label);
+      tog.addEventListener('change', () => {
+        au.state[a.key] = tog.checked;
+        saveInBackground('settingsSave', { automations: { [a.key]: tog.checked } });
+        showStatus(a.label + (tog.checked ? ': on.' : ': off.'));
+      });
+      card.append(settingRow(a.label, tog, a.hint));
+      if (a.key === 'travelCalendar') {
+        const gr = el('select');
+        [['either', 'Parking or a ride'], ['rideshare', 'Uber/Lyft'], ['parking', 'Parking'], ['none', 'Off']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; gr.append(o); });
+        gr.value = (settingsData.prefs && settingsData.prefs.travelGround) || 'either';
+        gr.addEventListener('change', () => saveSettings({ prefs: { travelGround: gr.value } }, 'Ride / parking tasks updated.'));
+        card.append(settingRow('Ride / parking tasks', gr, 'The day before you leave (and for the ride home)'));
+      }
+    });
+    card.append(el('p', 'muted set-hint', 'Recommended maintenance items can be turned off one by one on the Maintenance screen.'));
+    return card;
   }
 
   // ---------- Work schedule ----------

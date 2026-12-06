@@ -602,8 +602,8 @@ function processThread_(thread, msg) {
       'with the date, make sure they match for the right year; never shift a date to "fix" a weekday. Hotel check-out is the endDate.',
       'Travel confirmations and itineraries (flights, hotels, rental cars, trains), forwarded or not, go in "travel": one item per',
       'flight leg / stay / rental — Wilma builds the trip, calendar entries, reminders, packing list and the airport parking/ride tasks',
-      'from them, so do not duplicate them as events or tasks. You may add other genuine prep tasks the booking implies (e.g. "check',
-      'passport expiry" for an international trip, "arrange pet care") with sensible due dates. If the email names a place you',
+      'from them, so do not duplicate them as events or tasks. ' + (auto_('travelPrepTasks') ? 'You may add other genuine prep tasks the booking implies (e.g. "check' : 'Do NOT add any trip prep tasks for bookings (the user turned them off); a booking alone needs no tasks.'),
+      (auto_('travelPrepTasks') ? 'passport expiry" for an international trip, "arrange pet care") with sensible due dates. ' : '') + 'If the email names a place you',
       'will go on the trip (an office, plant, client site, venue) with an address, add it to "travel" as type "other" with that address.',
       '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
       'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
@@ -795,7 +795,7 @@ function deleteEvent_(p) {
 function scanCalendar() {
   runJob_('scanCalendar', () => {
     const errors = [];
-    [memoryReminders_, travelDaily_, decisionsDaily_, scanCalendar_].forEach(fn => { try { fn(); } catch (e) { errors.push(e.message); } });
+    [memoryReminders_, travelDaily_, () => { if (auto_('decisionBriefs')) decisionsDaily_(); }, () => { if (auto_('calendarPrep')) scanCalendar_(); }].forEach(fn => { try { fn(); } catch (e) { errors.push(e.message); } });
     if (errors.length) throw new Error(errors[0]);
   });
 }
@@ -1184,6 +1184,10 @@ function handle_(p) {
         return json_(Object.assign({ ok: true }, decide_(p.id, p.option, p.note)));
       case 'maintenance':
         return json_(Object.assign({ ok: true }, maintenanceSummary_()));
+      case 'maintenanceExclude':
+        excludeMaintenance_(p.id); return json_(Object.assign({ ok: true }, maintenanceSummary_()));
+      case 'maintenanceInclude':
+        includeMaintenance_(p.title); return json_(Object.assign({ ok: true }, maintenanceSummary_()));
       case 'maintenanceSetup':
         return json_(Object.assign({ ok: true }, setupMaintenance_(p.answers)));
       case 'todayLocations':
