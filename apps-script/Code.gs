@@ -919,6 +919,14 @@ function handle_(p) {
         return json_({ ok: true, text: rewriteText_(p.id, p.style) });
       case 'contactSave':
         return json_({ ok: true, contact: saveContact_(p.name, p.phone) });
+      case 'runJob': {
+        // Run a scheduled job right now (from Settings → System status → Retry now) and report the fresh result
+        const jobs = { processInbox: processInbox, scanCalendar: scanCalendar, dailyBriefing: dailyBriefing, eveningPrep: eveningPrep, checkReminders: checkReminders, weeklyReview: weeklyReview };
+        if (!jobs[p.job]) return json_({ ok: false, error: 'Unknown job' });
+        jobs[p.job]();
+        const rec = healthRecord_(p.job);
+        return json_({ ok: true, job: p.job, succeeded: !!rec.lastOk && (!rec.lastError || rec.errorAt < rec.lastOk), error: rec.lastError || '', detail: rec.detail || '', health: healthSummary_() });
+      }
       case 'settings':
         return json_(Object.assign({ ok: true }, settings_()));
       case 'settingsSave':

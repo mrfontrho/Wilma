@@ -1960,6 +1960,19 @@
     else h.issues.forEach(i => {
       st.append(el('p', 'error', i.label + ': ' + i.message));
       if (i.detail && i.detail !== i.message) st.append(el('p', 'muted set-hint', 'Google said: ' + i.detail));
+      else if (i.job !== 'calendar') st.append(el('p', 'muted set-hint', 'Recorded before the latest update (no details saved). Retry to check it now.'));
+      if (i.job && i.job !== 'calendar') {
+        st.append(button('Retry now', async () => {
+          showStatus('Running ' + i.label.toLowerCase() + ' now… this can take up to a minute.');
+          try {
+            const r2 = await api('runJob', { job: i.job });
+            health = r2.health; renderHealth();
+            settingsData.health = r2.health;
+            showStatus(r2.succeeded ? i.label + ' ran successfully. The warning is cleared.' : i.label + ' failed again: ' + (r2.detail || r2.error), !r2.succeeded);
+            render();
+          } catch (err) { showStatus(err.message, true); }
+        }, 'primary small'));
+      }
     });
     const bk = settingsData.backup || {};
     const bl = el('div', 'set-label'); bl.append(el('div', '', 'Weekly backup'), el('div', 'muted set-hint', bk.last ? 'Last backup ' + fmtDate(bk.last) + ' · 6 weeks kept' : 'First backup runs this Sunday'));
