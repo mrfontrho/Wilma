@@ -3042,9 +3042,11 @@
     list.append(card);
   }
 
+  let focusParkTrip = null;   // from the "Parked at the airport?" notification
   function parkingBlock(t) {
     const box = mk('div', 'parking');
     const save = (spot) => {
+      focusParkTrip = null;
       t.parking = spot; t.parkedAt = spot ? new Date().toISOString() : ''; render();
       showStatus(spot ? 'Parking saved: ' + spot + '.' : 'Parking cleared.');
       saveInBackground('tripParking', { id: t.id, spot });
@@ -3068,6 +3070,8 @@
       form.append(inp, b);
       form.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) save(inp.value.trim()); });
       box.append(form);
+      // keep focusing through the first few refreshes after opening from the notification
+      if (focusParkTrip && focusParkTrip.id === t.id && Date.now() < focusParkTrip.until) setTimeout(() => { if (!inp.isConnected) return; box.scrollIntoView({ block: 'center' }); inp.focus(); }, 300);
     }
     return box;
   }
@@ -3829,6 +3833,7 @@
     const deepLink = params.get('tab');
     if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
     if (params.get('email')) scrollToEmail = true;
+    if (params.get('park')) { focusParkTrip = { id: params.get('park'), until: Date.now() + 10000 }; if (!deepLink) setTimeout(() => go('trips'), 0); }
     if (params.get('shared')) loadShared();
     if (params.get('text')) setTimeout(() => openTextById(params.get('text')), 400);
     if (params.get('ask')) setTimeout(() => { askInput.focus(); askInput.scrollIntoView({ block: 'center' }); }, 300);

@@ -346,6 +346,9 @@ function travelDaily_() {
   });
 }
 
+/** Hours before departure to be at the airport (setting) or station. */
+function lead_(s) { return s.type === 'flight' ? Number(prop_('AIRPORT_HOURS', '2.5')) : 0.75; }
+
 /** Every 5 minutes (from checkReminders_): check-in and leave-for-the-airport reminders. */
 function travelReminders_(reminded) {
   const now = Date.now();
@@ -361,13 +364,24 @@ function travelReminders_(reminded) {
       notify_('✈️ Check in now: ' + s.title, 'Departs ' + fmt_(new Date(dep), 'EEE h:mm a') + (s.confirmation ? ' · Conf ' + s.confirmation : ''),
         { url: './?tab=trips', tag: 'checkin-' + s.id });
     }
-    // landing home: remind where the car is
-    if (t.parking && s === t.segments.filter(x => x.type === 'flight' || x.type === 'train').slice(-1)[0] && t.segments.filter(x => x.type === 'flight' || x.type === 'train').length > 1) {
+    const legs = t.segments.filter(x => x.type === 'flight' || x.type === 'train');
+    // outbound: ask where they parked, about 30 minutes after they'd expect to reach the airport
+    if (s === legs[0] && !t.parking && auto_('parkingPrompt') && prop_('TRAVEL_GROUND', 'either') !== 'rideshare') {
+      const ask = dep - (lead_(s) - 0.5) * 3600e3;
+      const askKey = 'parkask|' + s.id;
+      if (now >= ask && now < dep + 3600e3 && !reminded[askKey]) {
+        reminded[askKey] = now;
+        notify_('🅿️ Parked at the airport?', 'Save your spot (e.g. West 5G) so Wilma can remind you when you get back.', { url: './?tab=trips&park=' + t.id, tag: 'parkask-' + t.id });
+      }
+    }
+    // return: the spot, 60 minutes before you'll need the car (about 20 minutes after landing)
+    if (t.parking && legs.length > 1 && s === legs[legs.length - 1] && auto_('parkingReturn')) {
       const arr = s.endTime ? at_(parseDate_(s.endDate || s.startDate), s.endTime).getTime() : dep + 2 * 3600e3;
+      const needed = arr + 20 * 60e3;
       const parkKey = 'park|' + s.id;
-      if (now >= arr - 20 * 60e3 && now <= arr + 3 * 3600e3 && !reminded[parkKey]) {
+      if (now >= needed - 60 * 60e3 && now <= needed + 3 * 3600e3 && !reminded[parkKey]) {
         reminded[parkKey] = now;
-        notify_('🅿️ Your car: ' + t.parking, 'Welcome back. You parked at ' + t.parking + (s.to ? ' (' + s.to + ')' : '') + '.', { url: './?tab=trips', tag: 'park-' + t.id });
+        notify_('🅿️ Your car: ' + t.parking, 'You parked at ' + t.parking + (s.to ? ' (' + s.to + ')' : '') + '. ' + s.title + ' lands ' + fmt_(new Date(arr), 'h:mm a') + '.', { url: './?tab=trips', tag: 'park-' + t.id });
       }
     }
     const groundId = t.prep && t.prep['ground-out:' + s.id];
