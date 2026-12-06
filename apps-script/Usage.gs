@@ -296,6 +296,7 @@ const AUTOMATIONS = [
   { key: 'travelGroundPush', group: 'Travel', label: 'Ride / parking reminder', hint: 'Notification the day before if the booking task is still open' },
   { key: 'parkingPrompt',    group: 'Travel', label: 'Ask where I parked', hint: 'At the airport, if no spot is saved yet' },
   { key: 'parkingReturn',    group: 'Travel', label: 'Parking spot on the way home', hint: '60 minutes before you need the car' },
+  { key: 'rideHome',         group: 'Travel', label: 'Ride-home reminder', hint: 'As your return flight lands, when you took an Uber/Lyft' },
   { key: 'travelHeadsup',    group: 'Travel', label: 'Trip in 3 days', hint: 'Heads-up notification' },
   { key: 'travelPacking',    group: 'Travel', label: 'Packing list', hint: 'Built automatically a week before, with a notification' },
   { key: 'travelPrepTasks',  group: 'Travel', label: 'Other trip prep tasks', hint: 'E.g. check passport, arrange pet care, from booking emails' },

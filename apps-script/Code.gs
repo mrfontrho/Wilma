@@ -1069,7 +1069,7 @@ function handle_(p) {
         return json_({ ok: true, count: revokeDevices_({ id: p.id }) });
       }
       case 'list':
-        return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_() });
+        return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(), groundTasks: safe_(groundTaskIds_, {}) });
       case 'home':
         return json_(Object.assign({ ok: true }, homeData_()));
       case 'weekly': {
@@ -1200,6 +1200,8 @@ function handle_(p) {
         return json_({ ok: true, item: (r => { delete r._row; return r; })(saveWardrobeItem_(p.item || {}, 'me')) });
       case 'wardrobeDelete':
         deleteWardrobeItem_(p.id); return json_({ ok: true });
+      case 'tripGround':
+        return json_({ ok: true, ground: setTripGround_(p).ground });
       case 'tripParking':
         return json_({ ok: true, parking: setTripParking_(p.id, p.spot).parking });
       case 'tripPurpose':
@@ -1292,7 +1294,7 @@ function homeData_() {
     weather.fromHome = true;
   } catch (e) { weather = { error: friendlyError_(e.message) }; }
   return {
-    tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(),
+    tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(), groundTasks: safe_(groundTaskIds_, {}),
     briefing: latestBriefing_(),
     events: homeEvents,
     weather: weather,

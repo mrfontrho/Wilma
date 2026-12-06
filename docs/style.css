@@ -993,3 +993,9 @@ body.wl-open { overflow: hidden; }
 .parking-spot { font-family: var(--font-mono, monospace); font-size: 1.25rem; letter-spacing: .06em; color: var(--accent); }
 .parking-add { display: flex; gap: 8px; }
 .parking-add input { flex: 1; min-width: 0; }
+
+/* "How are you getting to the airport?" */
+.ground-dlg { border: 1px solid var(--line-strong); border-radius: 12px; background: #0a1119; color: inherit; padding: 0; max-width: 360px; width: calc(100% - 32px); }
+.ground-dlg::backdrop { background: rgba(0, 0, 0, .6); }
+.ground-box { display: grid; gap: 8px; padding: 18px; }
+.ground-opt { text-align: left; padding: 12px 14px; font-size: 1rem; text-transform: none; letter-spacing: 0; }

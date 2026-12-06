@@ -5,7 +5,7 @@
  * packing list uses typical weather for the destination and season.
  */
 
-const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places', 'destinationId', 'parking', 'parkedAt'];
+const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places', 'destinationId', 'parking', 'parkedAt', 'ground'];
 const SEGMENT_COLUMNS = ['id', 'tripId', 'type', 'title', 'provider', 'number', 'confirmation', 'startDate', 'startTime',
   'endDate', 'endTime', 'from', 'to', 'address', 'details', 'sourceRef', 'createdAt'];
 const SEGMENT_TYPES = ['flight', 'hotel', 'car', 'train', 'other'];
@@ -204,19 +204,23 @@ function travelPrep_(trip) {
   };
   const outDue = out.startDate > today_() ? dayBefore(out.startDate) : today_();
   const trip_ = out.title + ' departs ' + timeTxt(out) + (out.from ? ' from ' + out.from : '') + '.';
-  if (pref === 'parking') {
+  const home = back ? ' Home: ' + back.title + ' lands ' + fmt_(new Date((back.endDate || back.startDate) + 'T12:00:00'), 'EEE MMM d') + (back.endTime ? ' at ' + fmtHM_(back.endTime) : '') + '.' : '';
+  // One task per trip for getting to and from the airport; when it's checked off the board asks which you chose
+  // (trip.ground), which decides the parking prompts and ride-home reminder.
+  const choice = trip.ground || (pref === 'parking' ? 'parking' : pref === 'rideshare' ? 'rideshare' : '');
+  if (choice === 'parking') {
     add('ground-out:' + out.id, { title: 'Book ' + place + ' parking at ' + station(out), due: outDue,
       details: trip_ + ' Park ' + out.startDate + (back ? ' to ' + (back.endDate || back.startDate) : '') + '; booking a day ahead is usually cheaper.' + leaveBy(out) });
-  } else if (pref === 'rideshare') {
-    add('ground-out:' + out.id, { title: 'Reserve an Uber/Lyft to ' + station(out), due: outDue, details: trip_ + leaveBy(out) });
+  } else if (choice === 'rideshare') {
+    add('ground-out:' + out.id, { title: 'Reserve an Uber/Lyft to ' + station(out), due: outDue, details: trip_ + leaveBy(out) + home + (back ? ' Wilma reminds you to book the ride home as you land.' : '') });
   } else {
-    add('ground-out:' + out.id, { title: 'Book ' + place + ' parking or reserve a ride to ' + station(out), due: outDue,
-      details: trip_ + leaveBy(out) + (back ? ' If you take a ride, also book one home for when ' + back.title + ' arrives (' + (back.endDate || back.startDate) + (back.endTime ? ' ' + back.endTime : '') + ').' : '') });
+    add('ground-out:' + out.id, { title: 'Book ' + place + ' parking or a ride to ' + station(out), due: outDue, details: trip_ + leaveBy(out) + home });
   }
-  if (back && pref !== 'parking' && back.startDate >= today_()) {
-    const arrive = back.to || ('the ' + place);
-    add('ground-back:' + back.id, { title: (pref === 'rideshare' ? 'Reserve an Uber/Lyft home from ' : 'Arrange a ride home from ') + arrive, due: dayBefore(back.startDate),
-      details: back.title + ' arrives ' + (back.endDate || back.startDate) + (back.endTime ? ' at ' + back.endTime : '') + '. Skip this if you parked.' });
+  // trips from before this change may still have a separate ride-home task: fold it into the one above
+  if (back && trip.prep['ground-back:' + back.id] && trip.prep['ground-back:' + back.id] !== 'merged') {
+    const old = readTasks_().find(x => x.id === trip.prep['ground-back:' + back.id]);
+    if (old && old.status !== 'done') safe_(() => mutate_({ action: 'delete', id: old.id }), null);
+    trip.prep['ground-back:' + back.id] = 'merged';
   }
   if (made.length || Object.keys(trip.prep).length) saveTrip_(trip);
   return made;
@@ -366,7 +370,8 @@ function travelReminders_(reminded) {
     }
     const legs = t.segments.filter(x => x.type === 'flight' || x.type === 'train');
     // outbound: ask where they parked, about 30 minutes after they'd expect to reach the airport
-    if (s === legs[0] && !t.parking && auto_('parkingPrompt') && prop_('TRAVEL_GROUND', 'either') !== 'rideshare') {
+    const parkingTrip = t.ground ? t.ground === 'parking' : prop_('TRAVEL_GROUND', 'either') !== 'rideshare';
+    if (s === legs[0] && !t.parking && auto_('parkingPrompt') && parkingTrip) {
       const ask = dep - (lead_(s) - 0.5) * 3600e3;
       const askKey = 'parkask|' + s.id;
       if (now >= ask && now < dep + 3600e3 && !reminded[askKey]) {
@@ -375,7 +380,15 @@ function travelReminders_(reminded) {
       }
     }
     // return: the spot, 60 minutes before you'll need the car (about 20 minutes after landing)
-    if (t.parking && legs.length > 1 && s === legs[legs.length - 1] && auto_('parkingReturn')) {
+    if (t.ground === 'rideshare' && legs.length > 1 && s === legs[legs.length - 1] && auto_('rideHome')) {
+      const arr = s.endTime ? at_(parseDate_(s.endDate || s.startDate), s.endTime).getTime() : dep + 2 * 3600e3;
+      const rideKey = 'ridehome|' + s.id;
+      if (now >= arr - 15 * 60e3 && now <= arr + 2 * 3600e3 && !reminded[rideKey]) {
+        reminded[rideKey] = now;
+        notify_('🚕 Landing soon: book your ride home', s.title + ' lands ' + fmt_(new Date(arr), 'h:mm a') + (s.to ? ' at ' + s.to : '') + '.', { url: './?tab=trips', tag: 'ride-' + t.id });
+      }
+    }
+    if (t.parking && t.ground !== 'rideshare' && t.ground !== 'dropoff' && legs.length > 1 && s === legs[legs.length - 1] && auto_('parkingReturn')) {
       const arr = s.endTime ? at_(parseDate_(s.endDate || s.startDate), s.endTime).getTime() : dep + 2 * 3600e3;
       const needed = arr + 20 * 60e3;
       const parkKey = 'park|' + s.id;
@@ -635,7 +648,32 @@ function setTripParking_(tripId, spot) {
   if (!trip) throw new Error('No upcoming trip to save the parking spot on.');
   trip.parking = String(spot || '').trim().slice(0, 60);
   trip.parkedAt = trip.parking ? nowIso_() : '';
+  if (trip.parking) trip.ground = 'parking';   // saving a spot means they parked
   saveTrip_(trip);
   log_('me', 'parking', trip.id, trip.parking || '(cleared)');
   return trip;
+}
+
+// ---------------------------------------------------------------------------
+// How you're getting to the airport (asked when the parking / ride task is checked off)
+// ---------------------------------------------------------------------------
+
+const GROUND_CHOICES = ['parking', 'rideshare', 'dropoff', 'other'];
+
+/** Records how the user is getting to the airport for a trip, by trip id or by its parking/ride task's id. */
+function setTripGround_(p) {
+  const trips = readTrips_();
+  const trip = p.id ? trips.find(t => t.id === p.id) : trips.find(t => Object.keys(t.prep || {}).some(k => /^ground-out:/.test(k) && t.prep[k] === p.taskId));
+  if (!trip) throw new Error('Trip not found');
+  trip.ground = GROUND_CHOICES.indexOf(p.choice) >= 0 ? p.choice : '';
+  saveTrip_(trip);
+  log_('me', 'trip-ground', trip.id, trip.ground || '(not set)');
+  return trip;
+}
+
+/** Whether the parking task belongs to a trip (so the board can ask how you're getting there when it's done). */
+function groundTaskIds_() {
+  const ids = {};
+  upcomingTrips_().forEach(t => Object.keys(t.prep || {}).forEach(k => { if (/^ground-out:/.test(k) && t.prep[k] && t.prep[k] !== 'skipped') ids[t.prep[k]] = t.id; }));
+  return ids;
 }

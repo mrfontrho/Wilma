@@ -156,7 +156,7 @@
   async function load() {
     try {
       const data = await api('list');
-      tasks = data.tasks; today = data.today || today;
+      tasks = data.tasks; today = data.today || today; if (data.groundTasks) groundTasks = data.groundTasks;
       if (data.health) { health = data.health; renderHealth(); }
       render();
     } catch (err) {
@@ -256,7 +256,34 @@
     else if (t && action === 'update') Object.assign(t, extra);
   }
 
+  // ---------- "How are you getting to the airport?" when the trip's parking / ride task is checked off ----------
+  let groundTasks = {};   // task id → trip id
+  function askGroundChoice(task) {
+    return new Promise((resolve) => {
+      const dlg = document.createElement('dialog'); dlg.className = 'ground-dlg';
+      const box = elx('div', 'ground-box');
+      box.append(elx('h3', 'b-title', 'How are you getting to the airport?'));
+      box.append(elx('p', 'muted small', 'Wilma uses this for the rest of the trip: parking means a "where did you park?" prompt and your spot on the way home; a ride means a reminder to book the ride home as you land.'));
+      const opts = [['parking', '🅿️  I\'m parking'], ['rideshare', '🚕  Uber / Lyft'], ['dropoff', '🚗  Someone\'s driving me'], ['other', 'Something else']];
+      opts.forEach(([v, t]) => { const b = elx('button', 'ghost ground-opt', t); b.type = 'button'; b.addEventListener('click', () => { dlg.close(); dlg.remove(); resolve(v); }); box.append(b); });
+      const skip = elx('button', 'ghost small', 'Skip'); skip.type = 'button'; skip.addEventListener('click', () => { dlg.close(); dlg.remove(); resolve(''); });
+      box.append(skip);
+      dlg.append(box); document.body.append(dlg);
+      dlg.addEventListener('cancel', () => { dlg.remove(); resolve(''); });
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    });
+  }
+
   async function act(action, id, extra = {}, msg) {
+    if (action === 'complete' && groundTasks[id] && !extra.__asked) {
+      const choice = await askGroundChoice(tasks.find(t => t.id === id));
+      if (choice) {
+        saveInBackground('tripGround', { taskId: id, choice }, { refresh: () => { trips = null; } });
+        msg = { parking: 'Done. Wilma will ask where you parked.', rideshare: 'Done. Wilma will remind you to book the ride home.', dropoff: 'Done. No parking reminders for this trip.', other: 'Done.' }[choice];
+      }
+      return act(action, id, Object.assign({}, extra, { __asked: true }), msg);
+    }
+    if (extra.__asked) { extra = Object.assign({}, extra); delete extra.__asked; }
     const before = tasks.find(t => t.id === id);
     const prev = before ? Object.assign({}, before) : null;
     if (!navigator.onLine) {
@@ -3715,7 +3742,7 @@
   // ---------- Home data: one request, shown instantly from the last copy ----------
   function applyHome(h) {
     if (!h) return;
-    tasks = h.tasks || tasks; today = h.today || today;
+    tasks = h.tasks || tasks; today = h.today || today; if (h.groundTasks) groundTasks = h.groundTasks;
     if (h.health) { health = h.health; renderHealth(); }
     briefing = h.briefing || null;
     events = h.events || events;
