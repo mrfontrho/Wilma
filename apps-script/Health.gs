@@ -17,7 +17,7 @@ function healthRecord_(job) {
   return JSON.parse(prop_('HEALTH_' + job, '{}'));
 }
 function saveHealth_(job, rec) {
-  PropertiesService.getScriptProperties().setProperty('HEALTH_' + job, JSON.stringify(rec));
+  scriptProps_().setProperty('HEALTH_' + job, JSON.stringify(rec));
 }
 
 /** Turns raw API errors into something actionable. */
@@ -58,7 +58,7 @@ function alertOnce_(job, message) {
   const key = 'HEALTH_ALERT_' + job;
   const last = Number(prop_(key, '0'));
   if (Date.now() - last < 12 * 3600 * 1000) return;
-  PropertiesService.getScriptProperties().setProperty(key, String(Date.now()));
+  scriptProps_().setProperty(key, String(Date.now()));
   const label = JOBS[job] ? JOBS[job].label : job;
   try { notify_('⚠️ Wilma needs attention', label + ': ' + message, { url: './?health=1', tag: 'health' }); } catch (ignore) { /* push not set up */ }
   try {

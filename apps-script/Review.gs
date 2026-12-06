@@ -111,7 +111,7 @@ function search_(q) {
     }));
   } catch (e) { /* calendar unavailable */ }
   try {
-    const arch = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName('Archive');
+    const arch = dataSS_().getSheetByName('Archive');
     if (arch && arch.getLastRow() > 1) {
       const v = arch.getDataRange().getValues(); const h = v.shift();
       const iT = h.indexOf('title'), iD = h.indexOf('details'), iC = h.indexOf('completedAt');
@@ -137,7 +137,7 @@ function eventsRange_(from, to) {
 const BACKUP_TABS = ['Tasks', 'Memory', 'Wardrobe', 'Trips', 'TravelSegments', 'Decisions'];
 
 function backupSpreadsheet_() {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   let id = props.getProperty('BACKUP_SHEET_ID');
   if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* deleted: make a new one */ } }
   const ss = SpreadsheetApp.create('Wilma — Backups');
@@ -146,7 +146,7 @@ function backupSpreadsheet_() {
 }
 
 function weeklyBackup_() {
-  const src = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  const src = dataSS_();
   const dst = backupSpreadsheet_();
   const stamp = today_();
   BACKUP_TABS.forEach(name => {
@@ -163,7 +163,7 @@ function weeklyBackup_() {
     const m = n.match(/^(\d{4}-\d{2}-\d{2}) /);
     if ((m && m[1] < cutoff) || (!m && dst.getSheets().length > 1)) dst.deleteSheet(s);
   });
-  PropertiesService.getScriptProperties().setProperty('LAST_BACKUP', stamp);
+  scriptProps_().setProperty('LAST_BACKUP', stamp);
   log_('wilma', 'backup', '', 'Weekly backup ' + stamp);
 }
 

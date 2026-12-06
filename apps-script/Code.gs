@@ -52,9 +52,33 @@ const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', '
 const MAX_EMAIL_CHARS = 30000;          // long newsletters are trimmed to keep cost predictable
 const MAX_PDF_BYTES = 8 * 1024 * 1024;  // PDF attachments up to 8 MB are sent to Claude
 
+/**
+ * Script Properties are read once per request (one call instead of dozens) and kept in step with this request's
+ * own writes, which all go through scriptProps_(). Its getProperty() still reads the live value, for code that
+ * needs another run's latest write (read-modify-write under a lock).
+ */
+let propsMemo_ = null;
 function prop_(key, fallback) {
-  const v = PropertiesService.getScriptProperties().getProperty(key);
-  return (v === null || v === '') ? fallback : v;
+  if (!propsMemo_) propsMemo_ = PropertiesService.getScriptProperties().getProperties();
+  const v = propsMemo_[key];
+  return (v === undefined || v === null || v === '') ? fallback : v;
+}
+function scriptProps_() {
+  const live = PropertiesService.getScriptProperties();
+  return {
+    getProperty: (k) => live.getProperty(k),
+    getProperties: () => live.getProperties(),
+    setProperty(k, v) { live.setProperty(k, v); if (propsMemo_) propsMemo_[k] = String(v); return this; },
+    deleteProperty(k) { live.deleteProperty(k); if (propsMemo_) delete propsMemo_[k]; return this; },
+    setProperties(o, del) { live.setProperties(o, del); propsMemo_ = null; return this; }
+  };
+}
+
+/** The data spreadsheet, opened once per request. */
+let ssMemo_ = null;
+function dataSS_() {
+  if (!ssMemo_) ssMemo_ = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  return ssMemo_;
 }
 function tz_() { return Session.getScriptTimeZone(); }
 function fmt_(d, pattern) { return Utilities.formatDate(d, tz_(), pattern || 'yyyy-MM-dd'); }
@@ -69,7 +93,7 @@ function bool_(v) { return v === true || v === 'TRUE' || v === 'true'; }
 // ---------------------------------------------------------------------------
 
 function setup() {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
 
   let sheetId = props.getProperty('SHEET_ID');
   if (!sheetId) {
@@ -110,7 +134,7 @@ function ensureSheet_(ss, name, cols) {
 
 let tasksHeaderChecked_ = false;
 function tasksSheet_() {
-  const sh = SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName('Tasks');
+  const sh = dataSS_().getSheetByName('Tasks');
   if (!tasksHeaderChecked_) {
     // Add any columns introduced by newer versions (e.g. "repeat") to the header row
     const width = sh.getLastColumn();
@@ -163,7 +187,7 @@ function writeTask_(task) {
 }
 
 function log_(actor, action, taskId, note) {
-  SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName('Log')
+  dataSS_().getSheetByName('Log')
     .appendRow(rowSafe_([nowIso_(), actor || '', action, taskId || '', String(note || '')]));
 }
 
@@ -383,7 +407,7 @@ function processInbox_() {
   if (!lock.tryLock(1000)) return; // a previous run is still going
   const errors = [];
   inboxNotes_ = [];
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const seen = JSON.parse(props.getProperty('INBOX_SEEN') || '{}');     // threadId -> last handled message id
   const fails = JSON.parse(props.getProperty('INBOX_FAILS') || '{}');   // messageId -> failed attempts
   try {
@@ -470,7 +494,7 @@ function senderAllowed_(addr) {
  */
 function noteSender_(addr, name, subject, opts) {
   if (!addr) return;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   let recent = {};
   try { recent = JSON.parse(props.getProperty('RECENT_SENDERS') || '{}'); } catch (e) { recent = {}; }
   const r = recent[addr] || { n: 0 };
@@ -724,7 +748,7 @@ function scanCalendar() {
 function checkReminders() { runJob_('checkReminders', checkReminders_); }
 
 function scanCalendar_() {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   // Compact memo (Script Properties hold max 9 KB each): short hash of id+date -> day number
   const seen = JSON.parse(props.getProperty('SCANNED_EVENTS2') || '{}');
   const keyOf = e => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, e.id + e.date)).slice(0, 10);
@@ -864,7 +888,7 @@ function buildBriefing_() {
 
   const data = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], BRIEFING_SCHEMA, 8000, 'briefing');
   const briefing = { date: today, generatedAt: now.toISOString(), data: data };
-  PropertiesService.getScriptProperties().setProperty('LATEST_BRIEFING', JSON.stringify(briefing));
+  scriptProps_().setProperty('LATEST_BRIEFING', JSON.stringify(briefing));
   log_('wilma', 'briefing', '', 'Daily briefing prepared');
   return briefing;
 }
@@ -890,7 +914,7 @@ function housekeeping_() {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+    const ss = dataSS_();
     const sh = tasksSheet_();
     const values = sh.getDataRange().getValues();
     const header = values.shift();

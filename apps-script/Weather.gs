@@ -59,7 +59,7 @@ function saveWeatherPrefs_(p) {
     if (loc) { if (cur.locations.length) cur.locations[0] = Object.assign(cur.locations[0], { name: loc.name, lat: loc.lat, lon: loc.lon }); else cur.locations = [loc]; }
   }
   delete cur.location;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   props.setProperty('WEATHER_PREFS', JSON.stringify(cur));
   props.deleteProperty('WEATHER_OUTFIT');   // preferences changed: rewrite today's advice next time
   return weatherPrefs_();
@@ -81,7 +81,7 @@ function todayLocations_(prefs) {
 }
 
 function setTodayLocations_(ids) {
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   props.setProperty('TODAY_LOCATIONS', JSON.stringify({ date: today_(), ids: (ids || []).map(String) }));
   props.deleteProperty('WEATHER_OUTFIT');
 }
@@ -227,7 +227,7 @@ function outfitForToday_(force) {
   const outfit = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], OUTFIT_SCHEMA, 4000, 'outfit');
   const rec = { date: today_(), locKey: locKey, generatedAt: nowIso_(), outfit: outfit,
     weather: { today: w.today, unit: prefs.unit, locations: w.locations.map(l => l.name + ' (' + l.type + ')') } };
-  PropertiesService.getScriptProperties().setProperty('WEATHER_OUTFIT', JSON.stringify(rec));
+  scriptProps_().setProperty('WEATHER_OUTFIT', JSON.stringify(rec));
   return rec;
 }
 
@@ -251,7 +251,7 @@ function addWeatherFeedback_(rating, note, wore) {
   };
   const filtered = list.filter(f => f.date !== entry.date);   // one rating per day; latest wins
   filtered.push(entry);
-  PropertiesService.getScriptProperties().setProperty('WEATHER_FEEDBACK', JSON.stringify(filtered.slice(-25)));   // stays well under the 9 KB property limit
+  scriptProps_().setProperty('WEATHER_FEEDBACK', JSON.stringify(filtered.slice(-25)));   // stays well under the 9 KB property limit
   return entry;
 }
 

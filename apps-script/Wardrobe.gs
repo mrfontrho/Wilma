@@ -215,7 +215,7 @@ function reviewOutfitPhoto_(image, note, occasion) {
   const reviews = sameDay && lastReview.reviews ? lastReview.reviews : {};
   reviews[occasion] = { at: nowIso_(), review: review };
   const stored = { date: today, at: nowIso_(), occasion: occasion, review: review, counted: counted, reviews: reviews };
-  PropertiesService.getScriptProperties().setProperty('OUTFIT_REVIEW', JSON.stringify(stored));
+  scriptProps_().setProperty('OUTFIT_REVIEW', JSON.stringify(stored));
   log_('me', 'outfit-review', '', occasion + ': ' + review.woreSummary);
   return { review: review, occasion: occasion, added: added, updated: updated };
 }

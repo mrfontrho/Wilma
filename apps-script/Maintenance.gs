@@ -41,7 +41,7 @@ function maintenanceLog_() {
 
 function setupMaintenance_(answers) {
   answers = answers || {};
-  PropertiesService.getScriptProperties().setProperty('MAINTENANCE_PROFILE', JSON.stringify(answers));
+  scriptProps_().setProperty('MAINTENANCE_PROFILE', JSON.stringify(answers));
   const existing = maintenanceItems_().map(t => String(t.title).toLowerCase());
   const prompt = [
     'Today is ' + today_() + ' (' + tz_() + '). Create a practical home & life maintenance schedule from this questionnaire.',

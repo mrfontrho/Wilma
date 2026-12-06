@@ -927,3 +927,7 @@ body.wl-open { overflow: hidden; }
 .person-quick { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--accent); border: 1px solid var(--line); flex: 0 0 auto; }
 .person-quick:hover { border-color: var(--accent); box-shadow: var(--glow); }
 .people-more { text-align: center; margin: 8px 0 16px; }
+
+/* Background-save indicator */
+.save-dot { position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 60; padding: 4px 10px; border-radius: 999px; font-size: .75rem; color: var(--accent); background: rgba(5, 8, 13, .85); border: 1px solid rgba(95, 216, 255, .35); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.save-dot.on { opacity: 1; }

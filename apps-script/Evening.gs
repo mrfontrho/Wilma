@@ -8,7 +8,7 @@ function eveningHour_() { return Math.min(Math.max(Number(prop_('EVENING_HOUR', 
 
 function setEveningHour_(h) {
   const hour = Math.min(Math.max(Math.round(Number(h)), 15), 23);
-  PropertiesService.getScriptProperties().setProperty('EVENING_HOUR', String(hour));
+  scriptProps_().setProperty('EVENING_HOUR', String(hour));
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'eveningPrep') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('eveningPrep').timeBased().everyDays(1).atHour(hour).create();
   return hour;
@@ -93,7 +93,7 @@ function buildEveningPrep_() {
   const w0 = weather[0] || null;
   const prep = { date: date, generatedAt: nowIso_(), data: data,
     weather: w0 ? { emoji: w0.emoji, conditions: w0.conditions, high: w0.high, low: w0.low, rainChance: w0.rainChance, unit: prefs.unit, locations: weather.map(w => w.name) } : null };
-  PropertiesService.getScriptProperties().setProperty('EVENING_PREP', JSON.stringify(prep));
+  scriptProps_().setProperty('EVENING_PREP', JSON.stringify(prep));
   log_('wilma', 'evening', '', 'Evening prep for ' + date);
   return prep;
 }

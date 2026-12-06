@@ -83,7 +83,7 @@ function textScanSchema_() {
  */
 function textScan_() {
   if (prop_('TEXT_SUGGESTIONS', 'true') !== 'true') return;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const since = prop_('TEXT_SCAN_AT', new Date(Date.now() - 2 * 864e5).toISOString());
   const startedAt = nowIso_();
   const existing = readTexts_();

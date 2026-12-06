@@ -14,10 +14,11 @@
 const MEMORY_COLUMNS = ['id', 'kind', 'subject', 'detail', 'date', 'createdAt', 'updatedAt', 'source', 'lastReminded', 'personId'];
 const MEMORY_KINDS = ['fact', 'birthday', 'anniversary', 'expiry', 'date'];
 
-function memorySheet_() { return dataSheet_('Memory', MEMORY_COLUMNS); }
+function memorySheet_() { return trackedSheet_('Memory', MEMORY_COLUMNS); }
 
 function readMemory_() {
   return rows_(memorySheet_()).map(r => {
+    if (typeof r.date === 'string') r.date = r.date.replace(/^'/, '');
     if (r.date && String(r.date).length > 10) { r.dateCell = true; r.date = fmt_(new Date(r.date)); }   // an old date cell, not text
     return r;
   });
@@ -46,7 +47,7 @@ function fixMemoryDates_() {
       delete m.dateCell;
       writeMemoryRow_(sh, m);
     });
-    PropertiesService.getScriptProperties().setProperty('MEMORY_DATE_FIX_1', today_());
+    scriptProps_().setProperty('MEMORY_DATE_FIX_1', today_());
     if (fixed.length) {
       log_('wilma', 'date-fix', '', 'Year removed (was shown as 2000): ' + fixed.join(', '));
       try {

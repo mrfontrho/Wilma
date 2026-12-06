@@ -57,7 +57,7 @@ let modelMigrationChecked_ = false;
 function applyModelMigration_() {
   if (modelMigrationChecked_) return;
   modelMigrationChecked_ = true;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   if (props.getProperty('MODEL_MIGRATION_1')) return;
   props.setProperty('MODEL_email', 'claude-sonnet-5-5');
   props.setProperty('MODEL_background', 'claude-sonnet-5-5');
@@ -79,7 +79,7 @@ function recordUsage_(source, model, usage) {
     const input = Number(usage.input_tokens) || 0, output = Number(usage.output_tokens) || 0;
     const cacheRead = Number(usage.cache_read_input_tokens) || 0, cacheWrite = Number(usage.cache_creation_input_tokens) || 0;
     const cost = (input * p[0] + output * p[1] + cacheRead * p[2] + cacheWrite * p[3]) / 1e6;
-    const props = PropertiesService.getScriptProperties();
+    const props = scriptProps_();
     if (!props.getProperty('USAGE_SINCE')) props.setProperty('USAGE_SINCE', today_());
     const month = fmt_(new Date(), 'yyyy-MM'), day = fmt_(new Date(), 'dd');
     const lock = LockService.getScriptLock();
@@ -142,7 +142,7 @@ function checkSpend_(todaySpend) {
   const at = spendAlertAt_();
   if (!at || !todaySpend || todaySpend < at) return;
   const level = todaySpend >= at * 3 ? 2 : 1;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const sent = String(props.getProperty('SPEND_ALERTED') || '');
   const key = today_() + ':' + level;
   if (sent === key || (level === 1 && sent === today_() + ':2')) return;
@@ -239,12 +239,12 @@ function editAddressList_(key, add, remove, allowDomains) {
   }
   if (remove) list = list.filter(x => x !== String(remove).toLowerCase());
   if (list.join(',').length > 4000) throw new Error('That list is full');
-  PropertiesService.getScriptProperties().setProperty(key, list.join(','));
+  scriptProps_().setProperty(key, list.join(','));
 }
 
 function saveSettings_(p) {
   applyModelMigration_();   // make sure the one-time switch can never overwrite a choice made here
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   if (p.models) Object.keys(p.models).forEach(g => {
     if (MODEL_GROUPS[g] && MODEL_CHOICES.indexOf(p.models[g]) >= 0) props.setProperty('MODEL_' + g, p.models[g]);
   });

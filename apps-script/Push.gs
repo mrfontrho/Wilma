@@ -120,7 +120,7 @@ function es256Verify_(Q, messageBytes, sig) {
 
 function vapidKeys_() {
   ecInit_();
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   let raw = props.getProperty('VAPID_KEYS');
   if (!raw) {
     let seed = [];
@@ -157,17 +157,57 @@ const PUSH_COLUMNS = ['token', 'endpoint', 'createdAt', 'lastSentAt', 'lastStatu
 const OUTBOX_COLUMNS = ['id', 'token', 'title', 'body', 'url', 'tag', 'createdAt', 'deliveredAt'];
 
 const headerChecked_ = {};
+const sheetMemo_ = {};
 function dataSheet_(name, cols) {
-  const sh = ensureSheet_(SpreadsheetApp.openById(prop_('SHEET_ID')), name, cols);
+  if (sheetMemo_[name]) return sheetMemo_[name];
+  const sh = ensureSheet_(dataSS_(), name, cols);
   if (!headerChecked_[name]) {
     // newer versions may add columns at the end: extend the header row to match
     const width = sh.getLastColumn();
     if (width && width < cols.length) sh.getRange(1, 1, 1, cols.length).setValues([cols]);
     headerChecked_[name] = true;
   }
+  sheetMemo_[name] = sh;
   return sh;
 }
+
+/**
+ * A sheet whose rows are read once per request and reused until something is written through it.
+ * Used for tabs that one request reads many times (Memory, People).
+ */
+const rowsMemo_ = {};
+function trackedSheet_(name, cols) {
+  if (sheetMemo_['~' + name]) return sheetMemo_['~' + name];
+  const sh = dataSheet_(name, cols);
+  const dirty = () => { delete rowsMemo_[name]; };
+  const t = {
+    _memoKey: name, _sheet: sh,
+    getLastRow: () => sh.getLastRow(), getLastColumn: () => sh.getLastColumn(), getName: () => sh.getName(),
+    getDataRange: () => sh.getDataRange(),
+    appendRow(r) { sh.appendRow(r); dirty(); return t; },
+    deleteRow(i) { sh.deleteRow(i); dirty(); return t; },
+    getRange() {
+      const rg = sh.getRange.apply(sh, arguments);
+      return {
+        getValues: () => rg.getValues(), getValue: () => rg.getValue(),
+        setValues(v) { rg.setValues(v); dirty(); return this; },
+        setValue(v) { rg.setValue(v); dirty(); return this; },
+        clearContent() { rg.clearContent(); dirty(); return this; }
+      };
+    }
+  };
+  sheetMemo_['~' + name] = t;
+  return t;
+}
+
 function rows_(sh) {
+  if (sh._memoKey) {
+    if (!rowsMemo_[sh._memoKey]) rowsMemo_[sh._memoKey] = readRows_(sh._sheet);
+    return rowsMemo_[sh._memoKey].map(r => Object.assign({}, r));   // copies: callers may change them
+  }
+  return readRows_(sh);
+}
+function readRows_(sh) {
   const values = sh.getDataRange().getValues();
   const header = values.shift() || [];
   return values.map((row, i) => {
@@ -269,7 +309,7 @@ function inQuietHours_() {
 
 function checkReminders_() {
   const lead = Number(prop_('REMINDER_MINUTES', '15'));
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const reminded = JSON.parse(props.getProperty('REMINDED_EVENTS') || '{}');
   const now = Date.now();
   upcomingEvents_(1).forEach(e => {

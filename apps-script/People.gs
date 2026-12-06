@@ -9,7 +9,7 @@ const PEOPLE_COLUMNS = ['id', 'name', 'aliases', 'relationship', 'phone', 'email
 const PERSON_FIELD_KINDS = ['phone', 'email', 'address'];   // memory "kinds" that set a profile field instead of adding a row
 const MAX_FACT_CHARS = 160;
 
-function peopleSheet_() { return dataSheet_('People', PEOPLE_COLUMNS); }
+function peopleSheet_() { return trackedSheet_('People', PEOPLE_COLUMNS); }
 
 function readPeople_() {
   return rows_(peopleSheet_()).map(p => {
@@ -269,7 +269,7 @@ function ensurePeopleMigrated_() {
       const p = findPerson_(c.name, people);
       if (p && !p.phone && c.phone) { p.phone = c.phone; writePerson_(p); }
     });
-    PropertiesService.getScriptProperties().setProperty('PEOPLE_MIGRATION_1', today_());
+    scriptProps_().setProperty('PEOPLE_MIGRATION_1', today_());
     log_('wilma', 'people-setup', '', 'Created ' + created + ' profiles; linked ' + linked + ' memories');
   } finally { lock.releaseLock(); }
 }
@@ -307,7 +307,7 @@ function personFromSubject_(subject, name, relationship, source) {
  */
 function ensurePeopleMigrated2_() {
   if (prop_('PEOPLE_MIGRATION_2', '') || !prop_('PEOPLE_MIGRATION_1', '')) return;
-  const props = PropertiesService.getScriptProperties();
+  const props = scriptProps_();
   const subjects = {};
   readMemory_().filter(m => !m.personId && (m.kind === 'fact' || m.kind === 'date') && String(m.subject).trim())
     .forEach(m => { const k = String(m.subject).trim(); (subjects[k] = subjects[k] || []).push(String(m.detail || '').slice(0, 120)); });

@@ -262,38 +262,56 @@
       enqueue(action, { id, ...extra }); applyLocally(action, id, extra); render();
       return showStatus('Saved offline. It will sync when you\'re back online.');
     }
+    // Optimistic: the screen changes straight away and the save runs in the background
+    applyLocally(action, id, extra); render();
+    pendingSaves++; syncIndicator();
+    const saving = api(action, { id, ...extra });
+    const snoozing = action === 'update' && extra.snoozeUntil !== undefined;
+    const undoComplete = async () => { const d = await saving.catch(() => null); await api('reopen', { id }); if (d && d.next) await api('delete', { id: d.next.id }); };
+    if (prev && action === 'complete') showUndo(msg || 'Task complete.', undoComplete);
+    else if (prev && action === 'delete') showUndo(msg || 'Deleted.', async () => { await saving.catch(() => null); return api('restore', { task: prev }); });
+    else if (prev && snoozing) showUndo(msg || 'Snoozed.', async () => { await saving.catch(() => null); return api('update', { id, snoozeUntil: prev.snoozeUntil || '', focus: !!prev.focus }); });
+    else showStatus(msg || 'Saved.');
     try {
-      const data = await api(action, { id, ...extra });
-      if (action === 'delete') tasks = tasks.filter(t => t.id !== id);
-      else {
+      const data = await saving;
+      if (action !== 'delete' && data.task) {
         const i = tasks.findIndex(t => t.id === id);
         if (i >= 0) tasks[i] = data.task;
-        if (data.next) { tasks.push(data.next); msg = 'Done. Next one due ' + fmtDate(data.next.due) + '.'; }
       }
+      if (data.next) { tasks.push(data.next); showUndo('Done. Next one due ' + fmtDate(data.next.due) + '.', undoComplete); }
       render();
-      // Undo for the actions that are easy to regret
-      const snoozing = action === 'update' && extra.snoozeUntil !== undefined;
-      if (prev && action === 'complete') {
-        const next = data.next;
-        showUndo(msg || 'Task complete.', async () => {
-          await api('reopen', { id });
-          if (next) await api('delete', { id: next.id });
-        });
-      } else if (prev && action === 'delete') {
-        showUndo(msg || 'Deleted.', () => api('restore', { task: prev }));
-      } else if (prev && snoozing) {
-        showUndo(msg || 'Snoozed.', () => api('update', { id, snoozeUntil: prev.snoozeUntil || '', focus: !!prev.focus }));
-      } else {
-        showStatus(msg || 'Saved.');
-      }
     } catch (err) {
       if (isNetErr(err)) {
-        enqueue(action, { id, ...extra }); applyLocally(action, id, extra); render();
+        enqueue(action, { id, ...extra });
         return showStatus('No connection. Saved offline; it will sync automatically.');
       }
-      showStatus(err.message, true);
+      // put it back the way it was
+      if (prev) { const i = tasks.findIndex(t => t.id === id); if (i >= 0) tasks[i] = prev; else tasks.push(prev); }
+      render();
+      showStatus('Couldn\'t save: ' + err.message, true);
       load();
-    }
+    } finally { pendingSaves--; syncIndicator(); }
+  }
+
+  // Small "saving…" indicator while background saves are running
+  let pendingSaves = 0;
+  function syncIndicator() {
+    let el = $('#saveDot');
+    if (!el) { el = document.createElement('div'); el.id = 'saveDot'; el.className = 'save-dot'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
+    el.textContent = pendingSaves > 0 ? 'Saving…' : '';
+    el.classList.toggle('on', pendingSaves > 0);
+  }
+  /** Runs a save in the background (the screen was already updated); refreshes `then` quietly afterwards. */
+  async function saveInBackground(action, params, opts) {
+    opts = opts || {};
+    pendingSaves++; syncIndicator();
+    try { const r = await api(action, params); if (opts.ok) opts.ok(r); return r; }
+    catch (err) { showStatus('Couldn\'t save: ' + err.message, true); if (opts.fail) opts.fail(err); return null; }
+    finally { pendingSaves--; syncIndicator(); if (opts.refresh) opts.refresh(); }
+  }
+  /** Reloads memory/people without showing loading placeholders. */
+  async function refreshMemoryQuietly() {
+    try { memory = await api('memory'); if (tab === 'memory' || tab === 'people' || tab === 'home') render(); } catch (e) { /* keep what's shown */ }
   }
 
   // ---------- Swipe: right = complete, left = snooze to tomorrow ----------
@@ -1265,11 +1283,11 @@
     form.querySelector('.wd-cancel').addEventListener('click', () => form.remove());
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try {
-        await api('wardrobeSave', { item: { id: item ? item.id : undefined, name: f.name.value, category: f.category.value, color: f.color.value,
-          warmth: Number(f.warmth.value), formality: f.formality.value, waterproof: f.waterproof.checked, notes: f.notes.value, use: f.use.value } });
-        showStatus('Saved.'); wardrobe = null; render();
-      } catch (err) { showStatus(err.message, true); }
+      const it = { id: item ? item.id : undefined, name: f.name.value, category: f.category.value, color: f.color.value,
+        warmth: Number(f.warmth.value), formality: f.formality.value, waterproof: f.waterproof.checked, notes: f.notes.value, use: f.use.value };
+      if (item) Object.assign(item, it); else wardrobe.push(Object.assign({ id: 'tmp' + Date.now(), timesWorn: 0, workWorn: 0, playWorn: 0 }, it));
+      showStatus('Saved.'); render();
+      saveInBackground('wardrobeSave', { item: it }, { refresh: async () => { try { const r = await api('wardrobe'); wardrobe = r.items; if (tab === 'wardrobe') render(); } catch (e) { /* keep */ } } });
     });
     return form;
   }
@@ -2269,10 +2287,12 @@
       const date = f.date.value && yearly && f.noYear.checked ? f.date.value.slice(5) : f.date.value;   // MM-DD = no year
       const params = { kind: f.kind.value, subject: f.subject.value, detail: f.detail.value, date };
       if (f.id.value) params.id = f.id.value;
-      try {
-        await api('remember', params);
-        showStatus(f.id.value ? 'Updated.' : 'Saved to memory.'); memory = null; render();
-      } catch (err) { showStatus(err.message, true); }
+      // show it right away; the server's copy replaces it when the save finishes
+      const local = Object.assign({ id: params.id || 'tmp' + Date.now(), personId: '' }, params, { date: date.length === 5 ? '0000-' + date : date });
+      const existing = memory.items.find(x => x.id === params.id);
+      if (existing) Object.assign(existing, local, { personId: existing.personId }); else memory.items.push(local);
+      form.hidden = true; showStatus(f.id.value ? 'Updated.' : 'Saved to memory.'); render();
+      saveInBackground('remember', params, { refresh: refreshMemoryQuietly });
     });
     list.append(form);
     syncNoYear();
@@ -2477,8 +2497,8 @@
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           const v = inp.value.trim(); if (!v) return;
-          try { await api('personFact', { personId: p.id, factId: f.id, text: v }); f.text = v; factEditing = null; render(); showStatus('Updated.'); }
-          catch (err) { showStatus(err.message, true); }
+          const old = f.text; f.text = v; factEditing = null; render();
+          saveInBackground('personFact', { personId: p.id, factId: f.id, text: v }, { fail: () => { f.text = old; render(); } });
         });
         form.append(inp, save, cancel); li.append(form);
         setTimeout(() => inp.focus(), 0);
@@ -2487,8 +2507,10 @@
         t.addEventListener('click', () => { factEditing = f.id; render(); });
         const del = mk('button', 'chip-x', '×'); del.title = 'Delete this fact'; del.setAttribute('aria-label', 'Delete this fact');
         del.addEventListener('click', async () => {
-          try { await api('forget', { id: f.id }); p.facts = p.facts.filter(x => x.id !== f.id); memory.items = memory.items.filter(x => x.id !== f.id); render(); showStatus('Deleted.'); }
-          catch (err) { showStatus(err.message, true); }
+          const before = p.facts.slice();
+          p.facts = p.facts.filter(x => x.id !== f.id); memory.items = memory.items.filter(x => x.id !== f.id); render();
+          showUndo('Deleted.', () => api('personFact', { personId: p.id, text: f.text }).then(refreshMemoryQuietly));
+          saveInBackground('forget', { id: f.id }, { fail: () => { p.facts = before; render(); } });
         });
         li.append(t, del);
       }
@@ -2503,8 +2525,10 @@
     add.addEventListener('submit', async (e) => {
       e.preventDefault();
       const v = ai.value.trim(); if (!v) return;
-      try { const r = await api('personFact', { personId: p.id, text: v }); p.facts.push({ id: r.id, text: v }); render(); }
-      catch (err) { showStatus(err.message, true); }
+      const item = { id: 'tmp' + Date.now(), text: v };
+      p.facts.push(item); render();
+      const box = $('.fact-add input'); if (box) box.focus();
+      saveInBackground('personFact', { personId: p.id, text: v }, { ok: (r) => { if (r && r.id) item.id = r.id; }, fail: () => { p.facts = p.facts.filter(x => x !== item); render(); } });
     });
     fc.append(add);
     list.append(fc);
@@ -2594,13 +2618,22 @@
         birthday: f.birthday.value && f.bdNoYear.checked ? f.birthday.value.slice(5) : f.birthday.value,
         anniversary: f.anniversary.value && anNoYear && f.anniversary.value.slice(0, 4) === '2000' ? f.anniversary.value.slice(5) : f.anniversary.value };
       if (!isNew) person.id = p.id;
+      if (!isNew) {
+        // update the profile on screen now; birthdays/ages are recalculated by the server and refreshed after
+        Object.assign(p, { name: person.name || p.name, relationship: person.relationship, aliases: person.aliases, phone: person.phone, email: person.email, address: person.address });
+        const asDate = (v, old) => !v ? null : Object.assign({}, old || { inDays: 0 }, { date: v.length === 5 ? '0000-' + v : v, turning: v.length === 5 ? null : (old && old.date && old.date.slice(0, 4) === v.slice(0, 4) ? old.turning : null) });
+        p.birthday = asDate(person.birthday, p.birthday); p.anniversary = asDate(person.anniversary, p.anniversary);
+        personEditing = false; render(); showStatus('Saved.');
+        saveInBackground('personSave', { person }, { refresh: refreshMemoryQuietly });
+        return;
+      }
       try {
         const r = await api('personSave', { person });
-        personEditing = false; memory = null;
-        if (isNew) history.replaceState(null, '', '#person/' + encodeURIComponent(r.id));
+        personEditing = false;
+        history.replaceState(null, '', '#person/' + encodeURIComponent(r.id));
         personOpen = r.id;
-        await loadMemory();
-        showStatus(isNew ? 'Added ' + person.name + '.' : 'Saved.');
+        await refreshMemoryQuietly();
+        showStatus('Added ' + person.name + '.');
       } catch (err) { showStatus(err.message, true); }
     });
     if (isNew) setTimeout(() => f.name.focus(), 0);

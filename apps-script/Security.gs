@@ -31,7 +31,7 @@ function codeHash_() {
   let salt = prop_('DEVICE_SECRET', '');
   if (!salt) {
     salt = Utilities.getUuid() + Utilities.getUuid();
-    PropertiesService.getScriptProperties().setProperty('DEVICE_SECRET', salt);
+    scriptProps_().setProperty('DEVICE_SECRET', salt);
   }
   return sha256Hex_(salt + ':' + prop_('ACCESS_CODE', '')).slice(0, 24);
 }
