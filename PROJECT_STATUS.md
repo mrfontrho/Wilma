@@ -1,0 +1,90 @@
+# Wilma: project status
+
+A concise snapshot of what Wilma is, how it's built, the decisions behind it, what's pending, and what changed recently. Detailed usage lives in [README.md](README.md).
+
+## Purpose and requirements
+- **What:** Wilma (Williams Instant List & Master Assistant) is a **personal** AI chief of staff for one person. It began as a shared household board and was refocused to personal productivity.
+- **Inputs:** a dedicated Gmail inbox (the user forwards, CCs or writes to it), Google Calendar (synced to a Skylight frame), the board itself (Ask Wilma, quick add, share sheet), outfit photos, and contact files.
+- **Outputs:** a task list, calendar events, push notifications, a morning briefing and evening wind-down (in the app), a Sunday week-ahead review (in the app; email optional), and drafted texts.
+- **Constraints the user set:**
+  - Usable without a Claude account; works on an Android phone as an installable app.
+  - **No paid or keyed third-party APIs.** Open-Meteo (free, no key) was accepted for weather. No Maps, flight-status or other keyed services.
+  - Minimal, easy to use, with a sci-fi heads-up-display look.
+  - Cost-conscious, with costs visible in the app.
+
+## Architecture
+| Layer | Technology | Notes |
+|---|---|---|
+| Backend | Google Apps Script (runs as Wilma's Google account) | 15 `.gs` files in `apps-script/`; Web app API (`doGet`/`doPost`), time-driven triggers |
+| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Memory, Trips, TravelSegments, Wardrobe, Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
+| AI | Claude API (raw HTTPS) | Per-feature model choice; usage is logged by source |
+| Front end | Static installable web app on GitHub Pages (`docs/`) | Service worker (offline shell, push, share target), local cache for instant start |
+| Deploys | GitHub Actions | `deploy-apps-script.yml` (clasp push + redeploy the same Web app ID); `pages.yml` (publish `docs/`, retries once) |
+
+**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, Wardrobe, Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts.
+
+**Scheduled jobs:**
+- `processInbox`: every 30 min; also runs the text-suggestion scan and recreates any missing triggers.
+- `checkReminders`: every 5 min (events, travel, texts).
+- `scanCalendar`: daily (memory dates, travel, decision briefs, calendar prep tasks).
+- `dailyBriefing`: morning.
+- `eveningPrep`: evening, 8pm by default.
+- `weeklyReview`: Sunday 4pm (also runs housekeeping and backup).
+
+## Key decisions and why
+1. **Apps Script + Sheets + GitHub Pages.** Free, no servers, works from a phone, and anyone with the access code can use it. Auth is one shared access code: wrong codes are slowed, and 20 wrong codes in 10 minutes lock the app for 15 minutes.
+2. **Skylight via Google Calendar.** Skylight has no public API. Wilma writes to the synced calendar and can't see inside Skylight; it only checks that it can still reach the calendar.
+3. **Never add OAuth scopes casually.** Auto-deploy can't re-authorize the script. The current scopes are gmail.modify, gmail.send, calendar, spreadsheets, script.external_request and script.scriptapp. (A `Session.getEffectiveUser()` call that needed an extra scope broke the inbox check; it was fixed with `GmailMessage.isInInbox()`.) The same rule is why backups go into tabs of a "Wilma — Backups" spreadsheet rather than separate Drive files.
+4. **Files load alphabetically in Apps Script.** Top-level code must not use constants from files loaded later; use lazy functions (`extractionSchema_()`, `askTools_()`, …).
+5. **Models:** Opus 5.5 for briefings, outfit advice, Ask Wilma and decisions. Sonnet 5.5 for email processing and background jobs (the user chose this to save money). Changeable per feature in Settings. Haiku requests omit the server-side fallback parameter.
+6. **Privacy:** outfit photos are analysed but not stored. Contact files are parsed on the phone, and only names and dates are sent. Only phone numbers the user picks are remembered, in the Contacts tab.
+7. **Texts are never sent automatically.** Wilma drafts the message; the user presses send in their own Messages app (`sms:` link).
+8. **Cost discipline:** opening the app never calls Claude (`home` batch endpoint); Ask Wilma uses prompt caching; failing emails stop after 3 attempts (`wilma/skipped` label); optional skipping of Gmail's Promotions and Social tabs.
+
+## Configuration (Script Properties)
+- **Required:** `ANTHROPIC_API_KEY`, `ACCESS_CODE`, `CALENDAR_ID`, `REPORT_TO` (or `REPORT_RECIPIENTS`).
+- **Optional:** `ABOUT_ME`, `BOARD_URL`, `EXTRA_CALENDAR_IDS`, `BRIEFING_HOUR`, `EVENING_HOUR`, quiet hours, reminder lead times, `MODEL_<group>`, toggles.
+- **Set by Wilma herself:** VAPID keys, usage totals, health records, and similar state.
+- **Deploy secrets (GitHub):** `CLASPRC_JSON`, `SCRIPT_ID`.
+
+## Feature inventory
+- **Inbox:** tasks, events, follow-ups, travel bookings and memories from emails and PDFs. Forwarding notes are treated as instructions, replies in old threads are tracked, and one notification goes out per run.
+- **Tasks:** focus, snooze, waiting-on, repeating (daily to yearly, including every 6 months), swipe gestures, undo, offline queue, decision briefs, archive after 120 days.
+- **Briefings:** morning (in the app, with Refresh), evening wind-down ("Tomorrow is handled", outfit to lay out, bag checklist, brain dump), Sunday week ahead with keep/defer/drop triage.
+- **Calendar:** list and month views, add/edit/delete events (recurring events are read-only), reminders.
+- **Ask Wilma:** plain language and voice, tools over tasks, calendar, memory, travel and clothing preferences; history kept on the device.
+- **Memory:** facts, birthdays and anniversaries (gift tasks), expiry dates (renewal tasks), contacts-file import.
+- **Trips:** bookings grouped into trips, check-in and airport alerts, packing lists from the wardrobe and forecast (within 14 days).
+- **Weather and wear:** multiple locations marked personal or work, dress codes, outfit advice, selfie review, feedback, wardrobe database.
+- **Maintenance:** questionnaire-built seasonal schedule with a last-done history.
+- **Texts:** drafts for socially expected messages, sent as notifications at a suitable time.
+- **Settings:** itemised AI costs, model per feature, schedules, cost savers, backup link, system status with Retry now, text size.
+- **Board design:** live day dial, contextual tiles, compact list, minimal task rows, line icons, animated welcome screen with a boot-sequence readout.
+
+## Pending and open items
+- **Confirm on the phone:**
+  - the inbox warning clears (Settings → System status → Retry now)
+  - the new icon appears after reinstalling
+  - the first Week ahead (Sunday) and the first weekly backup
+- **Ideas offered, not built:**
+  - meal plan and grocery list
+  - gift autopilot
+  - plan-my-day time-blocking
+  - reply drafts for forwarded emails
+  - leave-by alerts with traffic (needs a Google Maps key, so out of scope under the no-keyed-API rule)
+  - live flight status (a keyed API, so out of scope)
+- **Known limits:**
+  - No live weather alerts or flight changes.
+  - Travel reminder times assume the home time zone.
+  - Wilma can't see inside Skylight.
+  - Costs are estimates; the Anthropic Console is authoritative.
+
+## Recent updates (newest first)
+- **Welcome screen and icon, second pass:** a bolder W; supercomputer details (segmented power ring, orbiting nodes, hex grid, data streams, scan line, corner HUD panels with a live clock, core status, tasks and weather); a boot log that types out real checks (calendar link, inbox, weather, tasks).
+- **Welcome screen and icon, first pass:** about 2× larger W; animated welcome on cold start (skipped for notifications, shares and shortcuts; the access code is still required on new devices).
+- **Inbox fix (backend version 17) and Retry now (version 18):** removed the call that needed a missing scope; health records now keep Google's raw error text.
+- **Visual redesign:** hero dial, merged briefing/task/weather card, contextual tiles, compact list, minimal tasks, restrained effects, line icons, motion, skeleton loaders, pull to refresh.
+- **Text suggestions:** drafts, contact picker, `sms:` hand-off.
+- **Review round 2:** week ahead in the app, search, month view, Ask history, offline queue, backups, help screen, calendar health.
+- **Review round 1:** thread replies, retry cap, Script Property size limits, batched notifications, guessing lockout, housekeeping, text size.
+- **Earlier:** settings and costs, swipes and undo, model switch, evening/decisions/maintenance, wardrobe and locations, weather, home tiles, memory and trips, push notifications, health, Ask Wilma, share target, repeating tasks.

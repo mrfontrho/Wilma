@@ -2751,16 +2751,57 @@
   }
 
   // ---------- Welcome screen ----------
-  let welcomeOpen = false;
+  let welcomeOpen = false, wlClock = null, bootShown = false;
+  // Faint scrolling "data streams" for the welcome screen edges
+  function streamText() {
+    const hex = '0123456789ABCDEF';
+    let out = '';
+    for (let i = 0; i < 60; i++) { let l = ''; for (let j = 0; j < 4; j++) l += hex[Math.floor(Math.random() * 16)]; out += l + '\n'; }
+    return out;
+  }
+  // Boot log: real checks, typed out one line at a time
+  function bootLines() {
+    const issues = health.ok ? [] : health.issues;
+    const has = (job) => issues.some(i => i.job === job || (job === 'calendar' && i.job === 'calendar'));
+    const due = tasks.filter(t => t.status === 'open' && (t.focus || (t.due && t.due <= today))).length;
+    const ev = (events || []).filter(e => e.date === today).length;
+    return [
+      ['Neural core', 'ONLINE', true],
+      ['Calendar link', has('calendar') ? 'CHECK' : 'OK', !has('calendar')],
+      ['Inbox monitor', has('processInbox') ? 'ATTN' : 'OK', !has('processInbox')],
+      ['Weather array', weather && weather.current ? weather.current.temp + '° ' + String(weather.current.conditions).toUpperCase() : 'STANDBY', true],
+      ['Task matrix', due + ' ACTIVE · ' + ev + ' EVENT' + (ev === 1 ? '' : 'S'), true],
+      [issues.length ? issues.length + ' item(s) need attention' : 'All systems nominal', '', !issues.length]
+    ];
+  }
+  function playBoot() {
+    if (bootShown) return;
+    bootShown = true;
+    const box = $('#wlBoot'); box.replaceChildren();
+    bootLines().forEach((l, i) => {
+      const row = document.createElement('div');
+      row.className = 'wl-line' + (l[2] ? '' : ' warn');
+      row.style.animationDelay = (1.9 + i * 0.22) + 's';
+      const k = document.createElement('span'); k.textContent = '› ' + l[0];
+      const dots = document.createElement('span'); dots.className = 'wl-dots';
+      const v = document.createElement('span'); v.className = 'wl-val'; v.textContent = l[1];
+      row.append(k, dots, v);
+      box.append(row);
+    });
+  }
   function showWelcome() {
     const w = $('#welcome');
     $('#wlGreet').textContent = greeting();
+    document.querySelectorAll('.wl-stream').forEach(el => { el.textContent = streamText() + streamText(); });
+    const tick = () => { $('#wlClock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
+    tick(); wlClock = setInterval(tick, 1000);
     w.hidden = false; welcomeOpen = true;
     document.body.classList.add('wl-open');
     const close = () => {
       if (!welcomeOpen) return;
       welcomeOpen = false;
       w.classList.add('leaving');
+      clearInterval(wlClock);
       document.body.classList.remove('wl-open');
       setTimeout(() => { w.hidden = true; w.classList.remove('leaving'); }, 520);
     };
@@ -2780,6 +2821,11 @@
     const next = (events || []).find(e => !e.allDay && new Date(e.start).getTime() > nowMs);
     if (next) bits.push('Next: ' + next.title + (next.date === today ? ' at ' + next.time : ' · ' + fmtDate(next.date)));
     const st = $('#wlStatus'); st.textContent = bits.join('  ·  '); st.classList.add('ready');
+    $('#wlCore').textContent = health.ok ? 'NOMINAL' : 'ATTENTION';
+    $('#wlCore').classList.toggle('warn', !health.ok);
+    $('#wlTasks').textContent = due + ' TODAY';
+    $('#wlEnv').textContent = weather && weather.current ? weather.current.temp + '° · ' + (weather.today ? weather.today.rainChance + '% RAIN' : '') : '--';
+    if (tasks.length || events) playBoot();
   }
 
   function start(opts) {
