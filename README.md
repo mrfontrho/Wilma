@@ -49,7 +49,7 @@ When a task or reminder involves someone you'd normally text (birthday or annive
 - Turn it off in ⚙ Settings → "Suggest texts to send". Each check costs about 1–2¢ (on the Balanced model) and runs only when new tasks or birthdays come up.
 
 ## Welcome screen
-Each time you start Wilma (from the app icon) an animated welcome screen appears: spinning rings, the W drawing itself, your greeting and a live summary ("2 to do today · 58° overcast · Next: Haircut"). **Tap anywhere** to go to the home screen. It's skipped when you open Wilma from a notification, a share or a home-screen shortcut, and devices that haven't entered the access code see the access-code screen first.
+When you start Wilma fresh (from the app icon, after it was closed) an animated welcome screen appears: spinning rings, the W drawing itself, your greeting and a live summary ("2 to do today · 58° overcast · Next: Haircut"). **Tap anywhere** to go to the home screen. It's skipped when you open Wilma from a notification, a share or a home-screen shortcut, and devices that haven't entered the access code see the access-code screen first. If you leave Wilma open and come back, even if the phone reloaded it in the background, there's no welcome screen: you return to the screen and scroll position you left. Closing the app (swiping it away) and opening it again shows the welcome screen and starts on home.
 
 ## Quick gestures
 - **Swipe a task right** to complete it, **left** to snooze it until tomorrow.

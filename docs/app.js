@@ -97,6 +97,7 @@
 
   // ---------- Login ----------
   function showLogin(err) {
+    try { ['open', 'view', 'scroll'].forEach(k => sessionStorage.removeItem('wilma.' + k)); } catch (e) { /* ignore */ }   // signing in again starts fresh
     $('#app').hidden = true;
     $('#login').hidden = false;
     $('#loginError').hidden = !err;
@@ -3734,6 +3735,19 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', syncFromHash);
+
+  // ---------- Resume where you left off ----------
+  // sessionStorage lives as long as this app window: it survives the phone reloading Wilma in the background,
+  // but is cleared when you close (swipe away) the app. So: a fresh launch shows the welcome screen and opens on
+  // home; returning to an app that was left open goes straight back to the screen (and scroll spot) you were on.
+  const sess = {
+    get(k) { try { return sessionStorage.getItem('wilma.' + k); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem('wilma.' + k, v); } catch (e) { /* private mode: no resume */ } }
+  };
+  const saveSpot = () => { sess.set('view', location.hash || ''); sess.set('scroll', String(Math.round(window.scrollY || 0))); };
+  window.addEventListener('hashchange', () => sess.set('view', location.hash || ''));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); });
+  window.addEventListener('pagehide', saveSpot);
   $('#homeBtn').addEventListener('click', () => {
     if (history.length > 1 && location.hash) history.back();
     else { history.replaceState(null, '', location.pathname); syncFromHash(); }
@@ -4192,7 +4206,16 @@
     if (tasks.length || events) playBoot();
   }
 
+  // Opens a section on top of home. Browsers turn a navigation made while the page is still loading into a
+  // replacement (so "back" would leave the app), so wait for the load to finish first.
+  function pushView(h) {
+    const go_ = () => { location.hash = h; };
+    if (document.readyState === 'complete') setTimeout(go_, 0); else window.addEventListener('load', () => setTimeout(go_, 0), { once: true });
+  }
+
   function start(opts) {
+    const resumed = sess.get('open') === '1';   // this app window was already open (left open, not closed)
+    sess.set('open', '1');
     $('#login').hidden = true;
     $('#app').hidden = false;
     $('#greeting').textContent = greeting();
@@ -4209,13 +4232,20 @@
     if (deepLink && VIEWS[deepLink] && deepLink !== 'home') {
       // land on home first, then the section, so "back" returns home
       if (location.hash) history.replaceState(null, '', location.pathname);
-      location.hash = deepLink;
+      pushView(deepLink);
     } else if (location.hash) syncFromHash();
+    else if (resumed && sess.get('view') && /^#[\w\/%.-]+$/.test(sess.get('view')) && !params.get('text') && !params.get('ask') && !params.get('shared') && !params.get('park')) {
+      pushView(sess.get('view').slice(1));   // on top of home, so "back" still returns home
+    }
+    if (resumed) {
+      const y = Number(sess.get('scroll')) || 0;
+      if (y > 0) [350, 1200].forEach(ms => setTimeout(() => { if (window.scrollY < 10) window.scrollTo(0, y); }, ms));
+    }
     if (pushSupported) currentSubscription().then(sub => $('#bellBtn').classList.toggle('on', !!sub)).catch(() => {});
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     loadHome();
     renderReply(false);
-    if (opts && opts.welcome && !deepLink && !params.get('text') && !params.get('ask') && !params.get('shared') && !params.get('health') && !location.hash) {
+    if (opts && opts.welcome && !resumed && !deepLink && !params.get('text') && !params.get('ask') && !params.get('shared') && !params.get('health') && !location.hash) {
       showWelcome();
       updateWelcome();   // from the saved copy; refreshed when live data arrives
     }
