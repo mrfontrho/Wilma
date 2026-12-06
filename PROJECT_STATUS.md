@@ -86,6 +86,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+- **Version-matched board files:** a phone loaded the new page with a 10-minute-old cached style.css (GitHub Pages caching), breaking the Ask box. index.html now loads `style.css` / `app.js` / `config.js` with `?v=<version>`, the service worker fetches past the browser cache, and **`python3 scripts/bump_version.py` must be run after any change in docs/** (it updates the cache name and every ?v= together).
 - **Bigger Ask box (board only):** the Ask or tell Wilma box is a textarea that expands when selected (auto-grows to 45% of the screen) with Send / Close; on phones Enter adds a line, on keyboards Enter sends and Shift+Enter adds a line.
 - **Faster saves (backend version 26):** per-request caches: Script Properties read once (`prop_` memo; all writes via `scriptProps_()`, whose getProperty stays live for locked read-modify-write), spreadsheet and sheet objects opened once (`dataSS_`, `dataSheet_` memo), Memory/People rows read once until written (`trackedSheet_`). Board saves are optimistic (tasks, memories, profiles, facts, wardrobe) with a "Saving…" pill, rollback on failure and quiet refresh instead of a second blocking load.
 - **People screen (board only):** home-screen People row (count + next birthday) opening a People view (search, birthdays in the next 30 days, list with Call/Text); profiles open as `#person/<id>` under it.

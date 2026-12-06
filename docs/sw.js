@@ -2,8 +2,10 @@
 //  - makes the board installable and lets it open offline (network-first app shell)
 //  - receives push "tickles", fetches queued notifications from Wilma and shows them
 //  - receives items shared from other apps ("Share to Wilma")
-const CACHE = 'wilma-shell-v32';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'wilma-shell-v34';
+// style.css / app.js are requested with ?v=<version> by index.html, so a new page never runs with old styles or code
+const V = '34';
+const SHELL = ['./', 'index.html', 'style.css?v=' + V, 'app.js?v=' + V, 'config.js?v=' + V, 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -40,8 +42,10 @@ self.addEventListener('fetch', (e) => {
   }
 
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return; // API + fonts go straight to network
+  // Network first, and past the browser's own cache (GitHub Pages lets it keep files for 10 minutes), so the
+  // page, styles and code always come from the same version; the saved copy is only used offline.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.mode === 'navigate' ? url.href : e.request, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));

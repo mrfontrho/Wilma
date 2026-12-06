@@ -3147,11 +3147,11 @@
   }
   function expandAsk() {
     if (askBox.classList.contains('open')) return;
-    askBox.classList.add('open'); fitAsk();
+    askBox.classList.add('open'); askForm.querySelector('.ask-bar').hidden = false; fitAsk();
   }
   function collapseAsk(force) {
     if (!force && askInput.value.trim()) return;   // keep a half-written note open
-    askBox.classList.remove('open'); askInput.style.height = '';
+    askBox.classList.remove('open'); askForm.querySelector('.ask-bar').hidden = true; askInput.style.height = '';
   }
   askInput.addEventListener('focus', expandAsk);
   askInput.addEventListener('input', () => { expandAsk(); fitAsk(); });
