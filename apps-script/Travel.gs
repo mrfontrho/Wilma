@@ -5,7 +5,7 @@
  * packing list uses typical weather for the destination and season.
  */
 
-const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places', 'destinationId'];
+const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep', 'places', 'destinationId', 'parking', 'parkedAt'];
 const SEGMENT_COLUMNS = ['id', 'tripId', 'type', 'title', 'provider', 'number', 'confirmation', 'startDate', 'startTime',
   'endDate', 'endTime', 'from', 'to', 'address', 'details', 'sourceRef', 'createdAt'];
 const SEGMENT_TYPES = ['flight', 'hotel', 'car', 'train', 'other'];
@@ -361,6 +361,15 @@ function travelReminders_(reminded) {
       notify_('✈️ Check in now: ' + s.title, 'Departs ' + fmt_(new Date(dep), 'EEE h:mm a') + (s.confirmation ? ' · Conf ' + s.confirmation : ''),
         { url: './?tab=trips', tag: 'checkin-' + s.id });
     }
+    // landing home: remind where the car is
+    if (t.parking && s === t.segments.filter(x => x.type === 'flight' || x.type === 'train').slice(-1)[0] && t.segments.filter(x => x.type === 'flight' || x.type === 'train').length > 1) {
+      const arr = s.endTime ? at_(parseDate_(s.endDate || s.startDate), s.endTime).getTime() : dep + 2 * 3600e3;
+      const parkKey = 'park|' + s.id;
+      if (now >= arr - 20 * 60e3 && now <= arr + 3 * 3600e3 && !reminded[parkKey]) {
+        reminded[parkKey] = now;
+        notify_('🅿️ Your car: ' + t.parking, 'Welcome back. You parked at ' + t.parking + (s.to ? ' (' + s.to + ')' : '') + '.', { url: './?tab=trips', tag: 'park-' + t.id });
+      }
+    }
     const groundId = t.prep && t.prep['ground-out:' + s.id];
     const groundKey = 'ground|' + s.id;
     if (groundId && hoursTo <= 26 && hoursTo > 23.4 && !reminded[groundKey] && auto_('travelGroundPush')) {
@@ -594,4 +603,25 @@ function updateSegment_(id, p) {
   }
   log_('me', 'travel-edit', seg.id, seg.title + ' ' + seg.startDate);
   return seg;
+}
+
+// ---------------------------------------------------------------------------
+// Where I parked: a short note per trip (e.g. "West 5G"), shown on the way home
+// ---------------------------------------------------------------------------
+
+/** The trip a "where I parked" note belongs to: underway, or starting within two days (else the next one). */
+function currentTrip_() {
+  const today = today_(), soon = fmt_(new Date(Date.now() + 2 * 864e5));
+  const ups = upcomingTrips_();
+  return ups.find(t => t.startDate <= today && (t.endDate || t.startDate) >= today) || ups.find(t => t.startDate <= soon) || ups[0] || null;
+}
+
+function setTripParking_(tripId, spot) {
+  const trip = tripId ? readTrips_().find(t => t.id === tripId) : currentTrip_();
+  if (!trip) throw new Error('No upcoming trip to save the parking spot on.');
+  trip.parking = String(spot || '').trim().slice(0, 60);
+  trip.parkedAt = trip.parking ? nowIso_() : '';
+  saveTrip_(trip);
+  log_('me', 'parking', trip.id, trip.parking || '(cleared)');
+  return trip;
 }

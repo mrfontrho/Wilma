@@ -147,6 +147,12 @@ function askTools_() { return [
     }
   },
   {
+    name: 'save_parking_spot',
+    description: 'Save where the user parked for a trip (e.g. "West 5G", "Economy lot B row 12"). Without trip_id it goes on the trip ' +
+      'underway or starting soon. Send spot "" to clear it.',
+    input_schema: { type: 'object', properties: { spot: { type: 'string' }, trip_id: { type: 'string' } }, required: ['spot'] }
+  },
+  {
     name: 'forget',
     description: 'Delete a saved memory by id.',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
@@ -225,6 +231,10 @@ function askTool_(name, input) {
     case 'update_work_schedule':
       saveWorkSchedule_(input);
       return { result: { ok: true, schedule: workScheduleText_() }, changed: false };
+    case 'save_parking_spot': {
+      const t = setTripParking_(input.trip_id, input.spot);
+      return { result: { ok: true, trip: t.name, parking: t.parking }, changed: true };
+    }
     case 'update_person':
       return { result: { ok: true, id: savePerson_(input, 'Ask Wilma').id }, changed: true };
     case 'forget':
@@ -286,7 +296,7 @@ function askContext_() {
     'MAINTENANCE LOG (last done): ' + JSON.stringify(safe_(() => maintenanceLog_().slice(0, 40), [])),
     'PEOPLE (profiles; their birthdays and key-fact bullets are in MEMORY with personId): ' + JSON.stringify(safe_(peopleForPrompt_, [])),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
-    'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate,
+    'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, parking: t.parking || undefined,
       bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))
   ].join('\n');
 }

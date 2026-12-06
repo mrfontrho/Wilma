@@ -1200,6 +1200,8 @@ function handle_(p) {
         return json_({ ok: true, item: (r => { delete r._row; return r; })(saveWardrobeItem_(p.item || {}, 'me')) });
       case 'wardrobeDelete':
         deleteWardrobeItem_(p.id); return json_({ ok: true });
+      case 'tripParking':
+        return json_({ ok: true, parking: setTripParking_(p.id, p.spot).parking });
       case 'tripPurpose':
         setTripPurpose_(p.id, p.purpose); return json_({ ok: true });
       case 'weatherFeedback':

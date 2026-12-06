@@ -871,7 +871,7 @@
     if (weekly && (pending || dow === 0 || dow === 1)) { shown.week = 1; tiles.push(tile('week', { count: pending || '', alert: pending > 0, sub: (pending ? pending + ' to triage · ' : '') + weekly.data.overview })); }
     const nextTrip = (trips || []).filter(t => (t.endDate || t.startDate) >= today)[0];
     const tripIn = nextTrip ? daysBetween(today, nextTrip.startDate) : 99;
-    if (nextTrip && tripIn <= 7) { shown.trips = 1; tiles.push(tile('trips', { count: tripIn > 0 ? tripIn + 'd' : '', sub: nextTrip.name.replace(/^Trip to /, '') + (tripIn > 0 ? ' · in ' + tripIn + ' days' : ' · underway') })); }
+    if (nextTrip && tripIn <= 7) { shown.trips = 1; tiles.push(tile('trips', { count: tripIn > 0 ? tripIn + 'd' : '', sub: (tripIn <= 0 && nextTrip.parking) ? 'Parked: ' + nextTrip.parking : nextTrip.name.replace(/^Trip to /, '') + (tripIn > 0 ? ' · in ' + tripIn + ' days' : ' · underway') })); }
     const soonDate = memory && memory.upcoming && memory.upcoming.find(m => m.inDays <= 3);
     if (soonDate) { shown.memory = 1; tiles.push(tile('memory', { label: soonDate.kind === 'birthday' ? 'Birthday' : soonDate.kind === 'anniversary' ? 'Anniversary' : 'Coming up',
       sub: (soonDate.display || soonDate.subject) + (soonDate.inDays === 0 ? ' · today' : ' · in ' + soonDate.inDays + ' day' + (soonDate.inDays === 1 ? '' : 's')) })); }
@@ -3042,6 +3042,36 @@
     list.append(card);
   }
 
+  function parkingBlock(t) {
+    const box = mk('div', 'parking');
+    const save = (spot) => {
+      t.parking = spot; t.parkedAt = spot ? new Date().toISOString() : ''; render();
+      showStatus(spot ? 'Parking saved: ' + spot + '.' : 'Parking cleared.');
+      saveInBackground('tripParking', { id: t.id, spot });
+    };
+    if (t.parking) {
+      const row = mk('div', 'parking-row');
+      row.append(mk('span', 'parking-p', 'P'));
+      const info = mk('div', 'parking-info');
+      info.append(mk('div', 'parking-spot', t.parking));
+      info.append(mk('div', 'muted small', 'Where you parked' + (t.parkedAt ? ' · saved ' + new Date(t.parkedAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '') + '. Wilma reminds you when your return flight lands.'));
+      row.append(info);
+      const acts = mk('div', 'place-acts');
+      acts.append(button('Edit', () => { const v = prompt('Where did you park?', t.parking); if (v !== null) save(v.trim()); }, 'ghost small'));
+      const x = mk('button', 'chip-x', '×'); x.title = 'Clear parking spot'; x.setAttribute('aria-label', 'Clear parking spot'); x.addEventListener('click', () => save(''));
+      acts.append(x); row.append(acts); box.append(row);
+    } else {
+      const form = mk('form', 'parking-add');
+      const inp = mk('input'); inp.maxLength = 60; inp.placeholder = 'Where did you park? e.g. West 5G'; inp.setAttribute('aria-label', 'Parking spot');
+      inp.autocapitalize = 'characters';
+      const b = mk('button', 'ghost small', 'Save'); b.type = 'submit';
+      form.append(inp, b);
+      form.addEventListener('submit', (e) => { e.preventDefault(); if (inp.value.trim()) save(inp.value.trim()); });
+      box.append(form);
+    }
+    return box;
+  }
+
   const mapsSearch = (q) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
   const mapsDirections = (q) => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(q);
   const PLACE_ICON = { airport: 'plane', station: 'train', hotel: 'hotel', car: 'car', place: 'pin', destination: 'pin' };
@@ -3194,6 +3224,9 @@
       });
       row.append(body, del); card.append(row);
     });
+
+    // Where I parked
+    if (!isPast) card.append(parkingBlock(t));
 
     // Places: Google Maps links for the key addresses
     if (!isPast) card.append(placesBlock(t));

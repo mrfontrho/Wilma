@@ -984,3 +984,12 @@ body.wl-open { overflow: hidden; }
 }
 .seg-edit { margin-top: 6px; }
 .seg-form { margin: 4px 0 10px 34px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(95, 216, 255, .03); }
+
+/* Where I parked */
+.parking { margin-top: 10px; }
+.parking-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(95, 216, 255, .35); border-radius: 10px; background: rgba(95, 216, 255, .06); }
+.parking-p { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; color: #05080d; background: var(--accent); box-shadow: var(--glow); }
+.parking-info { flex: 1; min-width: 0; }
+.parking-spot { font-family: var(--font-mono, monospace); font-size: 1.25rem; letter-spacing: .06em; color: var(--accent); }
+.parking-add { display: flex; gap: 8px; }
+.parking-add input { flex: 1; min-width: 0; }
