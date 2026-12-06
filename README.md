@@ -41,6 +41,10 @@ Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by
 - **Birthdays & anniversaries:** a notification and a "gift / card" task 10 days ahead, plus a reminder 3 days before and on the day. Add the birth year and Wilma knows the age.
 - **Expiry dates** (passport, insurance, warranty): a renewal task and notification 60 days ahead, and again at 14 days.
 - Wilma uses memory when answering questions and writing briefings. Don't store passwords or bank details here.
+- **Import birthdays from your contacts:** export your contacts as a file, then on the Memory tab tap **Import** and choose it. Wilma shows the birthdays and anniversaries she found, you choose which to import, and people already saved are skipped. The file is read on your phone and only names and dates are sent.
+  - *Samsung Contacts:* ☰ → Manage contacts → Import or export contacts → Export → Internal storage (creates a `.vcf` file).
+  - *Google Contacts* (contacts.google.com): select contacts → ⋮ → Export → vCard or Google CSV.
+  - Re-import any time you add birthdays; duplicates are skipped.
 
 ## Trips
 Forward flight, hotel, rental car or train confirmations to Wilma, or tell her ("add my flight UA 123 Jan 5 8:15am Boston to Denver, confirmation ABC123"). Bookings with overlapping dates are grouped into a trip on the **Trips** tab, which shows times, confirmation numbers (tap to copy) and addresses (tap for Maps). Wilma also:

@@ -156,6 +156,25 @@
     </form>
   </dialog>
 
+  <dialog id="importDialog" class="sheet">
+    <form method="dialog" id="importForm">
+      <h3>Import birthdays</h3>
+      <p id="importSummary" class="muted"></p>
+      <div class="import-tools">
+        <button type="button" class="ghost small" id="importAll">Select all</button>
+        <button type="button" class="ghost small" id="importNone">Select none</button>
+      </div>
+      <div id="importList" class="import-list"></div>
+      <p id="importError" class="error" hidden></p>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button type="submit" class="ghost">Cancel</button>
+        <button type="button" id="importGo" class="primary">Import</button>
+      </div>
+    </form>
+  </dialog>
+  <input type="file" id="contactsFile" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" hidden>
+
   <template id="taskTpl">
     <article class="task card">
       <button class="check-btn" aria-label="Mark done"></button>

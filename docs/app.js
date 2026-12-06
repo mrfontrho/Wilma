@@ -376,7 +376,10 @@
     search.addEventListener('input', () => { memQuery = search.value; const pos = search.selectionStart; render(); const s2 = $('.mem-bar input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
     const add = mk('button', 'primary', '+ Remember');
     add.addEventListener('click', () => { const f = $('#memForm'); f.hidden = !f.hidden; if (!f.hidden) f.elements.subject.focus(); });
-    bar.append(search, add); list.append(bar);
+    const imp = mk('button', 'ghost', 'Import');
+    imp.title = 'Import birthdays from a contacts file (.vcf or .csv)';
+    imp.addEventListener('click', () => $('#contactsFile').click());
+    bar.append(search, imp, add); list.append(bar);
 
     // Add form
     const form = mk('form', 'card mem-form'); form.id = 'memForm'; form.hidden = true;
@@ -444,6 +447,106 @@
       list.append(card);
     });
   }
+
+  // ---------- Contacts import (birthdays & anniversaries) ----------
+  // Parsed entirely on the phone: only names and dates are sent to Wilma.
+  function vcardDate(v) {
+    v = String(v || '').trim().replace(/T.*$/, '');
+    let m;
+    if ((m = v.match(/^--(\d{2})-?(\d{2})$/))) return '--' + m[1] + '-' + m[2];
+    if ((m = v.match(/^(\d{4})-?(\d{2})-?(\d{2})$/))) return m[1] === '1604' ? '--' + m[2] + '-' + m[3] : m[1] + '-' + m[2] + '-' + m[3]; // 1604 = "no year" on Apple
+    if ((m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) return m[3] + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0'); // US M/D/YYYY
+    return '';
+  }
+  function parseVcf(text) {
+    const lines = text.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');   // unfold continuation lines
+    const out = []; let cur = null;
+    for (const line of lines) {
+      const u = line.toUpperCase();
+      if (u.startsWith('BEGIN:VCARD')) { cur = {}; continue; }
+      if (u.startsWith('END:VCARD')) { if (cur) out.push(cur); cur = null; continue; }
+      if (!cur) continue;
+      const idx = line.indexOf(':'); if (idx < 0) continue;
+      const key = line.slice(0, idx).split(';')[0].replace(/^item\d+\./i, '').toUpperCase();
+      const val = line.slice(idx + 1).replace(/\\,/g, ',').replace(/\\;/g, ';').trim();
+      if (key === 'FN') cur.name = val;
+      else if (key === 'N' && !cur.nName) { const p = val.split(';'); cur.nName = [p[1], p[2], p[0]].filter(Boolean).join(' ').trim(); }
+      else if (key === 'BDAY') cur.bday = vcardDate(val);
+      else if (key === 'ANNIVERSARY' || key === 'X-ANNIVERSARY' || key === 'X-MS-ANNIVERSARY') cur.anniv = vcardDate(val);
+    }
+    return out.map(c => ({ name: (c.name || c.nName || '').trim(), bday: c.bday, anniv: c.anniv }));
+  }
+  function parseCsv(text) {
+    const rows = []; let row = [], field = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (ch === '"') q = false; else field += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(field); field = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(field); rows.push(row); row = []; field = ''; }
+      else field += ch;
+    }
+    if (field || row.length) { row.push(field); rows.push(row); }
+    const head = (rows.shift() || []).map(h => h.trim().toLowerCase());
+    const col = (...names) => head.findIndex(h => names.includes(h));
+    const iName = col('name', 'display name', 'full name'), iFirst = col('first name', 'given name'), iLast = col('last name', 'family name');
+    const iB = col('birthday'), iA = col('anniversary');
+    return rows.filter(r => r.some(Boolean)).map(r => ({
+      name: (iName >= 0 && r[iName]) ? r[iName].trim() : [r[iFirst], r[iLast]].filter(Boolean).join(' ').trim(),
+      bday: iB >= 0 ? vcardDate(r[iB]) : '', anniv: iA >= 0 ? vcardDate(r[iA]) : ''
+    }));
+  }
+
+  let importItems = [];
+  const idlg = $('#importDialog');
+  $('#contactsFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const contacts = /BEGIN:VCARD/i.test(text) ? parseVcf(text) : parseCsv(text);
+      if (memory === null) memory = await api('memory');
+      const have = new Set(memory.items.map(m => m.kind + '|' + String(m.subject).toLowerCase()));
+      importItems = [];
+      contacts.forEach(c => {
+        if (!c.name) return;
+        if (c.bday) importItems.push({ kind: 'birthday', subject: c.name, date: c.bday, exists: have.has('birthday|' + c.name.toLowerCase()) });
+        if (c.anniv) importItems.push({ kind: 'anniversary', subject: c.name, date: c.anniv, exists: have.has('anniversary|' + c.name.toLowerCase()) });
+      });
+      importItems.sort((a, b) => a.subject.localeCompare(b.subject));
+      const fresh = importItems.filter(i => !i.exists).length;
+      $('#importSummary').textContent = contacts.length + ' contacts read · ' + importItems.length + ' dates found' +
+        (importItems.length - fresh ? ' · ' + (importItems.length - fresh) + ' already saved' : '') + '. Only names and dates are sent to Wilma.';
+      const listEl = $('#importList'); listEl.replaceChildren();
+      if (!importItems.length) listEl.append(mk('p', 'muted', 'No birthdays or anniversaries were found in that file. Check that your contacts have birthdays filled in.'));
+      importItems.forEach((it, i) => {
+        const lab = mk('label', 'check import-item' + (it.exists ? ' done' : ''));
+        const cb = mk('input'); cb.type = 'checkbox'; cb.checked = !it.exists; cb.disabled = it.exists; cb.dataset.i = i;
+        const md = it.date.startsWith('--') ? it.date.slice(2) : it.date.slice(5);
+        const label = new Date('2000-' + md + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) +
+          (it.date.startsWith('--') ? '' : ' ' + it.date.slice(0, 4));
+        lab.append(cb, document.createTextNode((it.kind === 'birthday' ? '🎂 ' : '💍 ') + it.subject + ' — ' + label + (it.exists ? ' (saved)' : '')));
+        listEl.append(lab);
+      });
+      $('#importGo').disabled = !fresh;
+      $('#importError').hidden = true;
+      if (idlg.showModal) idlg.showModal(); else idlg.setAttribute('open', '');
+    } catch (err) { showStatus('Could not read that file: ' + err.message, true); }
+  });
+  $('#importAll').addEventListener('click', () => $('#importList').querySelectorAll('input:not(:disabled)').forEach(c => { c.checked = true; }));
+  $('#importNone').addEventListener('click', () => $('#importList').querySelectorAll('input:not(:disabled)').forEach(c => { c.checked = false; }));
+  $('#importGo').addEventListener('click', async () => {
+    const chosen = Array.from($('#importList').querySelectorAll('input:checked:not(:disabled)')).map(c => importItems[Number(c.dataset.i)]);
+    if (!chosen.length) { $('#importError').textContent = 'Nothing selected.'; $('#importError').hidden = false; return; }
+    const btn = $('#importGo'); btn.disabled = true; btn.textContent = 'Importing…';
+    try {
+      const r = await api('rememberBatch', { items: chosen.map(c => ({ kind: c.kind, subject: c.subject, date: c.date.startsWith('--') ? c.date.slice(2) : c.date })) });
+      if (idlg.close) idlg.close(); else idlg.removeAttribute('open');
+      memory = null; render();
+      showStatus('Imported ' + r.added + ' date' + (r.added === 1 ? '' : 's') + (r.skipped ? ' (' + r.skipped + ' skipped)' : '') + '.');
+    } catch (err) { $('#importError').textContent = err.message; $('#importError').hidden = false; }
+    btn.disabled = false; btn.textContent = 'Import';
+  });
 
   // ---------- Trips ----------
   const SEG_ICON = { flight: '✈️', hotel: '🏨', car: '🚗', train: '🚆', other: '📍' };

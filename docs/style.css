@@ -322,7 +322,7 @@ button.danger:hover { background: rgba(255, 107, 107, .1); box-shadow: 0 0 12px 
 }
 
 /* ---------- Memory ---------- */
-.mem-bar { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+.mem-bar { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; margin-bottom: 10px; }
 .mem-form { margin-bottom: 10px; display: grid; gap: 2px; }
 .mem-upcoming, .mem-card { margin-bottom: 10px; }
 .mem-upcoming .b-title { margin-top: 0; }
@@ -356,3 +356,9 @@ label.pack-item { text-transform: none; letter-spacing: 0; font: 400 .95rem var(
 label.pack-item.done { color: var(--muted); text-decoration: line-through; }
 details.past-trips summary { cursor: pointer; list-style: none; }
 details.past-trips summary::-webkit-details-marker { display: none; }
+
+/* ---------- Contacts import ---------- */
+.import-tools { display: flex; gap: 6px; margin: 8px 0; }
+.import-list { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
+label.import-item { text-transform: none; letter-spacing: 0; font: 400 .92rem var(--font-body); color: var(--text); margin: 6px 0; }
+label.import-item.done { color: var(--muted); }

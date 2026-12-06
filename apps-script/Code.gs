@@ -793,6 +793,8 @@ function handle_(p) {
         return json_({ ok: true, id: remember_(p, 'me').id });
       case 'forget':
         forget_(p.id); return json_({ ok: true });
+      case 'rememberBatch':
+        return json_(Object.assign({ ok: true }, rememberBatch_(p.items)));
       case 'trips':
         return json_({ ok: true, trips: readTrips_().map(t => { delete t._row; t.segments.forEach(s => delete s._row); return t; }), today: today_() });
       case 'packing': {

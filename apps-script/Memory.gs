@@ -167,3 +167,35 @@ function memoryReminders_() {
     if (sent) { m.lastReminded = stamp; writeMemoryRow_(sh, m); }
   });
 }
+
+/**
+ * Bulk import (e.g. birthdays from a contacts file). Skips entries that already exist
+ * (same kind + subject); writes all new rows in one go. Returns counts.
+ */
+function rememberBatch_(items) {
+  if (!Array.isArray(items) || !items.length) throw new Error('Nothing to import');
+  const sh = memorySheet_();
+  const existing = {};
+  readMemory_().forEach(m => { existing[m.kind + '|' + String(m.subject).toLowerCase()] = true; });
+  const rows = [];
+  let skipped = 0;
+  items.slice(0, 1000).forEach(it => {
+    const kind = MEMORY_KINDS.indexOf(it.kind) >= 0 ? it.kind : 'birthday';
+    const subject = String(it.subject || '').trim().slice(0, 120);
+    let date;
+    try { date = normDate_(it.date); } catch (e) { skipped++; return; }
+    if (!subject || !date) { skipped++; return; }
+    const key = kind + '|' + subject.toLowerCase();
+    if (existing[key]) { skipped++; return; }
+    existing[key] = true;
+    const rec = { id: Utilities.getUuid().slice(0, 8), kind: kind, subject: subject, detail: String(it.detail || '').slice(0, 300),
+      date: date, createdAt: nowIso_(), updatedAt: nowIso_(), source: 'contacts import', lastReminded: '' };
+    rows.push(MEMORY_COLUMNS.map(c => rec[c]));
+  });
+  if (rows.length) {
+    const start = Math.max(sh.getLastRow(), 1) + 1;
+    sh.getRange(start, 1, rows.length, MEMORY_COLUMNS.length).setValues(rows);
+    log_('me', 'remember', '', 'Imported ' + rows.length + ' dates from contacts');
+  }
+  return { added: rows.length, skipped: skipped };
+}
