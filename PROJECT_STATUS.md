@@ -40,8 +40,9 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 6. **Models:** Opus 5.5 for briefings, outfit advice, Ask Wilma and decisions. Sonnet 5.5 for email processing and background jobs (the user chose this to save money). Changeable per feature in Settings. Haiku requests omit the server-side fallback parameter.
 7. **Privacy:** outfit photos are analysed but not stored. Contact files are parsed on the phone, and only names and dates are sent. Only phone numbers the user picks are remembered, in the Contacts tab.
 8. **Texts are never sent automatically.** Wilma drafts the message; the user presses send in their own Messages app (`sms:` link).
-9. **Cost discipline:** opening the app never calls Claude (`home` batch endpoint); Ask Wilma uses prompt caching; failing emails stop after 3 attempts (`wilma/skipped` label); optional skipping of Gmail's Promotions and Social tabs.
-10. **Untrusted input:** only emails from the user's own addresses (REPORT_TO, TRUSTED_SENDERS) that pass Gmail's SPF/DKIM checks can instruct Wilma; others are information only, and the optional EMAIL_FROM_ME_ONLY setting skips them. Every sheet write goes through `rowSafe_()` so text can never become a formula. The board has a Content Security Policy.
+9. **Performance:** the board updates the screen first and saves in the background; the backend never re-reads a sheet or Script Property within one request unless it was written. Use `scriptProps_()` (not PropertiesService directly) so the cache stays correct.
+10. **Cost discipline:** opening the app never calls Claude (`home` batch endpoint); Ask Wilma uses prompt caching; failing emails stop after 3 attempts (`wilma/skipped` label); optional skipping of Gmail's Promotions and Social tabs.
+11. **Untrusted input:** only emails from the user's own addresses (REPORT_TO, TRUSTED_SENDERS) that pass Gmail's SPF/DKIM checks can instruct Wilma; others are information only, and the optional EMAIL_FROM_ME_ONLY setting skips them. Every sheet write goes through `rowSafe_()` so text can never become a formula. The board has a Content Security Policy.
 
 ## Configuration (Script Properties)
 - **Required:** `ANTHROPIC_API_KEY`, `ACCESS_CODE`, `CALENDAR_ID`, `REPORT_TO` (or `REPORT_RECIPIENTS`).
