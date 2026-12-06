@@ -18,13 +18,59 @@ function memorySheet_() { return dataSheet_('Memory', MEMORY_COLUMNS); }
 
 function readMemory_() {
   return rows_(memorySheet_()).map(r => {
-    if (r.date && String(r.date).length > 10) r.date = fmt_(new Date(r.date));
+    if (r.date && String(r.date).length > 10) { r.dateCell = true; r.date = fmt_(new Date(r.date)); }   // an old date cell, not text
     return r;
   });
 }
 
+/**
+ * One-time repair: birthdays and anniversaries saved without a year were turned into the year 2000 by Sheets.
+ * Those (date cells in 2000) go back to "year unknown"; the user is told who, in case someone really was born in 2000.
+ * Every other date is rewritten as text so it can't be converted again.
+ */
+function fixMemoryDates_() {
+  if (prop_('MEMORY_DATE_FIX_1', '')) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    if (prop_('MEMORY_DATE_FIX_1', '')) return;
+    const sh = memorySheet_();
+    const fixed = [];
+    readMemory_().forEach(m => {
+      if (!m.dateCell) return;
+      if ((m.kind === 'birthday' || m.kind === 'anniversary') && m.date.slice(0, 4) === '2000') {
+        m.date = '0000' + m.date.slice(4);
+        m.lastReminded = '';
+        fixed.push(m.subject + (m.kind === 'anniversary' ? ' (anniversary)' : ''));
+      }
+      delete m.dateCell;
+      writeMemoryRow_(sh, m);
+    });
+    PropertiesService.getScriptProperties().setProperty('MEMORY_DATE_FIX_1', today_());
+    if (fixed.length) {
+      log_('wilma', 'date-fix', '', 'Year removed (was shown as 2000): ' + fixed.join(', '));
+      try {
+        notify_('🎂 Fixed ' + fixed.length + ' birthday' + (fixed.length === 1 ? '' : 's') + ' with no year',
+          'These were wrongly showing the year 2000: ' + fixed.slice(0, 8).join(', ') + (fixed.length > 8 ? '…' : '') +
+          '. If anyone really was born in 2000, add the year back on their profile.', { url: './?tab=memory', tag: 'date-fix' });
+      } catch (e) { /* push not set up */ }
+    }
+  } finally { lock.releaseLock(); }
+}
+
+/**
+ * Dates are written as text (leading apostrophe, not stored): otherwise Google Sheets turns them into date cells,
+ * and reads "0000-12-09" (a birthday with no year) as 9 Dec 2000, inventing a birth year and an age.
+ */
+function memoryCells_(m) {
+  return rowSafe_(MEMORY_COLUMNS.map(c => {
+    const v = m[c] === undefined ? '' : m[c];
+    return c === 'date' && v ? "'" + String(v).replace(/^'/, '') : v;
+  }));
+}
+
 function writeMemoryRow_(sh, m) {
-  const row = rowSafe_(MEMORY_COLUMNS.map(c => (m[c] === undefined ? '' : m[c])));
+  const row = memoryCells_(m);
   if (m._row) sh.getRange(m._row, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
 }
@@ -226,7 +272,7 @@ function rememberBatch_(items) {
     const rec = { id: Utilities.getUuid().slice(0, 8), kind: kind, subject: subject, detail: String(it.detail || '').slice(0, 300),
       date: date, createdAt: nowIso_(), updatedAt: nowIso_(), source: 'contacts import', lastReminded: '', personId: person ? person.id : '' };
     if (person) rec.subject = person.name;
-    rows.push(rowSafe_(MEMORY_COLUMNS.map(c => rec[c])));
+    rows.push(memoryCells_(rec));
   });
   if (rows.length) {
     const start = Math.max(sh.getLastRow(), 1) + 1;

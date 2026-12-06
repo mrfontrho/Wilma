@@ -242,6 +242,7 @@ function tidyPerson_(personId) {
 // ---------------------------------------------------------------------------
 
 function ensurePeopleMigrated_() {
+  safe_(fixMemoryDates_, null);
   if (prop_('PEOPLE_MIGRATION_1', '')) return;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return;
