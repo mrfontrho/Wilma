@@ -11,7 +11,7 @@
  *   date      — other one-off date worth a heads-up
  */
 
-const MEMORY_COLUMNS = ['id', 'kind', 'subject', 'detail', 'date', 'createdAt', 'updatedAt', 'source', 'lastReminded'];
+const MEMORY_COLUMNS = ['id', 'kind', 'subject', 'detail', 'date', 'createdAt', 'updatedAt', 'source', 'lastReminded', 'personId'];
 const MEMORY_KINDS = ['fact', 'birthday', 'anniversary', 'expiry', 'date'];
 
 function memorySheet_() { return dataSheet_('Memory', MEMORY_COLUMNS); }
@@ -47,7 +47,25 @@ function remember_(m, source) {
   if (m.id) {
     const cur = readMemory_().find(x => x.id === m.id);
     if (!cur) throw new Error('That memory no longer exists. It may have been deleted.');
-    ['kind', 'subject', 'detail', 'date'].forEach(k => { if (m[k] === undefined || m[k] === null) m[k] = cur[k]; });
+    ['kind', 'subject', 'detail', 'date', 'personId'].forEach(k => { if (m[k] === undefined || m[k] === null) m[k] = cur[k]; });
+  }
+  // Phone, email and address are profile details, not memory rows
+  if (PERSON_FIELD_KINDS.indexOf(m.kind) >= 0) {
+    const value = String(m.detail || '').trim();
+    if (!value) throw new Error('No ' + m.kind + ' given');
+    const p = savePerson_(Object.assign({ id: m.personId || undefined, name: m.personId ? undefined : m.subject }, { [m.kind]: value }), source);
+    return { id: p.id, personId: p.id };
+  }
+  // Link to a person: birthdays and anniversaries always belong to one (a profile is created if needed);
+  // facts belong to a person when the subject names one, or when marked aboutPerson.
+  if (!m.personId && String(m.subject || '').trim()) {
+    const p = (m.kind === 'birthday' || m.kind === 'anniversary' || m.aboutPerson) ? ensurePerson_(m.subject, source) :
+      (m.kind === 'fact' || !m.kind ? findPerson_(m.subject) : null);
+    if (p) { m.personId = p.id; m.subject = p.name; }
+  }
+  if (m.personId && !m.id && (m.kind === 'fact' || !m.kind) && !m._noMerge) {
+    // new information about a person: email facts are merged into the existing bullets
+    return addPersonFact_(m.personId, m.detail || m.subject, source, source === 'email');
   }
   const kind = MEMORY_KINDS.indexOf(m.kind) >= 0 ? m.kind : 'fact';
   const subject = String(m.subject || '').trim().slice(0, 120);
@@ -59,15 +77,15 @@ function remember_(m, source) {
   const all = readMemory_();
   let existing = m.id ? all.find(x => x.id === m.id) : null;
   if (!existing && (kind === 'birthday' || kind === 'anniversary')) {
-    existing = all.find(x => x.kind === kind && String(x.subject).toLowerCase() === subject.toLowerCase());
+    existing = all.find(x => x.kind === kind && (m.personId ? x.personId === m.personId : String(x.subject).toLowerCase() === subject.toLowerCase()));
   }
   if (!existing) {
-    existing = all.find(x => String(x.subject).toLowerCase() === subject.toLowerCase() &&
+    existing = all.find(x => x.kind === kind && String(x.subject).toLowerCase() === subject.toLowerCase() &&
       String(x.detail).toLowerCase() === detail.toLowerCase());
   }
   const rec = existing || { id: Utilities.getUuid().slice(0, 8), createdAt: nowIso_(), lastReminded: '' };
   if (existing && String(existing.date) !== date) rec.lastReminded = '';   // date changed: reminders start afresh
-  Object.assign(rec, { kind: kind, subject: subject, detail: detail, date: date, updatedAt: nowIso_(), source: source || rec.source || 'me' });
+  Object.assign(rec, { kind: kind, subject: subject, detail: detail, date: date, updatedAt: nowIso_(), source: source || rec.source || 'me', personId: m.personId || rec.personId || '' });
   writeMemoryRow_(sh, rec);
   log_(source || 'me', 'remember', rec.id, subject + ': ' + detail.slice(0, 80));
   return rec;
@@ -86,6 +104,7 @@ function memoryForPrompt_() {
   return readMemory_().slice(0, 400).map(m => {
     const o = { id: m.id, kind: m.kind, subject: m.subject, detail: m.detail };
     if (m.date) o.date = m.date;
+    if (m.personId) o.personId = m.personId;
     return o;
   });
 }
@@ -120,7 +139,7 @@ function upcomingMemoryDates_(days) {
     const d = daysUntil_(today, when);
     if (d < 0 || d > days) return;
     const age = yearly && !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
-    out.push({ id: m.id, kind: m.kind, subject: m.subject, detail: m.detail, when: when, inDays: d, turning: age });
+    out.push({ id: m.id, kind: m.kind, subject: m.subject, detail: m.detail, when: when, inDays: d, turning: age, personId: m.personId || '' });
   });
   return out.sort((a, b) => a.inDays - b.inDays);
 }
@@ -187,7 +206,8 @@ function rememberBatch_(items) {
   if (!Array.isArray(items) || !items.length) throw new Error('Nothing to import');
   const sh = memorySheet_();
   const existing = {};
-  readMemory_().forEach(m => { existing[m.kind + '|' + String(m.subject).toLowerCase()] = true; });
+  const people = readPeople_();
+  readMemory_().forEach(m => { existing[m.kind + '|' + String(m.subject).toLowerCase()] = true; if (m.personId) existing[m.kind + '|' + m.personId] = true; });
   const rows = [];
   let skipped = 0;
   items.slice(0, 1000).forEach(it => {
@@ -198,9 +218,14 @@ function rememberBatch_(items) {
     if (!subject || !date) { skipped++; return; }
     const key = kind + '|' + subject.toLowerCase();
     if (existing[key]) { skipped++; return; }
+    const known = findPerson_(subject, people);
+    if (known && existing[kind + '|' + known.id]) { skipped++; return; }
     existing[key] = true;
+    const person = (kind === 'birthday' || kind === 'anniversary') ? ensurePerson_(subject, 'contacts import', people) : null;
+    if (person) existing[kind + '|' + person.id] = true;
     const rec = { id: Utilities.getUuid().slice(0, 8), kind: kind, subject: subject, detail: String(it.detail || '').slice(0, 300),
-      date: date, createdAt: nowIso_(), updatedAt: nowIso_(), source: 'contacts import', lastReminded: '' };
+      date: date, createdAt: nowIso_(), updatedAt: nowIso_(), source: 'contacts import', lastReminded: '', personId: person ? person.id : '' };
+    if (person) rec.subject = person.name;
     rows.push(rowSafe_(MEMORY_COLUMNS.map(c => rec[c])));
   });
   if (rows.length) {

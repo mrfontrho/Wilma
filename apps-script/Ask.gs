@@ -101,7 +101,7 @@ function askTools_() { return [
   },
   {
     name: 'remember',
-    description: 'Save something to remember (facts about people, sizes, preferences, gift ideas, numbers, ' +
+    description: 'Save something to remember (facts about people go on their profile as one short bullet each; sizes, preferences, gift ideas, numbers, ' +
       'birthdays/anniversaries with yearly reminders, expiry dates with renewal reminders), or CHANGE an existing ' +
       'memory by passing its id from MEMORY. When changing, send only the id and the fields that change; ' +
       'others keep their value. Send date "" to remove a date.',
@@ -109,12 +109,29 @@ function askTools_() { return [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Existing memory id (from MEMORY) to change; omit for a new memory.' },
-        kind: { type: 'string', enum: MEMORY_KINDS },
+        kind: { type: 'string', enum: MEMORY_KINDS.concat(PERSON_FIELD_KINDS), description: 'phone / email / address update that person\'s profile (detail = value).' },
+        aboutPerson: { type: 'boolean', description: 'True if the subject is a person, so a profile is created if they have none.' },
         subject: { type: 'string', description: 'Who/what it is about, e.g. "Leo", "Passport (Matt)".' },
         detail: { type: 'string' },
         date: { type: 'string', description: 'YYYY-MM-DD, or MM-DD for a birthday without a year.' }
       },
       required: []
+    }
+  },
+  {
+    name: 'update_person',
+    description: 'Create or update a person\'s profile (from PEOPLE): name, relationship, other names, phone, email, address, ' +
+      'birthday or anniversary. Send only fields that change; "" clears one. Use remember for facts about them (key-fact bullets).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Person id from PEOPLE (required to rename someone); omit to create, or to match by name.' },
+        name: { type: 'string' }, relationship: { type: 'string', description: 'e.g. "sister", "Leo\'s teacher", "coworker"' },
+        aliases: { type: 'string', description: 'Other names, comma-separated, e.g. "Mom, Linda"' },
+        phone: { type: 'string' }, email: { type: 'string' }, address: { type: 'string' },
+        birthday: { type: 'string', description: 'YYYY-MM-DD, or MM-DD without a year' },
+        anniversary: { type: 'string', description: 'YYYY-MM-DD, or MM-DD' }
+      }
     }
   },
   {
@@ -193,6 +210,8 @@ function askTool_(name, input) {
       return { result: { ok: true }, changed: true };
     case 'remember':
       return { result: { ok: true, id: remember_(input, 'Ask Wilma').id }, changed: true };
+    case 'update_person':
+      return { result: { ok: true, id: savePerson_(input, 'Ask Wilma').id }, changed: true };
     case 'forget':
       forget_(input.id);
       return { result: { ok: true }, changed: true };
@@ -226,6 +245,9 @@ function askSystem_() {
     '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',
     '- To correct or change a memory ("Leo\'s birthday is actually March 3", "Sam\'s shoe size is now 6", "rename Mom to Linda"),',
     '  call remember with that memory\'s id and only the changed fields. Never add a second birthday for the same person.',
+    '- People have profiles (PEOPLE). Contact details, relationship, birthday and anniversary go through update_person. Facts about',
+    '  a person are short bullets (a few words each): if a new fact updates or overlaps an existing bullet, change that bullet by id',
+    '  instead of adding another. "What do I know about Sam?" → answer from their profile and bullets.',
     '  If several memories could match and it is unclear which, ask. Say what changed, e.g. "Updated Leo\'s birthday to March 3."',
     '- Answer questions about the schedule or tasks from the context; use find_events for other date ranges.',
     '- Reply in plain text, 1-3 short sentences (a short list is fine for schedule questions). No markdown headings.',
@@ -247,6 +269,7 @@ function askContext_() {
       return w && w.date === today_() ? { weather: w.weather.today, unit: w.weather.unit, outfit: w.outfit } : null; }, null)),
     'WARDROBE (clothes the user owns): ' + JSON.stringify(safe_(() => wardrobeForPrompt_().map(x => x.name + (x.color ? ' (' + x.color + ')' : '')), [])),
     'MAINTENANCE LOG (last done): ' + JSON.stringify(safe_(() => maintenanceLog_().slice(0, 40), [])),
+    'PEOPLE (profiles; their birthdays and key-fact bullets are in MEMORY with personId): ' + JSON.stringify(safe_(peopleForPrompt_, [])),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
     'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate,
       bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))

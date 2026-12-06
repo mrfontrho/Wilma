@@ -30,6 +30,8 @@ function readContacts_() { return rows_(contactsSheet_()).map(c => ({ _row: c._r
 function phoneFor_(person) {
   const p = String(person || '').trim().toLowerCase();
   if (!p) return '';
+  const fromProfile = safe_(() => personPhone_(person), '');
+  if (fromProfile) return fromProfile;
   const cs = readContacts_();
   const exact = cs.find(c => c.name.toLowerCase() === p);
   if (exact) return exact.phone;
@@ -46,6 +48,8 @@ function saveContact_(name, phone) {
   const existing = readContacts_().find(c => c.name.toLowerCase() === name.toLowerCase());
   if (existing) sh.getRange(existing._row, 1, 1, 3).setValues([[cellSafe_(name), asText_(phone), nowIso_()]]);
   else sh.appendRow([cellSafe_(name), asText_(phone), nowIso_()]);
+  // keep the person's profile in step (if they have one)
+  safe_(() => { const pr = findPerson_(name); if (pr && pr.phone !== phone) savePerson_({ id: pr.id, phone: phone }, 'me'); }, null);
   // fill in any pending drafts for this person
   readTexts_().filter(t => !t.phone && String(t.person).toLowerCase() === name.toLowerCase() && ['scheduled', 'notified'].indexOf(t.status) >= 0)
     .forEach(t => { t.phone = phone; writeText_(t); });
@@ -106,6 +110,7 @@ function textScan_() {
     'confirmations the afternoon before ~5pm; congratulations / good luck the same day or the morning of; never in ' + quiet + '.',
     'Never schedule in the past: if the ideal moment has passed today, use the next sensible time.',
     'About the user: ' + aboutMe_(),
+    'People the user knows: ' + JSON.stringify(safe_(() => peopleForPrompt_().slice(0, 80).map(x => ({ name: x.name, relationship: x.relationship })), [])),
     'Things the user asked Wilma to remember (relationships, names): ' + JSON.stringify(safe_(() => memoryForPrompt_().slice(0, 80), [])),
     '', 'CANDIDATES: ' + JSON.stringify(candidates)
   ].join('\n');

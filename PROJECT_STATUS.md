@@ -15,13 +15,13 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 ## Architecture
 | Layer | Technology | Notes |
 |---|---|---|
-| Backend | Google Apps Script (runs as Wilma's Google account) | 16 `.gs` files in `apps-script/`; Web app API (`doGet`/`doPost`), time-driven triggers |
-| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Devices, Memory, Trips, TravelSegments, Wardrobe, Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
+| Backend | Google Apps Script (runs as Wilma's Google account) | 17 `.gs` files in `apps-script/`; Web app API (`doGet`/`doPost`), time-driven triggers |
+| Data | Google Sheet "Wilma — Data" | Tabs: Tasks, Log, Push, Outbox, Devices, People, Memory, Trips, TravelSegments, Wardrobe, Decisions, Reviews, Texts, Contacts, Archive. Small state in Script Properties (each value must stay under 9 KB) |
 | AI | Claude API (raw HTTPS) | Per-feature model choice; usage is logged by source |
 | Front end | Static installable web app on GitHub Pages (`docs/`) | Service worker (offline shell, push, share target), local cache for instant start |
 | Deploys | GitHub Actions | `deploy-apps-script.yml` (clasp push + redeploy the same Web app ID); `pages.yml` (publish `docs/`, retries once) |
 
-**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, Wardrobe, Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts, Security (signed-in devices, security checks).
+**Apps Script files:** Code (core, email, API, briefing), Ask (plain-language requests with tools), Push (web push and VAPID/ES256, reminders), Health (job monitoring, triggers), Memory, Travel, Weather, Wardrobe, Evening, Decisions, Maintenance, Usage (costs, settings), Review (weekly review, search, backup, calendar health), Texts, Security (signed-in devices, security checks), People (profiles, key-fact bullets).
 
 **Scheduled jobs:**
 - `processInbox`: every 30 min; also runs the text-suggestion scan and recreates any missing triggers.
@@ -54,6 +54,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 - **Briefings:** morning (in the app, with Refresh), evening wind-down ("Tomorrow is handled", outfit to lay out, bag checklist, brain dump), Sunday week ahead with keep/defer/drop triage.
 - **Calendar:** list and month views, add/edit/delete events (recurring events are read-only), reminders.
 - **Ask Wilma:** plain language and voice, tools over tasks, calendar, memory, travel and clothing preferences; history kept on the device.
+- **People:** profiles (People tab: name, aliases, relationship, phone, email, address); birthday, anniversary and key-fact bullets are Memory rows linked by `personId`, so reminders and texts are unchanged. Email facts are merged into existing bullets by Claude (source `people`, background model); Tidy up condenses. One-time `PEOPLE_MIGRATION_1` created profiles from existing birthdays/anniversaries and linked matching facts and Contacts phones.
 - **Memory:** facts, birthdays and anniversaries (gift tasks), expiry dates (renewal tasks), contacts-file import; edit by tapping a memory or by telling Ask Wilma the correction (partial updates by id).
 - **Trips:** bookings grouped into trips, check-in and airport alerts, packing lists from the wardrobe and forecast (within 14 days).
 - **Weather and wear:** multiple locations marked personal or work, dress codes, outfit advice, selfie review, feedback, wardrobe database.
@@ -83,6 +84,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+- **People profiles (backend version 21):** profiles for everyone with a birthday/anniversary (created automatically), + Person, contact details with Call/Text/Map, editable key-fact bullets merged as new info arrives, Tidy up, Ask Wilma `update_person` tool, phone/email/address from emails. Fixed: a new fact whose text matched a birthday's note could overwrite that birthday.
 - **Spend alert and easier email senders (backend version 20):** alert (push + email) when daily AI spend passes 3× the usual day (min $1; second alert at 3× that), configurable in Settings. Settings → Email manages your addresses and allowed senders (addresses or @domains) with one-tap "That's me" / "Allow" on recent senders; email extraction flags emails that read as written by the user from an unknown address and Wilma asks once. Automated emails (school etc.) keep adding tasks; only instructions need a recognised address.
 - **Security review and editable memories (backend version 19):** per-device sign-in keys with a Signed-in devices list (Lock now also clears local data and turns off that device's notifications), lockout no longer blocks signed-in devices, a weak-code warning, trusted-sender email handling with Gmail sender checks and an "Only email involving me" option, a spreadsheet-formula guard on all writes, a Content Security Policy, notification links limited to Wilma, and least-privilege deploy workflow. Memories can be edited in the app (tap to edit, "Year unknown" for birthdays) or by telling Ask Wilma the correction.
 - **Welcome screen and icon, second pass:** a bolder W; supercomputer details (segmented power ring, orbiting nodes, hex grid, data streams, scan line, corner HUD panels with a live clock, core status, tasks and weather); a boot log that types out real checks (calendar link, inbox, weather, tasks).

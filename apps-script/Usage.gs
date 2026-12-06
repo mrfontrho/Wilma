@@ -38,6 +38,7 @@ const SOURCES = {
   packing:         { label: 'Packing lists',      group: 'background' },
   maintenance:     { label: 'Maintenance setup',  group: 'background' },
   texts:           { label: 'Text suggestions',   group: 'background' },
+  people:          { label: 'People profiles',    group: 'background' },
   test:            { label: 'Tests',              group: 'background' },
   other:           { label: 'Other',              group: 'background' }
 };

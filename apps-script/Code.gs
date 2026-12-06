@@ -329,13 +329,14 @@ function extractionSchema_() { return {
     travel: { type: 'array', items: TRAVEL_ITEM_SCHEMA, description: 'Flight, hotel, car rental or train bookings. Do NOT also list these as events or tasks.' },
     memories: {
       type: 'array',
-      description: 'Durable personal facts worth remembering. Usually empty. Only when the user asks ("remember...") or for clear lasting facts like a family member\'s birthday, a size, a policy/passport expiry date.',
+      description: 'Durable personal facts worth remembering. Usually empty. Only when the user asks ("remember...") or for clear lasting facts like a family member\'s birthday, a size, a policy/passport expiry date, or a friend\'s new phone number or address.',
       items: {
-        type: 'object', additionalProperties: false, required: ['kind', 'subject', 'detail', 'date'],
+        type: 'object', additionalProperties: false, required: ['kind', 'subject', 'detail', 'date', 'aboutPerson'],
         properties: {
-          kind: { type: 'string', enum: MEMORY_KINDS },
-          subject: { type: 'string', description: 'Who or what it is about, e.g. "Leo", "Passport (Matt)".' },
-          detail: { type: 'string' },
+          kind: { type: 'string', enum: MEMORY_KINDS.concat(PERSON_FIELD_KINDS), description: 'phone / email / address set that person\'s contact details (detail = the value).' },
+          subject: { type: 'string', description: 'Who or what it is about, e.g. "Leo", "Passport (Matt)". For a person, their name as the user would say it.' },
+          detail: { type: 'string', description: 'For facts: one short bullet, e.g. "Shoe size 5", "Allergic to peanuts".' },
+          aboutPerson: { type: 'boolean', description: 'True when the subject is a person the user knows (friend, family, colleague), so it goes on their profile.' },
           date: { type: 'string', description: 'YYYY-MM-DD (or MM-DD for a birthday without a year), else empty.' }
         }
       }
@@ -1038,7 +1039,18 @@ function handle_(p) {
       case 'ask':
         return json_(Object.assign({ ok: true }, ask_(p)));
       case 'memory':
-        return json_({ ok: true, items: readMemory_().map(m => { const c = Object.assign({}, m); delete c._row; return c; }), upcoming: upcomingMemoryDates_(60) });
+        ensurePeopleMigrated_();
+        return json_({ ok: true, items: readMemory_().map(m => { const c = Object.assign({}, m); delete c._row; return c; }), upcoming: upcomingMemoryDates_(60), people: peopleData_() });
+      case 'personSave':
+        return json_({ ok: true, id: savePerson_(p.person || {}, 'me').id });
+      case 'personDelete':
+        deletePerson_(p.id); return json_({ ok: true });
+      case 'personFact': {
+        const r = p.factId ? remember_({ id: p.factId, detail: p.text }, 'me') : addPersonFact_(p.personId, p.text, 'me', false);
+        return json_({ ok: true, id: r.id });
+      }
+      case 'personTidy':
+        return json_(Object.assign({ ok: true }, tidyPerson_(p.id)));
       case 'remember':
         return json_({ ok: true, id: remember_(p, 'me').id });
       case 'forget':
@@ -1166,7 +1178,7 @@ function homeData_() {
     weather: weather,
     evening: { prep: safe_(eveningPrepLatest_, null), hour: eveningHour_() },
     maintenance: safe_(maintenanceSummary_, null),
-    memory: safe_(() => ({ items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60) }), null),
+    memory: safe_(() => { ensurePeopleMigrated_(); return { items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60), people: peopleData_() }; }, null),
     trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); return t; }), null),
     wardrobe: safe_(() => readWardrobe_().map(strip), null),
     weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null),

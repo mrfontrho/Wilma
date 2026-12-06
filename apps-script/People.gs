@@ -1,0 +1,226 @@
+/**
+ * People profiles. Each person has a profile ("People" tab) with contact details, and their dated memories
+ * (birthday, anniversary) and key facts live in the Memory tab linked by personId — so reminders, gift tasks
+ * and text suggestions keep working from the same rows. Each fact is one short bullet that can be edited or
+ * deleted on its own; facts arriving from emails are merged into the existing bullets rather than piling up.
+ */
+
+const PEOPLE_COLUMNS = ['id', 'name', 'aliases', 'relationship', 'phone', 'email', 'address', 'createdAt', 'updatedAt', 'source'];
+const PERSON_FIELD_KINDS = ['phone', 'email', 'address'];   // memory "kinds" that set a profile field instead of adding a row
+const MAX_FACT_CHARS = 160;
+
+function peopleSheet_() { return dataSheet_('People', PEOPLE_COLUMNS); }
+
+function readPeople_() {
+  return rows_(peopleSheet_()).map(p => {
+    p.name = String(p.name || ''); p.aliases = String(p.aliases || '');
+    p.phone = p.phone ? String(p.phone).replace(/^'/, '') : '';
+    return p;
+  });
+}
+
+function writePerson_(p) {
+  writeRow_(peopleSheet_(), PEOPLE_COLUMNS, Object.assign({}, p, { phone: p.phone ? "'" + String(p.phone).replace(/^'/, '') : '', updatedAt: nowIso_() }));
+}
+
+const normName_ = (s) => String(s || '').toLowerCase().replace(/['’]s\b/g, '').replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Finds a person by name or alias; a first name alone matches when only one person has it. */
+function findPerson_(name, people) {
+  const n = normName_(name);
+  if (!n) return null;
+  people = people || readPeople_();
+  const names = (p) => [p.name].concat(String(p.aliases || '').split(',')).map(normName_).filter(Boolean);
+  const exact = people.find(p => names(p).indexOf(n) >= 0);
+  if (exact) return exact;
+  if (n.indexOf(' ') < 0) {
+    const byFirst = people.filter(p => names(p).some(x => x.split(' ')[0] === n));
+    if (byFirst.length === 1) return byFirst[0];
+  }
+  return null;
+}
+
+function ensurePerson_(name, source, people) {
+  const found = findPerson_(name, people);
+  if (found) return found;
+  const clean = String(name || '').trim().slice(0, 80);
+  if (!clean) throw new Error('A person needs a name');
+  const p = { id: 'p' + Utilities.getUuid().slice(0, 7), name: clean, aliases: '', relationship: '', phone: '', email: '', address: '',
+    createdAt: nowIso_(), source: source || 'me' };
+  writePerson_(p);
+  const row = Object.assign({ _row: peopleSheet_().getLastRow() }, p);
+  if (people) people.push(row);
+  log_(source || 'me', 'person', p.id, 'New profile: ' + clean);
+  return row;
+}
+
+function cleanPhone_(v) { return String(v || '').replace(/[^\d+]/g, '').slice(0, 20); }
+
+/**
+ * Creates or updates a profile. Fields left out keep their value. birthday / anniversary ('' to remove)
+ * are stored as linked Memory rows so the existing reminders handle them.
+ */
+function savePerson_(p, source) {
+  p = p || {};
+  const people = readPeople_();
+  let rec = p.id ? people.find(x => x.id === p.id) : (p.name ? findPerson_(p.name, people) : null);
+  if (p.id && !rec) throw new Error('That person no longer exists.');
+  if (!rec) rec = ensurePerson_(p.name, source, people);
+  const oldName = rec.name;
+  // Without an id the name only finds (or creates) the person; renaming needs the id
+  if (p.id && p.name !== undefined && String(p.name).trim()) rec.name = String(p.name).trim().slice(0, 80);
+  if (p.aliases !== undefined) rec.aliases = String(p.aliases).split(',').map(s => s.trim()).filter(Boolean).join(', ').slice(0, 200);
+  if (p.relationship !== undefined) rec.relationship = String(p.relationship).trim().slice(0, 60);
+  if (p.phone !== undefined) rec.phone = cleanPhone_(p.phone);
+  if (p.email !== undefined) rec.email = String(p.email).trim().slice(0, 120);
+  if (p.address !== undefined) rec.address = String(p.address).trim().slice(0, 300);
+  writePerson_(rec);
+  // keep linked memory rows labelled with the person's current name
+  if (rec.name !== oldName) {
+    const sh = memorySheet_();
+    readMemory_().filter(m => m.personId === rec.id).forEach(m => { m.subject = rec.name; writeMemoryRow_(sh, m); });
+  }
+  ['birthday', 'anniversary'].forEach(kind => {
+    if (p[kind] === undefined) return;
+    const row = readMemory_().find(m => m.personId === rec.id && m.kind === kind);
+    if (!String(p[kind]).trim()) { if (row) forget_(row.id); return; }
+    remember_({ id: row ? row.id : undefined, kind: kind, subject: rec.name, detail: row ? row.detail : '', date: p[kind], personId: rec.id }, source || 'me');
+  });
+  log_(source || 'me', 'person', rec.id, 'Updated profile: ' + rec.name);
+  return rec;
+}
+
+/** Deletes a profile and the birthday, anniversary and facts linked to it. */
+function deletePerson_(id) {
+  const rec = readPeople_().find(x => x.id === id);
+  if (!rec) throw new Error('That person no longer exists.');
+  const sh = memorySheet_();
+  readMemory_().filter(m => m.personId === id).reverse().forEach(m => sh.deleteRow(m._row));
+  peopleSheet_().deleteRow(rec._row);
+  log_('me', 'person-delete', id, rec.name);
+}
+
+/** Profiles with their dates and key facts, for the board. */
+function peopleData_() {
+  const mem = readMemory_();
+  const today = today_();
+  return readPeople_().map(p => {
+    const mine = mem.filter(m => m.personId === p.id);
+    const dated = (kind) => {
+      const m = mine.find(x => x.kind === kind);
+      if (!m || !m.date) return null;
+      const when = nextYearly_(m.date, today);
+      const turning = !m.date.startsWith('0000') ? Number(when.slice(0, 4)) - Number(m.date.slice(0, 4)) : null;
+      return { id: m.id, date: m.date, next: when, inDays: daysUntil_(today, when), turning: turning, detail: m.detail };
+    };
+    return {
+      id: p.id, name: p.name, aliases: p.aliases, relationship: p.relationship, phone: p.phone, email: p.email, address: p.address,
+      birthday: dated('birthday'), anniversary: dated('anniversary'),
+      facts: mine.filter(m => m.kind === 'fact').map(m => ({ id: m.id, text: m.detail, updatedAt: m.updatedAt, source: m.source }))
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function peopleForPrompt_() {
+  return readPeople_().slice(0, 200).map(p => {
+    const o = { id: p.id, name: p.name };
+    ['aliases', 'relationship', 'phone', 'email', 'address'].forEach(k => { if (p[k]) o[k] = p[k]; });
+    return o;
+  });
+}
+
+/** Phone number from a profile (name, alias or unique first name), if any. */
+function personPhone_(name) {
+  const p = findPerson_(name);
+  return p && p.phone ? p.phone : '';
+}
+
+// ---------------------------------------------------------------------------
+// Key facts: short bullets, merged when new information arrives
+// ---------------------------------------------------------------------------
+
+/** Adds a fact to a person's bullets. With merge, Claude folds it into an existing bullet when they overlap. */
+function addPersonFact_(personId, text, source, merge) {
+  const person = readPeople_().find(x => x.id === personId);
+  if (!person) throw new Error('That person no longer exists.');
+  text = String(text || '').trim();
+  if (!text) throw new Error('Nothing to add');
+  const facts = readMemory_().filter(m => m.personId === personId && m.kind === 'fact');
+  if (merge && (facts.length || text.length > MAX_FACT_CHARS)) {
+    const res = callClaude_(
+      'You maintain a short bullet list of key facts about one person for a personal assistant. Bullets are terse ' +
+      '(a few words, at most ' + MAX_FACT_CHARS + ' characters), one fact each, no names repeated unnecessarily.',
+      [{ type: 'text', text: 'Person: ' + person.name + (person.relationship ? ' (' + person.relationship + ')' : '') +
+        '\nCurrent bullets: ' + JSON.stringify(facts.map(f => ({ id: f.id, text: f.detail }))) +
+        '\nNew information: ' + text.slice(0, 1500) +
+        '\nDecide: "replace" an existing bullet when the new information updates or overlaps it (give its id and the merged text), ' +
+        '"add" a new bullet when it is new, or "skip" when it is already covered. Write the bullet text short.' }],
+      { type: 'object', additionalProperties: false, required: ['action', 'id', 'text'],
+        properties: { action: { type: 'string', enum: ['add', 'replace', 'skip'] }, id: { type: 'string' }, text: { type: 'string' } } },
+      600, 'people');
+    if (res.action === 'skip') return { skipped: true };
+    const target = res.action === 'replace' ? facts.find(f => f.id === res.id) : null;
+    const merged = String(res.text || text).trim().slice(0, 300);
+    return remember_({ id: target ? target.id : undefined, kind: 'fact', subject: person.name, detail: merged, personId: personId, _noMerge: true }, source);
+  }
+  return remember_({ kind: 'fact', subject: person.name, detail: text.slice(0, 300), personId: personId, _noMerge: true }, source);
+}
+
+/** Rewrites a person's facts as a short, de-duplicated bullet list. */
+function tidyPerson_(personId) {
+  const person = readPeople_().find(x => x.id === personId);
+  if (!person) throw new Error('That person no longer exists.');
+  const facts = readMemory_().filter(m => m.personId === personId && m.kind === 'fact');
+  if (facts.length < 2 && !(facts[0] && facts[0].detail.length > MAX_FACT_CHARS)) return { count: facts.length };
+  const res = callClaude_(
+    'Condense notes about a person into a short bullet list of key facts for a personal assistant. Keep every distinct, ' +
+    'useful fact (sizes, preferences, family, work, gift ideas, health notes they shared, important history); merge duplicates; ' +
+    'newer information wins over older; each bullet terse (at most ' + MAX_FACT_CHARS + ' characters). Do not invent anything.',
+    [{ type: 'text', text: 'Person: ' + person.name + '\nNotes (oldest first): ' +
+      JSON.stringify(facts.sort((a, b) => (String(a.updatedAt) < String(b.updatedAt) ? -1 : 1)).map(f => f.detail)) }],
+    { type: 'object', additionalProperties: false, required: ['bullets'], properties: { bullets: { type: 'array', items: { type: 'string' } } } },
+    1500, 'people');
+  const bullets = (res.bullets || []).map(b => String(b).trim()).filter(Boolean).slice(0, 15);
+  if (!bullets.length) return { count: facts.length };
+  const sh = memorySheet_();
+  facts.slice().sort((a, b) => b._row - a._row).forEach(f => sh.deleteRow(f._row));
+  bullets.forEach(b => remember_({ kind: 'fact', subject: person.name, detail: b.slice(0, 300), personId: personId, _noMerge: true }, 'tidy'));
+  log_('me', 'person-tidy', personId, person.name + ': ' + facts.length + ' → ' + bullets.length + ' bullets');
+  return { count: bullets.length };
+}
+
+// ---------------------------------------------------------------------------
+// One-time setup: profiles for everyone who already has a birthday or anniversary
+// ---------------------------------------------------------------------------
+
+function ensurePeopleMigrated_() {
+  if (prop_('PEOPLE_MIGRATION_1', '')) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    if (prop_('PEOPLE_MIGRATION_1', '')) return;
+    const people = readPeople_();
+    const sh = memorySheet_();
+    const mem = readMemory_();
+    let created = 0, linked = 0;
+    // 1. birthdays & anniversaries → profiles
+    mem.filter(m => (m.kind === 'birthday' || m.kind === 'anniversary') && !m.personId && String(m.subject).trim()).forEach(m => {
+      const before = people.length;
+      const p = ensurePerson_(m.subject, 'setup', people);
+      if (people.length > before) created++;
+      m.personId = p.id; m.subject = p.name; writeMemoryRow_(sh, m); linked++;
+    });
+    // 2. facts whose subject is one of those people → their bullets
+    mem.filter(m => m.kind === 'fact' && !m.personId).forEach(m => {
+      const p = findPerson_(m.subject, people);
+      if (p) { m.personId = p.id; m.subject = p.name; writeMemoryRow_(sh, m); linked++; }
+    });
+    // 3. phone numbers saved for text messages → profile phone
+    safe_(readContacts_, []).forEach(c => {
+      const p = findPerson_(c.name, people);
+      if (p && !p.phone && c.phone) { p.phone = c.phone; writePerson_(p); }
+    });
+    PropertiesService.getScriptProperties().setProperty('PEOPLE_MIGRATION_1', today_());
+    log_('wilma', 'people-setup', '', 'Created ' + created + ' profiles; linked ' + linked + ' memories');
+  } finally { lock.releaseLock(); }
+}

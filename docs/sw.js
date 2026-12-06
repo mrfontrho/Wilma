@@ -2,7 +2,7 @@
 //  - makes the board installable and lets it open offline (network-first app shell)
 //  - receives push "tickles", fetches queued notifications from Wilma and shows them
 //  - receives items shared from other apps ("Share to Wilma")
-const CACHE = 'wilma-shell-v25';
+const CACHE = 'wilma-shell-v26';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 

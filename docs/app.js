@@ -27,6 +27,7 @@
   let memory = null;        // { items, upcoming }
   let trips = null;
   let memQuery = '';
+  let personOpen = null;     // id of the person profile being shown ('new' = adding someone)
   let weather = null;       // weather + outfit from the backend
   let evening = null;       // { prep, hour }
   let maint = null;         // maintenance summary
@@ -628,6 +629,8 @@
     car: '<path d="M5 16V12l2-4.5h10l2 4.5v4"/><path d="M3.5 16h17v2.5H3.5z"/><circle cx="7.5" cy="13" r=".8"/><circle cx="16.5" cy="13" r=".8"/>',
     train: '<rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9 20l1.5-3.5M15 20l-1.5-3.5"/><circle cx="9.5" cy="13.5" r=".8"/><circle cx="14.5" cy="13.5" r=".8"/>',
     pin: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
+    phone: '<path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1 1 0 0 1-1 1A15 15 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
+    mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="1.5"/><path d="M4 7l8 6 8-6"/>',
     cake: '<path d="M4 20h16v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M4 16c2 1.5 4 1.5 5.3 0 1.4 1.5 4 1.5 5.4 0 1.3 1.5 3.3 1.5 5.3 0M12 12V8.5"/><path d="M12 4.5c.9 1 .9 2 0 2.6-.9-.6-.9-1.6 0-2.6z"/>',
     heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
     doc: '<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6"/>',
@@ -2163,6 +2166,7 @@
 
   function renderMemory(list) {
     if (memory === null) { skeleton(list); loadMemory(); return; }
+    if (personOpen) { renderPerson(list); return; }
     const bar = mk('div', 'mem-bar');
     const search = mk('input'); search.placeholder = 'Search memory…'; search.value = memQuery; search.type = 'search';
     search.addEventListener('input', () => { memQuery = search.value; const pos = search.selectionStart; render(); const s2 = $('.mem-bar input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
@@ -2171,7 +2175,9 @@
     const imp = mk('button', 'ghost', 'Import');
     imp.title = 'Import birthdays from a contacts file (.vcf or .csv)';
     imp.addEventListener('click', () => $('#contactsFile').click());
-    bar.append(search, imp, add); list.append(bar);
+    const addP = mk('button', 'ghost', '+ Person');
+    addP.addEventListener('click', () => openPerson('new'));
+    bar.append(search, imp, addP, add); list.append(bar);
 
     // Add / edit form (tap any memory to edit it)
     const form = mk('form', 'card mem-form'); form.id = 'memForm'; form.hidden = true;
@@ -2227,18 +2233,41 @@
         body.append(mk('div', 'muted', sub));
         row.append(body);
         const full = memory.items.find(x => x.id === u.id);
-        if (full) { row.classList.add('mem-edit'); row.title = 'Edit'; row.addEventListener('click', () => openMemForm(full)); }
+        if (u.personId && (memory.people || []).some(p => p.id === u.personId)) { row.classList.add('mem-edit'); row.title = 'Open profile'; row.addEventListener('click', () => openPerson(u.personId)); }
+        else if (full) { row.classList.add('mem-edit'); row.title = 'Edit'; row.addEventListener('click', () => openMemForm(full)); }
         card.append(row);
       });
       list.append(card);
     }
 
-    if (!items.length) {
-      empty(list, q ? 'Nothing matches.' : 'Nothing saved yet. Tell Wilma "remember Leo\'s shoe size is 5" or tap + Remember.');
+    // People
+    const people = (memory.people || []).filter(p => !q || [p.name, p.aliases, p.relationship, p.phone, p.email, p.address].concat(p.facts.map(f => f.text)).join(' ').toLowerCase().includes(q));
+    if (people.length) {
+      const pc = mk('section', 'card people-card');
+      pc.append(mk('h3', 'b-title', 'People · ' + people.length));
+      people.forEach(p => {
+        const row = mk('button', 'person-row'); row.type = 'button';
+        row.append(mk('span', 'person-avatar', initials(p.name)));
+        const info = mk('span', 'person-info');
+        info.append(mk('span', 'person-name', p.name));
+        const bits = [p.relationship, p.birthday ? 'Birthday ' + fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.inDays <= 30 ? ' (in ' + (p.birthday.inDays === 0 ? 'today' : p.birthday.inDays + 'd') + ')' : '') : '',
+          p.facts.length ? p.facts.length + ' fact' + (p.facts.length === 1 ? '' : 's') : ''].filter(Boolean);
+        info.append(mk('span', 'muted small', bits.join(' · ') || 'No details yet'));
+        row.append(info, mk('span', 'person-chev', '›'));
+        row.addEventListener('click', () => openPerson(p.id));
+        pc.append(row);
+      });
+      list.append(pc);
+    }
+
+    const others = items.filter(m => !m.personId);
+    if (!others.length) {
+      if (!people.length) empty(list, q ? 'Nothing matches.' : 'Nothing saved yet. Tell Wilma "remember Leo\'s shoe size is 5", tap + Person, or tap + Remember.');
       return;
     }
+    if (people.length) list.append(mk('h3', 'b-title mem-section', 'Other memories'));
     const bySubject = {};
-    items.forEach(m => (bySubject[m.subject] = bySubject[m.subject] || []).push(m));
+    others.forEach(m => (bySubject[m.subject] = bySubject[m.subject] || []).push(m));
     Object.keys(bySubject).sort((a, b) => a.localeCompare(b)).forEach(subject => {
       const card = mk('section', 'card mem-card');
       card.append(mk('h3', 'mem-subject', subject));
@@ -2261,6 +2290,156 @@
       });
       list.append(card);
     });
+  }
+
+  // ---------- Person profiles ----------
+  const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+  function openPerson(id) { location.hash = 'person/' + encodeURIComponent(id); }
+  let personEditing = false;
+  let factEditing = null;
+
+  function renderPerson(list) {
+    const isNew = personOpen === 'new';
+    const p = isNew ? { id: '', name: '', aliases: '', relationship: '', phone: '', email: '', address: '', birthday: null, anniversary: null, facts: [] }
+      : (memory.people || []).find(x => x.id === personOpen);
+    if (!p) { empty(list, 'That person isn\'t in your memory any more.'); return; }
+    const head = mk('section', 'card person-head accent');
+    const top = mk('div', 'person-top');
+    top.append(mk('span', 'person-avatar big', isNew ? '+' : initials(p.name)));
+    const tt = mk('div'); tt.append(mk('h2', 'person-title', isNew ? 'New person' : p.name));
+    if (p.relationship) tt.append(mk('div', 'muted', p.relationship));
+    if (p.aliases) tt.append(mk('div', 'muted small', 'Also: ' + p.aliases));
+    top.append(tt); head.append(top);
+
+    if (!isNew && !personEditing) {
+      const rows = mk('div', 'person-attrs');
+      const attr = (icon, label, value, actions) => {
+        const r = mk('div', 'person-attr');
+        const ic = mk('span', 'person-attr-ic'); if (ICONS[icon]) ic.append(svgEl(icon, 16)); r.append(ic);
+        const l = mk('div', 'person-attr-l'); l.append(mk('div', 'muted small', label), mk('div', '', value));
+        r.append(l);
+        if (actions) { const a = mk('div', 'person-acts'); actions.forEach(x => a.append(x)); r.append(a); }
+        rows.append(r);
+      };
+      const link = (text, href) => { const a = mk('a', 'ghost-link', text); a.href = href; if (/^https/.test(href)) { a.target = '_blank'; a.rel = 'noopener'; } return a; };
+      if (p.birthday) attr('cake', 'Birthday', fmtMemDate(p.birthday) + (p.birthday.turning ? ' · turning ' + p.birthday.turning : '') + ' · ' + (p.birthday.inDays === 0 ? 'today 🎉' : 'in ' + p.birthday.inDays + ' days'));
+      if (p.anniversary) attr('heart', 'Anniversary', fmtMemDate(p.anniversary) + ' · in ' + p.anniversary.inDays + ' days');
+      if (p.phone) attr('phone', 'Phone', p.phone, [link('Call', 'tel:' + p.phone), link('Text', 'sms:' + p.phone)]);
+      if (p.email) attr('mail', 'Email', p.email, [link('Email', 'mailto:' + p.email)]);
+      if (p.address) attr('pin', 'Address', p.address, [link('Map', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.address))]);
+      if (!rows.childNodes.length) rows.append(mk('p', 'muted', 'No details yet. Add a birthday, phone number or address.'));
+      head.append(rows);
+      head.append(button('Edit details', () => { personEditing = true; render(); }, 'ghost small'));
+    }
+    if (isNew || personEditing) head.append(personForm(p, isNew));
+    list.append(head);
+    if (isNew) return;
+
+    // Key facts: one short bullet each
+    const fc = mk('section', 'card person-facts');
+    const fh = mk('div', 'person-facts-head'); fh.append(mk('h3', 'b-title', 'Key facts'));
+    if (p.facts.length > 1) fh.append(button('Tidy up', async () => {
+      showStatus('Summarising… this takes a few seconds.');
+      try { const r = await api('personTidy', { id: p.id }); memory = null; await loadMemory(); showStatus('Tidied into ' + r.count + ' bullet' + (r.count === 1 ? '' : 's') + '.'); }
+      catch (err) { showStatus(err.message, true); }
+    }, 'ghost small', 'Merge duplicates and shorten the bullets'));
+    fc.append(fh);
+    const ul = mk('ul', 'fact-list');
+    p.facts.forEach(f => {
+      const li = mk('li', 'fact');
+      if (factEditing === f.id) {
+        const form = mk('form', 'fact-edit');
+        const inp = mk('input'); inp.value = f.text; inp.maxLength = 300; inp.setAttribute('aria-label', 'Edit fact');
+        const save = mk('button', 'primary small', 'Save'); save.type = 'submit';
+        const cancel = mk('button', 'ghost small', 'Cancel'); cancel.type = 'button';
+        cancel.addEventListener('click', () => { factEditing = null; render(); });
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const v = inp.value.trim(); if (!v) return;
+          try { await api('personFact', { personId: p.id, factId: f.id, text: v }); f.text = v; factEditing = null; render(); showStatus('Updated.'); }
+          catch (err) { showStatus(err.message, true); }
+        });
+        form.append(inp, save, cancel); li.append(form);
+        setTimeout(() => inp.focus(), 0);
+      } else {
+        const t = mk('span', 'fact-text', f.text); t.setAttribute('role', 'button'); t.tabIndex = 0; t.title = 'Edit';
+        t.addEventListener('click', () => { factEditing = f.id; render(); });
+        const del = mk('button', 'chip-x', '×'); del.title = 'Delete this fact'; del.setAttribute('aria-label', 'Delete this fact');
+        del.addEventListener('click', async () => {
+          try { await api('forget', { id: f.id }); p.facts = p.facts.filter(x => x.id !== f.id); memory.items = memory.items.filter(x => x.id !== f.id); render(); showStatus('Deleted.'); }
+          catch (err) { showStatus(err.message, true); }
+        });
+        li.append(t, del);
+      }
+      ul.append(li);
+    });
+    if (!p.facts.length) fc.append(mk('p', 'muted', 'Nothing yet. Add a fact below, or tell Wilma, e.g. "' + p.name.split(' ')[0] + '\'s shoe size is 5".'));
+    fc.append(ul);
+    const add = mk('form', 'fact-add');
+    const ai = mk('input'); ai.placeholder = 'Add a fact, e.g. Loves Lego'; ai.maxLength = 300;
+    const ab = mk('button', 'ghost small', 'Add'); ab.type = 'submit';
+    add.append(ai, ab);
+    add.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = ai.value.trim(); if (!v) return;
+      try { const r = await api('personFact', { personId: p.id, text: v }); p.facts.push({ id: r.id, text: v }); render(); }
+      catch (err) { showStatus(err.message, true); }
+    });
+    fc.append(add);
+    list.append(fc);
+
+    const danger = mk('section', 'card');
+    danger.append(button('Delete ' + p.name + '\'s profile', async () => {
+      if (!confirm('Delete ' + p.name + ' and their birthday, anniversary and facts?')) return;
+      try { await api('personDelete', { id: p.id }); memory = null; history.back(); showStatus('Deleted.'); }
+      catch (err) { showStatus(err.message, true); }
+    }, 'ghost small danger'));
+    list.append(danger);
+  }
+
+  function personForm(p, isNew) {
+    const form = mk('form', 'mem-form person-form');
+    const dateParts = (d) => { if (!d) return ['', false]; const v = d.date || d; return v.startsWith('0000') ? ['2000' + v.slice(4), true] : [v, false]; };
+    const [bd, bdNoYear] = dateParts(p.birthday), [an, anNoYear] = dateParts(p.anniversary);
+    form.innerHTML = `
+      <label>Name<input name="name" required maxlength="80" placeholder="e.g. Sam Rivera"></label>
+      <div class="row2">
+        <label>Relationship<input name="relationship" maxlength="60" placeholder="e.g. sister, coworker"></label>
+        <label>Also known as<input name="aliases" maxlength="200" placeholder="e.g. Mom, Linda"></label>
+      </div>
+      <div class="row2">
+        <label>Birthday<input name="birthday" type="date"></label>
+        <label>Anniversary<input name="anniversary" type="date"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="bdNoYear"> Birth year unknown</label>
+      <div class="row2">
+        <label>Phone<input name="phone" type="tel" maxlength="25" autocomplete="off"></label>
+        <label>Email<input name="email" type="email" maxlength="120" autocomplete="off"></label>
+      </div>
+      <label>Address<input name="address" maxlength="300" autocomplete="off"></label>
+      <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost person-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
+    const f = form.elements;
+    f.name.value = p.name; f.relationship.value = p.relationship || ''; f.aliases.value = p.aliases || '';
+    f.birthday.value = bd; f.bdNoYear.checked = bdNoYear; f.anniversary.value = an;
+    f.phone.value = p.phone || ''; f.email.value = p.email || ''; f.address.value = p.address || '';
+    form.querySelector('.person-cancel').addEventListener('click', () => { personEditing = false; if (isNew) history.back(); else render(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const person = { name: f.name.value.trim(), relationship: f.relationship.value, aliases: f.aliases.value, phone: f.phone.value, email: f.email.value, address: f.address.value,
+        birthday: f.birthday.value && f.bdNoYear.checked ? f.birthday.value.slice(5) : f.birthday.value,
+        anniversary: f.anniversary.value && anNoYear && f.anniversary.value.slice(0, 4) === '2000' ? f.anniversary.value.slice(5) : f.anniversary.value };
+      if (!isNew) person.id = p.id;
+      try {
+        const r = await api('personSave', { person });
+        personEditing = false; memory = null;
+        if (isNew) history.replaceState(null, '', '#person/' + encodeURIComponent(r.id));
+        personOpen = r.id;
+        await loadMemory();
+        showStatus(isNew ? 'Added ' + person.name + '.' : 'Saved.');
+      } catch (err) { showStatus(err.message, true); }
+    });
+    if (isNew) setTimeout(() => f.name.focus(), 0);
+    return form;
   }
 
   /** Opens the memory form, empty for a new memory or filled in to edit `m`. */
@@ -2599,7 +2778,9 @@
   }
   function syncFromHash() {
     const h = location.hash.replace('#', '');
-    tab = VIEWS[h] ? h : 'home';
+    const pm = h.match(/^person\/(.+)$/);
+    if (pm) { tab = 'memory'; personOpen = decodeURIComponent(pm[1]); }
+    else { personOpen = null; tab = VIEWS[h] ? h : 'home'; }
     $('#status').hidden = true;
     render();
     window.scrollTo(0, 0);
