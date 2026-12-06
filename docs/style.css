@@ -967,3 +967,18 @@ body.wl-open { overflow: hidden; }
 .trips-bar .muted { flex: 1; }
 .place-save { grid-column: 1 / -1; }
 .place-row:has(.place-label) .place-label { font-weight: 500; }
+
+/* Work schedule */
+.ws-grid { display: grid; gap: 6px; margin: 6px 0 10px; }
+.ws-row { display: grid; grid-template-columns: 78px 1fr auto 1fr 1.1fr; gap: 6px; align-items: center; }
+.ws-row input[type=time], .ws-row select { min-width: 0; padding: 8px 6px; }
+.ws-row.off input[type=time], .ws-row.off select { opacity: .35; }
+.ws-on { margin: 0; }
+.ws-form .row2 { margin-top: 10px; }
+@media (max-width: 520px) {
+  .ws-row { grid-template-columns: 52px minmax(0, 1fr) 8px minmax(0, 1fr) 66px; gap: 4px; }
+  .ws-row input[type=time] { padding: 7px 4px; font-size: .82rem; letter-spacing: -.01em; }
+  .ws-row input[type=time]::-webkit-calendar-picker-indicator { display: none; }
+  .ws-row select { padding: 7px 2px; font-size: .78rem; }
+  .ws-on { font-size: .78rem; gap: 4px; }
+}

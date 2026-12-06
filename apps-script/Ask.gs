@@ -135,6 +135,18 @@ function askTools_() { return [
     }
   },
   {
+    name: 'update_work_schedule',
+    description: 'Change the user\'s general work schedule (shown in WORK SCHEDULE). Send only what changes: days as ' +
+      '{mon:{on,start,end,where}} with times HH:MM 24h and where office|home|site|varies; commute minutes; lunch text; notes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        days: { type: 'object', description: 'Keys mon..sun, each {on:boolean, start:"HH:MM", end:"HH:MM", where}' },
+        commute: { type: 'number' }, lunch: { type: 'string' }, notes: { type: 'string' }
+      }
+    }
+  },
+  {
     name: 'forget',
     description: 'Delete a saved memory by id.',
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
@@ -210,6 +222,9 @@ function askTool_(name, input) {
       return { result: { ok: true }, changed: true };
     case 'remember':
       return { result: { ok: true, id: remember_(input, 'Ask Wilma').id }, changed: true };
+    case 'update_work_schedule':
+      saveWorkSchedule_(input);
+      return { result: { ok: true, schedule: workScheduleText_() }, changed: false };
     case 'update_person':
       return { result: { ok: true, id: savePerson_(input, 'Ask Wilma').id }, changed: true };
     case 'forget':

@@ -125,6 +125,8 @@ function reviewSchema_() {
 
 /** Work or play for today's review when the user hasn't chosen: work if today has a work location on a weekday. */
 function defaultOccasion_() {
+  const sched = safe_(workSchedule_, null);
+  if (sched && sched.set) return workDayOn_(today_()) ? 'work' : 'play';
   const w = safe_(weatherNow_, null);
   const day = Number(fmt_(new Date(), 'u'));   // 1 = Monday … 7 = Sunday
   const work = w && !w.needsLocation && (w.locations || []).some(l => l.type === 'work');

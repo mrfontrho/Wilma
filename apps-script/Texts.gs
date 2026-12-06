@@ -110,6 +110,7 @@ function textScan_() {
     'confirmations the afternoon before ~5pm; congratulations / good luck the same day or the morning of; never in ' + quiet + '.',
     'Never schedule in the past: if the ideal moment has passed today, use the next sensible time.',
     'About the user: ' + aboutMe_(),
+    'Work schedule (avoid sending during busy work hours unless it\'s a quick reply): ' + (safe_(workScheduleText_, '') || 'not set'),
     'People the user knows: ' + JSON.stringify(safe_(() => peopleForPrompt_().slice(0, 80).map(x => ({ name: x.name, relationship: x.relationship })), [])),
     'Things the user asked Wilma to remember (relationships, names): ' + JSON.stringify(safe_(() => memoryForPrompt_().slice(0, 80), [])),
     '', 'CANDIDATES: ' + JSON.stringify(candidates)

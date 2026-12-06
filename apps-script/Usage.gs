@@ -221,6 +221,7 @@ function settings_() {
       url: prop_('BACKUP_SHEET_ID', '') ? 'https://docs.google.com/spreadsheets/d/' + prop_('BACKUP_SHEET_ID', '') : ''
     },
     spend: spendStatus_(),
+    workSchedule: safe_(workSchedule_, null),
     email: {
       reportTo: addressesIn_(reportTo_()), mine: addressesIn_(prop_('TRUSTED_SENDERS', '')),
       allowed: allowedSenders_(), recent: recentSenders_()

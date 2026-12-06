@@ -2055,6 +2055,7 @@
     cs.append(settingRow('Skip Gmail Promotions & Social', tog, 'Wilma ignores emails Gmail files under those tabs. Forwarded emails are usually in Primary, but check nothing important lands in Promotions first.'));
     list.append(cs);
 
+    list.append(workScheduleCard());
     list.append(emailCard());
 
     // Schedule & notifications
@@ -2124,6 +2125,56 @@
     st.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
     list.append(st);
     list.append(devicesCard());
+  }
+
+  // ---------- Work schedule ----------
+  function workScheduleCard() {
+    const el = elx;
+    const ws = settingsData.workSchedule || { set: false, days: {}, commute: 0, lunch: '', notes: '' };
+    const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
+    const card = el('section', 'card ws-card'); card.id = 'workScheduleCard';
+    card.append(el('h3', 'b-title', 'Work schedule'));
+    card.append(el('p', 'muted set-hint', 'Used in briefings, the evening wind-down and when Wilma suggests times, so personal things land outside work hours. You can also tell Wilma, e.g. "I work 8 to 4 on Fridays now".'));
+    const form = el('form', 'ws-form');
+    const grid = el('div', 'ws-grid');
+    DAYS.forEach(([k, label]) => {
+      const d = (ws.days && ws.days[k]) || {};
+      const defaults = ws.set ? d : { on: k !== 'sat' && k !== 'sun', start: '09:00', end: '17:00', where: 'office' };
+      const row = el('div', 'ws-row' + (defaults.on ? '' : ' off')); row.dataset.day = k;
+      const on = el('label', 'check ws-on'); const cb = el('input'); cb.type = 'checkbox'; cb.name = k + '_on'; cb.checked = !!defaults.on; on.append(cb, document.createTextNode(' ' + label));
+      const st = el('input'); st.type = 'time'; st.name = k + '_start'; st.value = defaults.start || '09:00'; st.setAttribute('aria-label', label + ' start');
+      const en = el('input'); en.type = 'time'; en.name = k + '_end'; en.value = defaults.end || '17:00'; en.setAttribute('aria-label', label + ' end');
+      const wh = el('select'); wh.name = k + '_where'; wh.setAttribute('aria-label', label + ' location');
+      [['office', 'Office'], ['home', 'Home'], ['site', 'On site'], ['varies', 'Varies']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; wh.append(o); });
+      wh.value = defaults.where || 'office';
+      cb.addEventListener('change', () => row.classList.toggle('off', !cb.checked));
+      row.append(on, st, el('span', 'muted', '–'), en, wh);
+      grid.append(row);
+    });
+    form.append(grid);
+    const copy = button('Copy Monday to Tue–Fri', () => {
+      const f = form.elements;
+      ['tue', 'wed', 'thu', 'fri'].forEach(k => { f[k + '_on'].checked = f.mon_on.checked; f[k + '_start'].value = f.mon_start.value; f[k + '_end'].value = f.mon_end.value; f[k + '_where'].value = f.mon_where.value; form.querySelector('[data-day="' + k + '"]').classList.toggle('off', !f.mon_on.checked); });
+    }, 'ghost small');
+    copy.type = 'button'; form.append(copy);
+    const extras = el('div', 'row2');
+    const cm = el('label', '', 'Commute (minutes each way)'); const cmi = el('input'); cmi.type = 'number'; cmi.min = 0; cmi.max = 240; cmi.name = 'commute'; cmi.value = ws.commute || ''; cm.append(cmi);
+    const lu = el('label', '', 'Lunch'); const lui = el('input'); lui.name = 'lunch'; lui.maxLength = 40; lui.placeholder = 'e.g. 12–12:30'; lui.value = ws.lunch || ''; lu.append(lui);
+    extras.append(cm, lu); form.append(extras);
+    const no = el('label', '', 'Notes'); const noi = el('input'); noi.name = 'notes'; noi.maxLength = 500; noi.placeholder = 'e.g. No meetings before 9 · in-office Tue/Thu · school pickup 3:15'; noi.value = ws.notes || ''; no.append(noi); form.append(no);
+    const actions = el('div', 'sheet-actions'); actions.append(el('span', 'spacer'));
+    const save = el('button', 'primary', ws.set ? 'Save schedule' : 'Set schedule'); save.type = 'submit'; actions.append(save); form.append(actions);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = form.elements, days = {};
+      DAYS.forEach(([k]) => { days[k] = { on: f[k + '_on'].checked, start: f[k + '_start'].value, end: f[k + '_end'].value, where: f[k + '_where'].value }; });
+      const schedule = { days, commute: Number(f.commute.value) || 0, lunch: f.lunch.value, notes: f.notes.value };
+      settingsData.workSchedule = Object.assign({ set: true }, schedule);
+      showStatus('Work schedule saved.');
+      saveInBackground('workScheduleSave', { schedule }, { ok: (r) => { if (r && r.schedule) settingsData.workSchedule = r.schedule; } });
+    });
+    card.append(form);
+    return card;
   }
 
   // ---------- Email senders ----------

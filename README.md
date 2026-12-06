@@ -183,6 +183,9 @@ Click Deploy → New deployment → **Web app**, with Execute as **Me** and acce
 ### 6. Board
 Paste the URL into `apiUrl` in [`docs/config.js`](docs/config.js). Optionally add your first name in `userName` for the greeting. Turn on GitHub Pages (Settings → Pages → `main` / `/docs`). On your phone, use "Add to Home Screen".
 
+## 🗓 Work schedule
+Settings → **Work schedule**: tick your work days, set hours and where you work each day (office, home, on site, varies), plus commute, lunch and notes ("no meetings before 9"). Or tell Wilma: "I work 8 to 4 on Fridays now", "I'm off Wednesdays". Briefings, the evening wind-down, Ask Wilma's time suggestions and text-send times all plan around it, so personal errands and appointments land outside work hours and Wilma flags clashes. It also sets the Work/Play default for outfit reviews.
+
 ## ⚙ Settings
 Tap **⚙** in the top corner.
 - **Usage & cost:** this month's AI spend, a month-end projection, last month, daily bars for the last 30 days, and an itemised list **by source** (email processing, Ask Wilma, briefings, outfit advice, photo reviews, decisions, packing…) with request and token counts. These are estimates from each request's token counts × list prices; the exact bill is at console.anthropic.com. Weather, Google services and GitHub Pages are free.

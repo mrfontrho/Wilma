@@ -406,7 +406,13 @@ function systemPrompt_() {
     '- Do not duplicate tasks already on the open list.',
     '- Only create calendar events with a specific date. Resolve relative dates using today\'s date.',
     'About the user: ' + aboutMe_()
-  ].join('\n');
+  ].concat(safe_(() => {
+    const ws = workScheduleText_();
+    return ws ? ['WORK SCHEDULE: ' + ws,
+      '- Plan around it: put personal errands, calls and appointments outside work hours (or at lunch) unless the user says',
+      '  otherwise; allow for the commute on office/site days; when suggesting times, prefer slots that fit this schedule and',
+      '  say when something clashes with work hours. On days off, anything goes.'] : [];
+  }, [])).join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -1117,6 +1123,10 @@ function handle_(p) {
         return json_({ ok: true, items: inboxActivity_() });
       case 'emailReprocess':
         return json_(Object.assign({ ok: true }, reprocessEmail_(p.threadId)));
+      case 'workSchedule':
+        return json_({ ok: true, schedule: workSchedule_() });
+      case 'workScheduleSave':
+        return json_({ ok: true, schedule: saveWorkSchedule_(p.schedule || {}) });
       case 'personFromSubject':
         return json_(Object.assign({ ok: true }, personFromSubject_(p.subject, p.name, p.relationship, 'me')));
       case 'personTidy':
