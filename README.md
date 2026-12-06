@@ -48,6 +48,9 @@ When a task or reminder involves someone you'd normally text (birthday or annive
 - **Contacts:** tap **👤 Choose contact** to pick from your phone's contacts (only that one number is shared with Wilma), or type the number. With "Remember this number" ticked, Wilma fills it in next time. Numbers live in the "Contacts" tab of Wilma's data sheet.
 - Turn it off in ⚙ Settings → "Suggest texts to send". Each check costs about 1–2¢ (on the Balanced model) and runs only when new tasks or birthdays come up.
 
+## Welcome screen
+Each time you start Wilma (from the app icon) an animated welcome screen appears: spinning rings, the W drawing itself, your greeting and a live summary ("2 to do today · 58° overcast · Next: Haircut"). **Tap anywhere** to go to the home screen. It's skipped when you open Wilma from a notification, a share or a home-screen shortcut, and devices that haven't entered the access code see the access-code screen first.
+
 ## Quick gestures
 - **Swipe a task right** to complete it, **left** to snooze it until tomorrow.
 - **Undo** appears for a few seconds after completing, snoozing or deleting a task, or deleting an event.

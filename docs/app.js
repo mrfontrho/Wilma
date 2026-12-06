@@ -2413,7 +2413,7 @@
   (() => {
     const ptr = $('#ptr'); let y0 = null, pulling = 0;
     document.addEventListener('touchstart', (e) => {
-      if (window.scrollY > 0 || e.touches.length !== 1 || document.querySelector('dialog[open]') || e.target.closest('.swipeable')) { y0 = null; return; }
+      if (welcomeOpen || window.scrollY > 0 || e.touches.length !== 1 || document.querySelector('dialog[open]') || e.target.closest('.swipeable')) { y0 = null; return; }
       y0 = e.touches[0].clientY; pulling = 0;
     }, { passive: true });
     document.addEventListener('touchmove', (e) => {
@@ -2741,6 +2741,7 @@
       applyHome(h);
       try { localStorage.setItem('wilma.home', JSON.stringify(h)); } catch (e) { /* storage full or unavailable */ }
       render();
+      updateWelcome();
       flushQueue();
     } catch (err) {
       if (/access code/i.test(err.message)) return showLogin(err.message);
@@ -2749,7 +2750,39 @@
     $('#refreshBtn').classList.remove('spin');
   }
 
-  function start() {
+  // ---------- Welcome screen ----------
+  let welcomeOpen = false;
+  function showWelcome() {
+    const w = $('#welcome');
+    $('#wlGreet').textContent = greeting();
+    w.hidden = false; welcomeOpen = true;
+    document.body.classList.add('wl-open');
+    const close = () => {
+      if (!welcomeOpen) return;
+      welcomeOpen = false;
+      w.classList.add('leaving');
+      document.body.classList.remove('wl-open');
+      setTimeout(() => { w.hidden = true; w.classList.remove('leaving'); }, 520);
+    };
+    w.addEventListener('click', close, { once: true });
+    w.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') close(); });
+    setTimeout(() => w.focus(), 50);
+  }
+  function updateWelcome() {
+    if (!welcomeOpen) return;
+    const act_ = tasks.filter(t => t.status === 'open' && !(t.snoozeUntil && t.snoozeUntil > today));
+    const due = act_.filter(t => t.focus || (t.due && t.due <= today)).length;
+    const bits = [];
+    if (!health.ok) bits.push(health.issues.length + ' thing' + (health.issues.length === 1 ? '' : 's') + ' need' + (health.issues.length === 1 ? 's' : '') + ' attention');
+    bits.push(due ? due + ' to do today' : 'Nothing due today');
+    if (weather && weather.current) bits.push(weather.current.temp + '° ' + String(weather.current.conditions).toLowerCase());
+    const nowMs = Date.now();
+    const next = (events || []).find(e => !e.allDay && new Date(e.start).getTime() > nowMs);
+    if (next) bits.push('Next: ' + next.title + (next.date === today ? ' at ' + next.time : ' · ' + fmtDate(next.date)));
+    const st = $('#wlStatus'); st.textContent = bits.join('  ·  '); st.classList.add('ready');
+  }
+
+  function start(opts) {
     $('#login').hidden = true;
     $('#app').hidden = false;
     $('#greeting').textContent = greeting();
@@ -2770,6 +2803,10 @@
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     loadHome();
     renderReply(false);
+    if (opts && opts.welcome && !deepLink && !params.get('text') && !params.get('ask') && !params.get('shared') && !params.get('health') && !location.hash) {
+      showWelcome();
+      updateWelcome();   // from the saved copy; refreshed when live data arrives
+    }
   }
 
   setInterval(() => { if (!document.hidden && code) load(); }, 120000);
@@ -2779,5 +2816,5 @@
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 
-  if (code) start(); else showLogin();
+  if (code) start({ welcome: true }); else showLogin();
 })();
