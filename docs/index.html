@@ -36,22 +36,20 @@
   <!-- Main app -->
   <div id="app" hidden>
     <header class="top">
-      <div class="brand">
-        <div class="reactor" aria-hidden="true"><span></span></div>
-        <div>
-          <p class="logo small">WILMA <button type="button" id="healthDot" class="online">● online</button></p>
-          <h1 id="greeting">Wilma</h1>
-          <p class="muted" id="dateline"></p>
-        </div>
+      <div class="top-left">
+        <span class="logo small">WILMA</span>
+        <span id="greeting" hidden></span><span id="dateline" hidden></span>
+        <button type="button" id="healthDot" class="online" hidden>● online</button>
       </div>
       <div class="top-actions">
         <button id="bellBtn" title="Notifications" aria-label="Notifications" hidden>🔔</button>
-        <button id="refreshBtn" title="Refresh" aria-label="Refresh">↻</button>
-        <button id="searchBtn" title="Search" aria-label="Search"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
-        <button id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
+        <button id="refreshBtn" title="Refresh" aria-label="Refresh" hidden>↻</button>
+        <button id="searchBtn" class="icon-btn" title="Search" aria-label="Search"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+        <button id="settingsBtn" class="icon-btn" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
         <button id="logoutBtn" class="ghost" hidden>Lock</button>
       </div>
     </header>
+    <div id="ptr" class="ptr" aria-hidden="true"><span></span></div>
 
     <form id="askForm" class="quick">
       <div class="ask-input">
@@ -194,7 +192,7 @@
         <input name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="Phone number">
       </div></label>
       <div class="text-contact-row">
-        <button type="button" id="pickContact" class="ghost small" hidden>👤 Choose contact</button>
+        <button type="button" id="pickContact" class="ghost small" hidden>Choose contact</button>
         <label class="check"><input type="checkbox" name="remember" checked> Remember this number</label>
       </div>
       <label>Message<textarea name="draft" rows="4" maxlength="600"></textarea></label>
@@ -206,7 +204,7 @@
         <button type="button" class="chip" data-style="formal">More formal</button>
       </div>
       <p id="textError" class="error" hidden></p>
-      <button type="button" id="textSend" class="primary text-send">📱 Send via Messages</button>
+      <button type="button" id="textSend" class="primary text-send">Send via Messages</button>
       <div class="sheet-actions">
         <button type="button" id="textShare" class="ghost small">Share…</button>
         <button type="button" id="textCopy" class="ghost small">Copy</button>

@@ -55,7 +55,11 @@ When a task or reminder involves someone you'd normally text (birthday or annive
 
 ## Talking to Wilma
 - **Ask or tell Wilma** (the box at the top of the board): plain language such as "move the dentist to Friday at 3", "what does next week look like?", "remind me to call Mom Sunday", or "make the water bill repeat monthly". Tap 🎙 to speak (Chrome on Android).
-- The **home screen** shows a tile for each area (Today, Calendar, Upcoming, Waiting on, Trips, Memory, Done) with a live summary; tap one to open it, then use **‹ Home** or your phone's back gesture to return.
+- The **home screen** opens with a **live day dial**: the outer arc fills as the day passes, the inner green arc shows how much of today's list is done, and the center shows the temperature. The dial turns amber if something needs attention (tap it). Next to it: greeting and your next event.
+- Below it, one card combines **today's briefing headline, your top task (tick it off right there) and the weather with what to wear**.
+- **Tiles appear only when something needs you** (texts to send, decisions, the evening wind-down, the week ahead, a trip within a week, a birthday within 3 days, maintenance due). Everything else is in a compact list underneath. Tap anything to open it; **‹ Home** or the back gesture returns.
+- **Pull down** at the top of any screen to refresh.
+- **Tasks are minimal:** a circle, the title, and one detail line. **Tap a task** to see details and actions; swipe right to complete, left to snooze.
 - **＋** opens the manual task form, which also has a **Repeat** option.
 - **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send.
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).

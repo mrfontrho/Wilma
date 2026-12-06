@@ -152,7 +152,7 @@
     head.append(h, btn); card.append(head);
 
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-    if (briefing === undefined) { card.append(el('p', 'muted', 'Loading…')); list.append(card); return; }
+    if (briefing === undefined) { card.append(elx('span', 'skel skel-line w90'), elx('span', 'skel skel-line w60')); list.append(card); return; }
     if (!briefing) {
       card.append(el('p', 'muted', briefingBusy ? 'Wilma is reviewing your day…' : 'No briefing yet today. Tap Generate and Wilma will review your day.'));
       list.append(card); return;
@@ -329,56 +329,78 @@
     return b;
   }
 
+  let lastView = '', enterTimer = null;
+  const expanded = new Set();   // task ids whose actions are showing
   function taskEl(t) {
     const el = $('#taskTpl').content.firstElementChild.cloneNode(true);
     const done = t.status === 'done';
     if (done) el.classList.add('done');
+    if (expanded.has(t.id)) el.classList.add('open');
 
     const check = $('.check-btn', el);
-    check.textContent = done ? '✓' : '';
     check.title = done ? 'Reopen' : 'Mark done';
-    check.addEventListener('click', () => done
-      ? act('reopen', t.id, {}, 'Reopened.')
-      : act('complete', t.id, {}, 'Task complete.'));
+    check.setAttribute('aria-label', check.title);
+    check.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (done) return act('reopen', t.id, {}, 'Reopened.');
+      el.classList.add('completing');
+      if (navigator.vibrate) navigator.vibrate(10);
+      setTimeout(() => act('complete', t.id, {}, 'Task complete.'), 380);
+    });
 
-    $('.t-title', el).textContent = t.title;
-
-    const badges = $('.badges', el);
+    // Title line with small marks
+    const title = $('.t-title', el);
+    title.textContent = t.title;
     if (!done) {
-      if (t.focus) badges.append(badge('★ Focus', 'focus'));
-      if (t.needsDecision) badges.append(badge('Decision', 'decision'));
-      if (t.status === 'waiting') badges.append(badge('Waiting on ' + (t.waitingOn || '…'), 'waiting'));
-      if (t.due) {
-        const d = daysBetween(today, t.due);
-        if (d < 0) badges.append(badge('Overdue · ' + fmtDate(t.due), 'overdue'));
-        else if (d === 0) badges.append(badge('Today', 'soon'));
-        else if (d === 1) badges.append(badge('Tomorrow', 'soon'));
-        else badges.append(badge(fmtDate(t.due)));
-      }
-      if (snoozed(t)) badges.append(badge('Snoozed to ' + fmtDate(t.snoozeUntil)));
-      if (t.priority === 'high') badges.append(badge('High', 'high'));
-      if (t.repeat) badges.append(badge('↻ ' + t.repeat, 'repeat'));
+      const marks = elx('span', 'marks');
+      if (t.focus) { const m = svgEl('star', 13); m.classList.add('mk-focus'); m.title = 'Focus'; marks.append(m); }
+      if (t.needsDecision) { const m = elx('span', 'mk-dot mk-decision'); m.title = 'Decision'; marks.append(m); }
+      if (t.priority === 'high') { const m = elx('span', 'mk-high', '!'); m.title = 'High priority'; marks.append(m); }
+      if (t.repeat) { const m = svgEl('repeat', 13); m.classList.add('mk-repeat'); m.title = 'Repeats ' + t.repeat; marks.append(m); }
+      if (marks.childNodes.length) title.append(marks);
     }
-    badges.append(badge(t.category));
 
+    // One quiet detail line
+    const badges = $('.badges', el);
+    badges.className = 'meta-line';
+    const bits = [];
+    if (done) bits.push(t.completedAt ? 'Done ' + new Date(t.completedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'Done');
+    else {
+      if (t.status === 'waiting') bits.push(['Waiting on ' + (t.waitingOn || '…'), 'm-wait']);
+      if (t.due) {
+        const dd = daysBetween(today, t.due);
+        bits.push(dd < 0 ? ['Overdue · ' + fmtDate(t.due), 'm-over'] : dd === 0 ? ['Today', 'm-soon'] : dd === 1 ? ['Tomorrow', 'm-soon'] : [fmtDate(t.due), '']);
+      }
+      if (snoozed(t)) bits.push('Snoozed to ' + fmtDate(t.snoozeUntil));
+      if (!bits.length && t.source && !/^added/.test(t.source)) bits.push(String(t.source).replace(/^email: /, '✉ '));
+    }
+    bits.forEach((b, i) => {
+      if (i) badges.append(document.createTextNode(' · '));
+      const [txt, cls] = Array.isArray(b) ? b : [b, ''];
+      badges.append(elx('span', cls, txt));
+    });
+
+    // Details + actions: revealed by tapping the task
     $('.t-details', el).textContent = t.details || '';
     const meta = $('.t-meta', el);
-    meta.textContent = done
-      ? (t.completedAt ? 'Done ' + new Date(t.completedAt).toLocaleDateString() : 'Done')
-      : (t.source || '');
+    meta.textContent = done ? '' : (t.source || '');
     if (t.sourceRef && /^https:\/\/mail\.google\.com\//.test(t.sourceRef)) {
       const a = document.createElement('a');
-      a.href = t.sourceRef; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' · open email';
+      a.href = t.sourceRef; a.target = '_blank'; a.rel = 'noopener'; a.textContent = (meta.textContent ? ' · ' : '') + 'Open email';
       meta.append(a);
     }
 
     if (!done) enableSwipe(el, t);
-    const actions = $('.task-actions', el);
-    if (!done && t.needsDecision) actions.append(button('🧭 Decide', () => openDecision(t), 'primary'));
+    // Important shortcuts stay visible even when collapsed
+    const quick = elx('div', 'quick-acts');
+    if (!done && t.needsDecision) quick.append(iconButton('compass', 'Decide', () => openDecision(t), 'primary small'));
     const draftFor = !done && texts.find(x => x.taskId === t.id);
-    if (draftFor) actions.append(button('💬 Text ' + draftFor.person, () => openText(draftFor), 'primary'));
+    if (draftFor) quick.append(iconButton('chat', 'Text ' + draftFor.person, () => openText(draftFor), 'primary small'));
+    if (quick.childNodes.length) $('.task-main', el).insertBefore(quick, $('.t-details', el));
+
+    const actions = $('.task-actions', el);
     if (!done) {
-      actions.append(button(t.focus ? '☆ Unfocus' : '★ Focus', () =>
+      actions.append(iconButton('star', t.focus ? 'Unfocus' : 'Focus', () =>
         act('update', t.id, { focus: !t.focus }, t.focus ? 'Removed from Today.' : 'Added to Today.')));
       actions.append(button('Tomorrow', () =>
         act('update', t.id, { snoozeUntil: addDays(today, 1), focus: false }, 'Snoozed until tomorrow.'), '', 'Snooze until tomorrow'));
@@ -397,7 +419,14 @@
         if (d !== null && (d === '' || /^\d{4}-\d{2}-\d{2}$/.test(d))) return act('update', t.id, { due: d }, 'Due date updated.');
       }));
     }
-    actions.append(button('Delete', () => { if (confirm('Delete this task?')) return act('delete', t.id, {}, 'Deleted.'); }, 'ghost'));
+    actions.append(button('Delete', () => { if (confirm('Delete this task?')) return act('delete', t.id, {}, 'Deleted.'); }, 'ghost danger-text'));
+
+    // Tap anywhere on the task (except controls) to expand / collapse
+    $('.task-main', el).addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, select, textarea')) return;
+      if (expanded.has(t.id)) expanded.delete(t.id); else expanded.add(t.id);
+      el.classList.toggle('open');
+    });
     return el;
   }
 
@@ -409,6 +438,15 @@
     list.forEach(t => container.append(taskEl(t)));
   }
 
+  function skeleton(container, n) {
+    const wrap = elx('div', 'skel-wrap');
+    for (let i = 0; i < (n || 3); i++) {
+      const c = elx('div', 'card skel-card');
+      c.append(elx('span', 'skel skel-line w60'), elx('span', 'skel skel-line w90'), elx('span', 'skel skel-line w40'));
+      wrap.append(c);
+    }
+    container.append(wrap);
+  }
   function empty(container, msg) {
     const p = document.createElement('p'); p.className = 'empty'; p.textContent = msg; container.append(p);
   }
@@ -440,6 +478,11 @@
     const upcoming = act_.filter(t => !isToday(t) && !(t.source === 'maintenance' && t.due && daysBetween(today, t.due) > 14)).sort(sortTasks);
     const waiting = tasks.filter(t => t.status === 'waiting').sort(sortTasks);
     const view = VIEWS[tab] ? tab : 'home';
+    if (view !== lastView) {
+      lastView = view;
+      list.classList.remove('enter'); void list.offsetWidth; list.classList.add('enter');
+      clearTimeout(enterTimer); enterTimer = setTimeout(() => list.classList.remove('enter'), 900);
+    }
     $('#viewBar').hidden = view === 'home';
     $('#viewTitle').textContent = view === 'home' ? '' : VIEWS[view].label;
     document.body.dataset.view = view;
@@ -512,7 +555,7 @@
       add.addEventListener('click', () => openEvent(null));
       bar.append(seg, add); list.append(bar);
       if (calMode === 'month') { renderMonth(list); return; }
-      if (events === null) { empty(list, 'Loading calendar…'); loadEvents(); return; }
+      if (events === null) { skeleton(list); loadEvents(); return; }
       if (!events.length) return empty(list, 'Nothing on the calendar for the next two weeks.');
       const byDay = {};
       events.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
@@ -536,6 +579,69 @@
     wardrobe: '<path d="M12 6.5a2 2 0 1 1 2-2"/><path d="M12 6.5v1.8L3.6 14.6A1.3 1.3 0 0 0 4.4 17h15.2a1.3 1.3 0 0 0 .8-2.4L12 8.3"/><path d="M7 20h10"/>',
     weather: '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-10-1A4.3 4.3 0 0 0 7.5 18.5z"/><path d="M16.5 3.5v1.6M20.6 5.4l-1.1 1.1M22 9.5h-1.6"/>'
   };
+  // Extra line icons used across the UI (same 24px grid and stroke style as the tile icons)
+  Object.assign(ICONS, {
+    camera: '<path d="M4 8h3l1.6-2.2h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    chat: '<path d="M4 5h16v11H9l-4 3.5V16H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    plane: '<path d="M2.5 16.5l19-7.5-4-2.5-5.5 2.2L6.5 5 4.8 6l3.4 4.6-3.7 1.5-2-1.3-1.3.7 1.8 3.4z"/>',
+    hotel: '<path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11" r="1.8"/>',
+    car: '<path d="M5 16V12l2-4.5h10l2 4.5v4"/><path d="M3.5 16h17v2.5H3.5z"/><circle cx="7.5" cy="13" r=".8"/><circle cx="16.5" cy="13" r=".8"/>',
+    train: '<rect x="6" y="3.5" width="12" height="13" rx="3"/><path d="M6 10.5h12M9 20l1.5-3.5M15 20l-1.5-3.5"/><circle cx="9.5" cy="13.5" r=".8"/><circle cx="14.5" cy="13.5" r=".8"/>',
+    pin: '<path d="M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/>',
+    cake: '<path d="M4 20h16v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/><path d="M4 16c2 1.5 4 1.5 5.3 0 1.4 1.5 4 1.5 5.4 0 1.3 1.5 3.3 1.5 5.3 0M12 12V8.5"/><path d="M12 4.5c.9 1 .9 2 0 2.6-.9-.6-.9-1.6 0-2.6z"/>',
+    heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
+    doc: '<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6"/>',
+    star: '<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/>',
+    repeat: '<path d="M17 3.5l3 3-3 3"/><path d="M4 12v-1.5a4 4 0 0 1 4-4h12M7 20.5l-3-3 3-3"/><path d="M20 12v1.5a4 4 0 0 1-4 4H4"/>',
+    chevron: '<path d="M9.5 6l6 6-6 6"/>',
+    bag: '<path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
+    home: '<path d="M4 11l8-6.5 8 6.5"/><path d="M6 9.5V20h12V9.5M10 20v-5h4v5"/>',
+    briefcase: '<rect x="3.5" y="7.5" width="17" height="12" rx="2"/><path d="M9 7.5V5.5h6v2M3.5 12.5h17"/>',
+    bulb: '<path d="M9 17h6M10 20.5h4M12 3.5a6 6 0 0 0-3.5 10.9V17h7v-2.6A6 6 0 0 0 12 3.5z"/>'
+  });
+  function svgEl(name, size) {
+    const s = document.createElement('span');
+    s.className = 'ic';
+    s.innerHTML = '<svg viewBox="0 0 24 24" width="' + (size || 16) + '" height="' + (size || 16) + '" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+    return s;
+  }
+  function iconButton(name, text, onClick, cls) {
+    const b = button(text, onClick, cls);
+    b.prepend(svgEl(name, 15));
+    return b;
+  }
+  // Animated line weather icons (motion is switched off when the phone asks for reduced motion)
+  function wxKind(cond) {
+    const c = String(cond || '').toLowerCase();
+    if (/thunder/.test(c)) return 'storm';
+    if (/snow|sleet|grains/.test(c)) return 'snow';
+    if (/rain|drizzle|shower/.test(c)) return 'rain';
+    if (/fog/.test(c)) return 'fog';
+    if (/partly|mostly clear/.test(c)) return 'partly';
+    if (/overcast|cloud/.test(c)) return 'cloud';
+    return 'sun';
+  }
+  function wxIcon(cond, size) {
+    const k = wxKind(cond);
+    const sun = '<g class="wx-rays"><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></g><circle cx="12" cy="12" r="4.2"/>';
+    const cloud = '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-10-1A4.3 4.3 0 0 0 7.5 18.5z"/>';
+    const small = '<path d="M8 15.5h8a3 3 0 0 0 .3-6 4.2 4.2 0 0 0-8-.8A3.4 3.4 0 0 0 8 15.5z"/>';
+    const body = {
+      sun: sun,
+      partly: '<g class="wx-rays" style="transform-origin:9px 8px"><path d="M9 2.5v1.5M3.5 8H5M5 4l1 1M13 4l-1 1"/></g><circle cx="9" cy="8" r="3"/>' + cloud,
+      cloud: cloud,
+      rain: small + '<g class="wx-drops"><path d="M9 18.5l-.8 2M13 18.5l-.8 2M17 18.5l-.8 2"/></g>',
+      snow: small + '<g class="wx-flakes"><circle cx="9" cy="19.5" r=".7"/><circle cx="13" cy="20.5" r=".7"/><circle cx="16.5" cy="19.2" r=".7"/></g>',
+      storm: small + '<path class="wx-bolt" d="M12.5 15.5l-2 3.5h3l-1.8 3.5"/>',
+      fog: '<path d="M4 9h16M6 13h12M4 17h16"/>'
+    }[k];
+    const span = document.createElement('span');
+    span.className = 'wx-ic wx-' + k;
+    span.innerHTML = '<svg viewBox="0 0 24 24" width="' + (size || 22) + '" height="' + (size || 22) + '" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+    return span;
+  }
+
   const VIEWS = {
     home: { label: 'Home' },
     today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
@@ -553,16 +659,72 @@
   function tile(view, opts) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'tile card' + (opts.wide ? ' wide' : '') + (opts.alert ? ' alert' : '');
-    b.addEventListener('click', () => go(view));
+    b.className = 'tile card accent' + (opts.wide ? ' wide' : '') + (opts.alert ? ' alert' : '');
+    b.addEventListener('click', opts.onClick || (() => go(view)));
     const top = document.createElement('div'); top.className = 'tile-top';
     top.append(icon(view));
     if (opts.count !== undefined && opts.count !== null && opts.count !== '') {
       const n = document.createElement('span'); n.className = 'tile-count'; n.textContent = opts.count; top.append(n);
     }
-    const label = document.createElement('span'); label.className = 'tile-label'; label.textContent = VIEWS[view].label;
+    const label = document.createElement('span'); label.className = 'tile-label'; label.textContent = opts.label || VIEWS[view].label;
     const sub = document.createElement('span'); sub.className = 'tile-sub'; sub.textContent = opts.sub || '';
     b.append(top, label, sub);
+    return b;
+  }
+
+  // ---------- Home: hero dial, merged today/weather card, contextual tiles, compact list ----------
+  function arc(r, pct, cls) {
+    const c = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct));
+    return '<circle class="' + cls + '" cx="70" cy="70" r="' + r + '" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - p)).toFixed(1) + '" transform="rotate(-90 70 70)"/>';
+  }
+  function heroDial(d) {
+    const now = new Date();
+    const dayPct = (now.getHours() + now.getMinutes() / 60 - 6) / 17;          // 6am → 11pm
+    const doneToday = tasks.filter(t => t.status === 'done' && t.completedAt && localDate(new Date(t.completedAt)) === today).length;
+    const total = doneToday + d.todayList.length;
+    const taskPct = total ? doneToday / total : 0;
+    const wrap = elx('button', 'dial' + (health.ok ? '' : ' issue'));
+    wrap.type = 'button';
+    wrap.setAttribute('aria-label', health.ok ? 'Today: ' + doneToday + ' of ' + total + ' done' : 'Wilma needs attention');
+    const temp = weather && weather.current ? weather.current.temp + '°' : '';
+    wrap.innerHTML = '<svg viewBox="0 0 140 140" class="dial-svg" aria-hidden="true">' +
+      '<circle class="dial-track" cx="70" cy="70" r="62"/>' + arc(62, dayPct, 'dial-day') +
+      '<circle class="dial-track2" cx="70" cy="70" r="51"/>' + arc(51, taskPct, 'dial-tasks') +
+      '<circle class="dial-core" cx="70" cy="70" r="38"/></svg>';
+    const center = elx('div', 'dial-center');
+    if (weather && weather.current) center.append(wxIcon(weather.current.conditions, 20));
+    center.append(elx('div', 'dial-temp', temp || (total ? doneToday + '/' + total : '—')));
+    center.append(elx('div', 'dial-sub', health.ok ? (total ? doneToday + ' of ' + total + ' done' : 'clear day') : 'attention'));
+    wrap.append(center);
+    wrap.addEventListener('click', () => {
+      if (!health.ok) showStatus(health.issues.map(i => i.label + ': ' + i.message).join(' · '), true);
+      else go('today');
+    });
+    return wrap;
+  }
+  function nextEventLine() {
+    const nowMs = Date.now();
+    const next = (events || []).find(e => e.date === today && !e.allDay && new Date(e.end || e.start).getTime() > nowMs);
+    if (!next) {
+      const tmr = (events || []).find(e => e.date > today);
+      return tmr ? 'Next: ' + fmtDate(tmr.date) + (tmr.time ? ' ' + tmr.time : '') + ' · ' + tmr.title : 'Nothing else scheduled today';
+    }
+    const mins = Math.round((new Date(next.start).getTime() - nowMs) / 60000);
+    const when = mins <= 0 ? 'now' : mins < 60 ? 'in ' + mins + ' min' : 'in ' + Math.floor(mins / 60) + 'h ' + (mins % 60 ? (mins % 60) + 'm' : '');
+    return next.time + ' · ' + next.title + ' · ' + when.trim();
+  }
+  function listRow(view, value, sub, opts) {
+    opts = opts || {};
+    const b = elx('button', 'list-row' + (opts.alert ? ' alert' : ''));
+    b.type = 'button';
+    b.addEventListener('click', opts.onClick || (() => go(view)));
+    b.append(svgEl(view, 19));
+    const mid = elx('span', 'lr-mid');
+    mid.append(elx('span', 'lr-label', opts.label || VIEWS[view].label));
+    if (sub) mid.append(elx('span', 'lr-sub', sub));
+    b.append(mid);
+    if (value !== '' && value !== null && value !== undefined) b.append(elx('span', 'lr-value', String(value)));
+    b.append(svgEl('chevron', 15));
     return b;
   }
 
@@ -570,109 +732,114 @@
     if (events === null) loadEvents();
     if (memory === null) loadMemory();
     if (trips === null) loadTrips();
-    const overdue = d.todayList.filter(t => t.due && t.due < today).length;
-    const grid = document.createElement('div'); grid.className = 'tiles';
-
-    // Today (wide): briefing headline or counts
-    const headline = briefing && briefing.data && briefing.date === today ? briefing.data.headline : '';
-    grid.append(tile('today', {
-      wide: true, count: d.todayList.length || '', alert: overdue > 0,
-      sub: headline || (overdue ? overdue + ' overdue · ' : '') + (d.todayList.length ? d.todayList.length + ' to do today' : 'Nothing due today')
-    }));
-
-    // Tomorrow: wide and near the top in the evening
     if (evening === null) loadEvening();
-    const isEvening = new Date().getHours() >= 17;
-    const prep = evening && evening.prep;
-    const tomorrowTile = tile('tomorrow', {
-      wide: isEvening, count: '',
-      sub: evening === null ? 'Loading…' : prep && prep.date > today
-        ? prep.data.headline + (prep.data.firstCommitment ? '\nFirst: ' + prep.data.firstCommitment + (prep.data.leaveBy ? ' · leave ' + prep.data.leaveBy : '') : '')
-        : 'Ready at ' + fmtHour(evening.hour) + ' · tap to prepare now'
-    });
-    if (isEvening) grid.append(tomorrowTile);
-
-    // Weather (wide)
     if (weather === null) loadWeather();
-    let wxSub = 'Loading…', wxCount = '';
-    if (weather && weather.needsLocation) wxSub = 'Tap to set your location for weather-based outfit advice';
-    else if (weather && weather.current) {
-      wxCount = weather.current.temp + '°';
-      wxSub = (weather.locations && weather.locations.length > 1 ? weather.locations.map(l => l.name).join(' → ') + '\n' : '') + weather.current.emoji + ' ' + weather.current.conditions + ' · H ' + weather.today.high + '° L ' + weather.today.low + '°' +
-        (weather.today.rainChance >= 40 ? ' · ' + weather.today.rainChance + '% rain' : '') +
-        (weather.outfit ? '\nWear: ' + weather.outfit.summary : '');
-    } else if (weather && weather.error) wxSub = weather.error;
-    grid.append(tile('weather', { wide: true, count: wxCount, sub: wxSub }));
-
-    // Calendar: next event from now
-    const nowMs = Date.now();
-    const next = (events || []).find(e => (e.allDay ? e.date >= today : new Date(e.end || e.start).getTime() > nowMs));
-    grid.append(tile('calendar', {
-      count: events ? (events.filter(e => e.date === today).length || '') : '',
-      sub: events === null ? 'Loading…' : next ? (next.date === today ? (next.allDay ? 'Today' : next.time) : fmtDate(next.date)) + ' · ' + next.title : 'Nothing scheduled'
-    }));
-
-    grid.append(tile('upcoming', {
-      count: d.upcoming.length || '',
-      sub: d.upcoming.length ? 'Next: ' + d.upcoming[0].title : 'All clear'
-    }));
-
-    grid.append(tile('waiting', {
-      count: d.waiting.length || '',
-      sub: d.waiting.length ? d.waiting.length === 1 ? 'On ' + (d.waiting[0].waitingOn || '…') : d.waiting.length + ' follow-ups' : 'Nobody to chase'
-    }));
-
-    const nextTrip = (trips || []).filter(t => (t.endDate || t.startDate) >= today)[0];
-    let tripSub = trips === null ? 'Loading…' : 'No trips planned';
-    if (nextTrip) {
-      const dd = daysBetween(today, nextTrip.startDate);
-      tripSub = nextTrip.name.replace(/^Trip to /, '') + (dd > 0 ? ' · in ' + dd + 'd' : ' · now');
-    }
-    grid.append(tile('trips', { count: nextTrip && daysBetween(today, nextTrip.startDate) > 0 ? daysBetween(today, nextTrip.startDate) + 'd' : '', sub: tripSub }));
-
-    const nextDate = memory && memory.upcoming && memory.upcoming[0];
-    grid.append(tile('memory', {
-      count: memory ? (memory.items.length || '') : '',
-      sub: memory === null ? 'Loading…' : nextDate
-        ? (nextDate.kind === 'birthday' ? '🎂 ' : nextDate.kind === 'expiry' ? '📄 ' : '📌 ') + nextDate.subject + (nextDate.inDays === 0 ? ' · today' : ' · ' + nextDate.inDays + 'd')
-        : (memory.items.length ? memory.items.length + ' things remembered' : 'Nothing saved yet')
-    }));
-
-    if (!isEvening) grid.append(tomorrowTile);
-    if (weekly === undefined) loadWeekly();
-    if (weekly) {
-      const pending = (weekly.data.stale || []).filter(x => !(weekly.triaged || {})[x.taskId]).length;
-      const dow = new Date().getDay();
-      grid.append(tile('week', { wide: dow === 0 || dow === 1, count: pending || '', alert: pending > 0,
-        sub: (pending ? pending + ' to triage · ' : '') + weekly.data.overview }));
-    } else {
-      grid.append(tile('week', { sub: 'Arrives Sunday afternoon · tap to prepare now' }));
-    }
-    const decisionsOpen = tasks.filter(t => t.status !== 'done' && t.needsDecision);
-    if (decisionsOpen.length) {
-      grid.append(tile('decisions', { count: decisionsOpen.length, alert: decisionsOpen.some(t => t.due && t.due <= today),
-        sub: decisionsOpen.sort(sortTasks)[0].title }));
-    }
     if (maint === null) loadMaint();
-    const nextMaint = maint && maint.items && maint.items[0];
-    grid.append(tile('maintenance', {
-      count: maint && maint.items ? (maint.items.filter(i => i.due && daysBetween(today, i.due) <= 7).length || '') : '',
-      sub: maint === null ? 'Loading…' : !maint.profile ? 'Set up your home & life schedule' : nextMaint ? 'Next: ' + nextMaint.title + ' · ' + fmtDate(nextMaint.due) : 'All up to date'
-    }));
     if (wardrobe === null) loadWardrobe();
-    grid.append(tile('wardrobe', {
-      count: wardrobe ? (wardrobe.length || '') : '',
-      sub: wardrobe === null ? 'Loading…' : wardrobe.length ? wardrobe.length + ' items · 📸 add from a selfie' : 'Build it from outfit selfies 📸'
-    }));
+    if (weekly === undefined) loadWeekly();
+    const overdue = d.todayList.filter(t => t.due && t.due < today);
 
+    // 1. Hero: dial + greeting + next event
+    const hero = elx('section', 'hero');
+    hero.append(heroDial(d));
+    const ht = elx('div', 'hero-text');
+    ht.append(elx('h1', 'hero-greet', greeting()));
+    ht.append(elx('p', 'hero-date', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })));
+    const ne = elx('p', 'hero-next'); ne.append(svgEl('calendar', 14), document.createTextNode(' ' + nextEventLine()));
+    ne.addEventListener('click', () => go('calendar'));
+    ht.append(ne);
+    hero.append(ht);
+    list.append(hero);
+
+    // 2. Merged Today + Weather card
+    const card = elx('section', 'card hero-card accent');
+    const headline = briefing && briefing.data && briefing.date === today ? briefing.data.headline : '';
+    const hl = elx('button', 'hc-headline');
+    hl.type = 'button';
+    hl.textContent = headline || (overdue.length ? overdue.length + ' overdue · ' : '') + (d.todayList.length ? d.todayList.length + ' to do today' : 'Nothing due today. Enjoy the space.');
+    hl.addEventListener('click', () => go('today'));
+    card.append(hl);
+    const top = d.todayList[0];
+    if (top) {
+      const tr = elx('div', 'hc-task' + (top.due && top.due < today ? ' overdue' : ''));
+      const cb = elx('button', 'check-btn'); cb.type = 'button'; cb.title = 'Mark done';
+      cb.addEventListener('click', () => { tr.classList.add('completing'); setTimeout(() => act('complete', top.id, {}, 'Task complete.'), 380); });
+      const tt = elx('button', 'hc-task-title', top.title); tt.type = 'button'; tt.addEventListener('click', () => go('today'));
+      tr.append(cb, tt);
+      if (d.todayList.length > 1) { const more = elx('button', 'hc-more', '+' + (d.todayList.length - 1)); more.type = 'button'; more.addEventListener('click', () => go('today')); tr.append(more); }
+      card.append(tr);
+    }
+    const wx = elx('button', 'hc-weather'); wx.type = 'button'; wx.addEventListener('click', () => go('weather'));
+    if (weather && weather.current) {
+      wx.append(wxIcon(weather.current.conditions, 26));
+      const wt = elx('span', 'hc-wx-text');
+      wt.append(elx('span', 'hc-wx-line', weather.current.temp + '° · ' + weather.current.conditions + ' · H ' + weather.today.high + '° L ' + weather.today.low + '°' +
+        (weather.today.rainChance >= 40 ? ' · ' + weather.today.rainChance + '% rain' : '')));
+      if (weather.outfit) wt.append(elx('span', 'hc-wx-wear', weather.outfit.summary));
+      wx.append(wt);
+    } else if (weather && weather.needsLocation) {
+      wx.append(wxIcon('partly', 26), elx('span', 'hc-wx-text', 'Set your location for weather and outfit advice'));
+    } else {
+      wx.append(elx('span', 'skel skel-line'));
+    }
+    card.append(wx);
+    list.append(card);
+
+    // 3. Contextual tiles: only what needs you now
+    const tiles = [];
+    const shown = {};
+    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const dueTexts = texts.filter(x => x.status === 'notified' || (x.sendAt && x.sendAt <= nowLocal));
+    if (dueTexts.length) tiles.push(tile('decisions', { label: 'Texts to send', count: dueTexts.length, sub: dueTexts[0].person + (dueTexts[0].reason ? ' · ' + dueTexts[0].reason : ''),
+      onClick: () => openText(dueTexts[0]) }));
+    if (tiles.length) tiles[0].querySelector('.tile-icon').innerHTML = svgEl('chat', 23).innerHTML;
+    const decisionsOpen = tasks.filter(t => t.status !== 'done' && t.needsDecision).sort(sortTasks);
+    if (decisionsOpen.length) { shown.decisions = 1; tiles.push(tile('decisions', { count: decisionsOpen.length, alert: decisionsOpen.some(t => t.due && t.due <= today), sub: decisionsOpen[0].title })); }
+    const isEvening = new Date().getHours() >= 17;
+    const prep = evening && evening.prep && evening.prep.date > today ? evening.prep : null;
+    if (isEvening) { shown.tomorrow = 1; tiles.push(tile('tomorrow', { sub: prep ? prep.data.headline : 'Tap to prepare tomorrow' })); }
+    const pending = weekly ? (weekly.data.stale || []).filter(x => !(weekly.triaged || {})[x.taskId]).length : 0;
+    const dow = new Date().getDay();
+    if (weekly && (pending || dow === 0 || dow === 1)) { shown.week = 1; tiles.push(tile('week', { count: pending || '', alert: pending > 0, sub: (pending ? pending + ' to triage · ' : '') + weekly.data.overview })); }
+    const nextTrip = (trips || []).filter(t => (t.endDate || t.startDate) >= today)[0];
+    const tripIn = nextTrip ? daysBetween(today, nextTrip.startDate) : 99;
+    if (nextTrip && tripIn <= 7) { shown.trips = 1; tiles.push(tile('trips', { count: tripIn > 0 ? tripIn + 'd' : '', sub: nextTrip.name.replace(/^Trip to /, '') + (tripIn > 0 ? ' · in ' + tripIn + ' days' : ' · underway') })); }
+    const soonDate = memory && memory.upcoming && memory.upcoming.find(m => m.inDays <= 3);
+    if (soonDate) { shown.memory = 1; tiles.push(tile('memory', { label: soonDate.kind === 'birthday' ? 'Birthday' : soonDate.kind === 'anniversary' ? 'Anniversary' : 'Coming up',
+      sub: soonDate.subject + (soonDate.inDays === 0 ? ' · today' : ' · in ' + soonDate.inDays + ' day' + (soonDate.inDays === 1 ? '' : 's')) })); }
+    const maintDue = maint && maint.items ? maint.items.filter(i => i.due && daysBetween(today, i.due) <= 7) : [];
+    if (maintDue.length) { shown.maintenance = 1; tiles.push(tile('maintenance', { count: maintDue.length, alert: maintDue.some(i => i.due < today), sub: maintDue[0].title })); }
+    if (tiles.length) {
+      const grid = elx('div', 'tiles');
+      if (tiles.length % 2 === 1) tiles[0].classList.add('wide');
+      tiles.forEach(t => grid.append(t));
+      list.append(grid);
+    }
+
+    // 4. Everything else: compact rows
+    const rows = elx('section', 'card list-card');
+    const nowMs = Date.now();
+    const nextEv = (events || []).find(e => (e.allDay ? e.date >= today : new Date(e.end || e.start).getTime() > nowMs));
+    rows.append(listRow('calendar', events ? (events.filter(e => e.date === today).length || '') : '', nextEv ? (nextEv.date === today ? (nextEv.allDay ? 'Today' : nextEv.time) : fmtDate(nextEv.date)) + ' · ' + nextEv.title : 'Nothing scheduled'));
+    rows.append(listRow('today', d.todayList.length || '', overdue.length ? overdue.length + ' overdue' : '', { alert: overdue.length > 0 }));
+    rows.append(listRow('upcoming', d.upcoming.length || '', d.upcoming.length ? 'Next: ' + d.upcoming[0].title : ''));
+    rows.append(listRow('waiting', d.waiting.length || '', d.waiting.length === 1 ? 'On ' + (d.waiting[0].waitingOn || '…') : ''));
+    if (!shown.tomorrow) rows.append(listRow('tomorrow', '', prep ? prep.data.headline : 'Ready at ' + fmtHour(evening && evening.hour)));
+    if (!shown.week) rows.append(listRow('week', pending || '', weekly ? '' : 'Arrives Sunday afternoon'));
+    if (!shown.trips) rows.append(listRow('trips', '', nextTrip ? nextTrip.name.replace(/^Trip to /, '') + ' · ' + fmtDate(nextTrip.startDate) : ''));
+    if (!shown.decisions && decisionsOpen.length) rows.append(listRow('decisions', decisionsOpen.length, ''));
+    if (!shown.memory) rows.append(listRow('memory', memory ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? memory.upcoming[0].subject + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
+    if (!shown.maintenance) rows.append(listRow('maintenance', '', maint && !maint.profile ? 'Set up your schedule' : maint && maint.items && maint.items[0] ? 'Next: ' + maint.items[0].title : ''));
+    rows.append(listRow('weather', '', 'Forecast, outfit, photo review'));
+    rows.append(listRow('wardrobe', wardrobe ? (wardrobe.length || '') : '', ''));
     const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
     const doneWeek = tasks.filter(t => t.status === 'done' && (t.completedAt || '') >= weekAgo).length;
-    grid.append(tile('done', { count: doneWeek || '', sub: doneWeek ? doneWeek + ' finished this week' : 'Nothing finished this week' }));
+    rows.append(listRow('done', doneWeek || '', doneWeek ? 'this week' : ''));
+    list.append(rows);
 
-    list.append(grid);
     const foot = elx('p', 'home-foot');
-    const hl = elx('button', 'ghost small', 'Help & tips'); hl.type = 'button'; hl.addEventListener('click', () => go('help'));
-    foot.append(hl);
+    const hb = elx('button', 'ghost small', 'Help & tips'); hb.type = 'button'; hb.addEventListener('click', () => go('help'));
+    foot.append(hb);
     list.append(foot);
   }
 
@@ -718,7 +885,7 @@
     const card = elx('section', 'card wx-review');
     const head = elx('div', 'briefing-head');
     head.append(elx('h3', '', 'Outfit review'));
-    head.append(button('📸 New photo', reviewOutfit, 'ghost small'));
+    head.append(iconButton('camera', 'New photo', reviewOutfit, 'ghost small'));
     card.append(head);
     const score = elx('div', 'wx-score');
     const v = rv.verdict || 'okay';
@@ -739,7 +906,7 @@
 
   function renderWeather(list) {
     const el = elx;
-    if (weather === null || weather.loading) { empty(list, 'Checking the sky…'); if (weather === null) loadWeather(); return; }
+    if (weather === null || weather.loading) { skeleton(list); if (weather === null) loadWeather(); return; }
     if (weather.fromHome) { weather.fromHome = false; loadWeather(); }   // fetch today's advice + feedback
     if (weather.error) { list.append(el('p', 'status err', weather.error)); }
     const prefs = weather.prefs || {};
@@ -751,7 +918,7 @@
       bar.append(el('span', 'b-title', 'Today:'));
       locs.forEach(l => {
         const on = (weather.todayIds || []).indexOf(l.id) >= 0;
-        const b = el('button', 'chip' + (on ? ' on' : ''), (l.type === 'work' ? '💼 ' : '🏠 ') + l.name);
+        const b = el('button', 'chip' + (on ? ' on' : ''), l.name); b.prepend(svgEl(l.type === 'work' ? 'briefcase' : 'home', 13));
         b.type = 'button';
         b.addEventListener('click', async () => {
           const ids = new Set(weather.todayIds || []);
@@ -769,18 +936,18 @@
       const primary = (weather.locations || [])[0] || {};
       const now = el('section', 'card wx-now');
       const big = el('div', 'wx-big');
-      big.append(el('span', 'wx-emoji', weather.current.emoji), el('span', 'wx-temp', weather.current.temp + '°'));
+      big.append(wxIcon(weather.current.conditions, 46), el('span', 'wx-temp', weather.current.temp + '°'));
       const info = el('div', 'wx-info');
       info.append(el('div', 'wx-cond', weather.current.conditions));
       info.append(el('div', 'muted', 'Feels like ' + weather.current.feels + '° · wind ' + weather.current.wind + (weather.unit === 'C' ? ' km/h' : ' mph')));
       info.append(el('div', 'muted', 'Today H ' + weather.today.high + '° L ' + weather.today.low + '° · ' + (weather.today.rainChance || 0) + '% chance of ' + (weather.today.snow > 0 ? 'snow' : 'rain')));
-      info.append(el('div', 'b-time', (primary.type === 'work' ? '💼 ' : '🏠 ') + (primary.name || '') + (weather.today.sunset ? ' · sunset ' + weather.today.sunset : '')));
+      info.append(el('div', 'b-time', (primary.type === 'work' ? 'Work · ' : '') + (primary.name || '') + (weather.today.sunset ? ' · sunset ' + weather.today.sunset : '')));
       now.append(big, info);
       const parts = el('div', 'wx-parts');
       (weather.today.parts || []).forEach(p => {
         const c = el('div', 'wx-part');
-        c.append(el('div', 'b-title', p.label), el('div', 'wx-part-emoji', p.emoji), el('div', 'wx-part-temp', p.temp + '°'),
-          el('div', 'muted', 'feels ' + p.feels + '°'), el('div', 'muted', p.rainChance + '% 💧'));
+        c.append(el('div', 'b-title', p.label), wxIcon(p.conditions, 24), el('div', 'wx-part-temp', p.temp + '°'),
+          el('div', 'muted', 'feels ' + p.feels + '°'), el('div', 'muted', p.rainChance + '% rain'));
         parts.append(c);
       });
       now.append(parts);
@@ -790,8 +957,8 @@
       (weather.locations || []).slice(1).forEach(l => {
         const c = el('section', 'card wx-other-loc');
         if (l.error) { c.append(el('p', 'muted', l.name + ': weather unavailable')); list.append(c); return; }
-        c.append(el('div', 'b-time', (l.type === 'work' ? '💼 ' : '🏠 ') + l.name));
-        c.append(el('p', '', l.current.emoji + ' ' + l.current.temp + '° now (feels ' + l.current.feels + '°) · H ' + l.today.high + '° L ' + l.today.low + '° · ' + (l.today.rainChance || 0) + '% rain'));
+        c.append(el('div', 'b-time', (l.type === 'work' ? 'Work · ' : '') + l.name));
+        const lp = el('p', 'wx-loc-line'); lp.append(wxIcon(l.current.conditions, 18), document.createTextNode(' ' + l.current.temp + '° now (feels ' + l.current.feels + '°) · H ' + l.today.high + '° L ' + l.today.low + '° · ' + (l.today.rainChance || 0) + '% rain')); c.append(lp);
         list.append(c);
       });
 
@@ -828,7 +995,7 @@
       } else if (!weather.outfitError) {
         of.append(el('p', 'muted', 'Tap Suggest for today\'s outfit.'));
       }
-      const snap = button(reviewing ? 'Reviewing…' : '📸 Review my outfit', reviewOutfit, 'primary wx-snap');
+      const snap = iconButton('camera', reviewing ? 'Reviewing…' : 'Review my outfit', reviewOutfit, 'primary wx-snap');
       snap.disabled = reviewing;
       of.append(snap);
       list.append(of);
@@ -880,7 +1047,7 @@
         const t = weather.tomorrow;
         const tm = el('section', 'card wx-tomorrow');
         tm.append(el('h3', 'b-title', 'Tomorrow'));
-        tm.append(el('p', '', t.emoji + ' ' + t.conditions + ' · H ' + t.high + '° L ' + t.low + '° · feels ' + t.feelsLow + '–' + t.feelsHigh + '° · ' + (t.rainChance || 0) + '% ' + (t.snow > 0 ? 'snow' : 'rain')));
+        const tp = el('p', 'wx-loc-line'); tp.append(wxIcon(t.conditions, 20), document.createTextNode(' ' + t.conditions + ' · H ' + t.high + '° L ' + t.low + '° · feels ' + t.feelsLow + '–' + t.feelsHigh + '° · ' + (t.rainChance || 0) + '% ' + (t.snow > 0 ? 'snow' : 'rain'))); tm.append(tp);
         list.append(tm);
       }
     }
@@ -905,8 +1072,8 @@
         <label>Units<select name="unit"><option value="F">°F / mph</option><option value="C">°C / km/h</option></select></label>
         <label>I usually feel<select name="runs"><option value="cold">Colder than most</option><option value="neutral">About average</option><option value="warm">Warmer than most</option></select></label>
       </div>
-      <label>💼 Work dress code<textarea name="workStyle" rows="2" placeholder="e.g. Business casual: chinos or trousers, collared shirt, no sneakers"></textarea></label>
-      <label>🏠 Personal style<textarea name="personalStyle" rows="2" placeholder="e.g. Jeans, hoodies, sneakers; dress up a bit for dinners out"></textarea></label>
+      <label>Work dress code<textarea name="workStyle" rows="2" placeholder="e.g. Business casual: chinos or trousers, collared shirt, no sneakers"></textarea></label>
+      <label>Personal style<textarea name="personalStyle" rows="2" placeholder="e.g. Jeans, hoodies, sneakers; dress up a bit for dinners out"></textarea></label>
       <label>Other preferences<textarea name="style" rows="2" placeholder="e.g. Hate carrying umbrellas — prefer a hood. Bike to work Tue/Thu."></textarea></label>
       <label>Clothes not yet in your wardrobe (optional)<textarea name="wardrobe" rows="2" placeholder="Anything Wilma hasn't seen in a photo yet"></textarea></label>
       <div class="sheet-actions"><span class="spacer"></span><button class="primary" type="submit">Save</button></div>`;
@@ -922,7 +1089,7 @@
         const card = el('div', 'wx-loc-card');
         const top = el('div', 'wx-loc-top');
         const name = el('input'); name.value = l.name; name.maxLength = 100; name.addEventListener('input', () => { l.name = name.value; });
-        const type = el('select'); type.innerHTML = '<option value="personal">🏠 Personal</option><option value="work">💼 Work</option>'; type.value = l.type || 'personal';
+        const type = el('select'); type.innerHTML = '<option value="personal">Personal</option><option value="work">Work</option>'; type.value = l.type || 'personal';
         type.addEventListener('change', () => { l.type = type.value; });
         const del = el('button', 'chip-x', '×'); del.type = 'button'; del.title = 'Remove location';
         del.addEventListener('click', () => { locs.splice(i, 1); drawLocs(); });
@@ -1025,9 +1192,9 @@
   }
   function renderWardrobe(list) {
     const el = elx;
-    if (wardrobe === null) { empty(list, 'Loading…'); loadWardrobe(); return; }
+    if (wardrobe === null) { skeleton(list); loadWardrobe(); return; }
     const bar = el('div', 'mem-bar wd-bar');
-    const snap = button(reviewing ? 'Reviewing…' : '📸 Add from outfit photo', async () => { await reviewOutfit(); }, 'primary');
+    const snap = iconButton('camera', reviewing ? 'Reviewing…' : 'Add from outfit photo', async () => { await reviewOutfit(); }, 'primary');
     const add = button('+ Item', () => { const fm = wardrobeForm(null); bar.after(fm); fm.elements.name.focus(); }, 'ghost');
     bar.append(snap, add); list.append(bar);
     if (!wardrobe.length) {
@@ -1047,7 +1214,7 @@
         const chips = el('div', 'badges');
         if (w.color) chips.append(badge(w.color));
         chips.append(badge('warmth ' + '●'.repeat(w.warmth || 0) + '○'.repeat(5 - (w.warmth || 0)), 'wd-warm'));
-        if (w.waterproof) chips.append(badge('💧 waterproof', 'soon'));
+        if (w.waterproof) chips.append(badge('Waterproof', 'soon'));
         chips.append(badge(w.formality));
         text.append(chips);
         text.append(el('div', 'muted wd-worn', (w.timesWorn ? 'Worn ' + w.timesWorn + '×' : 'Not worn yet') + (w.lastWorn ? ' · last ' + fmtDate(w.lastWorn) : '') + (w.notes ? ' · ' + w.notes : '')));
@@ -1090,7 +1257,7 @@
   }
   function renderTomorrow(list) {
     const el = elx;
-    if (evening === null || evening.loading) { empty(list, 'Loading…'); if (evening === null) loadEvening(); return; }
+    if (evening === null || evening.loading) { skeleton(list); if (evening === null) loadEvening(); return; }
     const prep = evening.prep && evening.prep.date > today ? evening.prep : null;
     const prepare = button(prep ? 'Refresh' : 'Prepare tomorrow now', async () => {
       showStatus('Wilma is preparing tomorrow…');
@@ -1114,7 +1281,7 @@
         fc.append(el('div', 'ev-time', d.leaveBy ? 'Leave ' + d.leaveBy : 'First'), el('div', '', d.firstCommitment));
         c.append(fc);
       }
-      if (prep.weather) c.append(el('p', 'muted', prep.weather.emoji + ' ' + prep.weather.conditions + ' · H ' + prep.weather.high + '° L ' + prep.weather.low + '° · ' +
+      if (prep.weather) c.append(el('p', 'muted', prep.weather.conditions + ' · H ' + prep.weather.high + '° L ' + prep.weather.low + '° · ' +
         (prep.weather.rainChance || 0) + '% rain' + (prep.weather.locations && prep.weather.locations.length ? ' · ' + prep.weather.locations.join(' → ') : '')));
       list.append(c);
 
@@ -1127,7 +1294,7 @@
       list.append(o);
 
       const k = el('section', 'card');
-      checklist(k, '🎒 Pack your bag', d.bag, 'wilma.bag.' + prep.date);
+      checklist(k, 'Pack your bag', d.bag, 'wilma.bag.' + prep.date);
       checklist(k, 'Tonight', d.tonight, 'wilma.tonight.' + prep.date);
       if (d.dueTomorrow && d.dueTomorrow.length) {
         k.append(el('h4', 'b-title', 'Due tomorrow'));
@@ -1138,7 +1305,7 @@
 
     // Brain dump
     const bd = el('section', 'card brain');
-    bd.append(el('h3', 'b-title', '🧠 Brain dump'));
+    bd.append(el('h3', 'b-title', 'Brain dump'));
     bd.append(el('p', 'muted', 'Anything on your mind? Type or speak it all. Wilma will sort it into tasks, events and things to remember.'));
     const ta = el('textarea'); ta.rows = 4; ta.placeholder = 'e.g. call the dentist, Leo needs new cleats before Saturday, book flights for March, Sam\'s birthday is the 15th…';
     const send = button('Sort it', async () => {
@@ -1244,7 +1411,7 @@
   }
 
   // ---------- Maintenance ----------
-  const MAINT_CAT = { home: '🏠 Home', car: '🚗 Car', health: '🩺 Health', pets: '🐾 Pets', finance: '💳 Finance', personal: '• Personal' };
+  const MAINT_CAT = { home: 'Home', car: 'Car', health: 'Health', pets: 'Pets', finance: 'Finance', personal: 'Personal' };
   async function loadMaint() {
     maint = maint || { loading: true };
     try { maint = await api('maintenance'); } catch (err) { maint = { items: [], log: [], profile: null, error: err.message }; }
@@ -1286,7 +1453,7 @@
   }
   function renderMaintenance(list) {
     const el = elx;
-    if (maint === null || maint.loading) { empty(list, 'Loading…'); if (maint === null) loadMaint(); return; }
+    if (maint === null || maint.loading) { skeleton(list); if (maint === null) loadMaint(); return; }
     if (!maint.profile) {
       list.append(el('p', 'muted maint-intro', 'Answer a few questions and Wilma will build a seasonal schedule (filters, gutters, car service, checkups…) as repeating tasks, so you never have to remember them.'));
       list.append(maintQuestionnaire(null));
@@ -1342,7 +1509,7 @@
   }
   function renderWeek(list) {
     const el = elx;
-    if (weekly === undefined) { empty(list, 'Loading…'); loadWeekly(); return; }
+    if (weekly === undefined) { skeleton(list); loadWeekly(); return; }
     const make = button(weekly ? 'Rebuild' : 'Prepare my week now', async () => {
       showStatus('Wilma is planning your week…');
       try { weekly = (await api('weeklyNow')).review; render(); showStatus('Week ahead ready.'); } catch (err) { showStatus(err.message, true); }
@@ -1398,7 +1565,7 @@
         const t = tasks.find(tt => tt.id === x.taskId && tt.status !== 'done');
         const row = el('div', 'mem-row');
         row.append(el('div', 'mem-text', x.title + (x.due ? ' · by ' + fmtDate(x.due) : '')));
-        if (t) row.append(button('🧭 Decide', () => openDecision(t), 'ghost small'));
+        if (t) row.append(iconButton('compass', 'Decide', () => openDecision(t), 'ghost small'));
         dc.append(row);
       });
       list.append(dc);
@@ -1416,7 +1583,7 @@
       list.append(days);
     }
     const more = el('section', 'card');
-    sec(more, 'Follow-ups', d.followUps); sec(more, 'Looking further ahead', d.ahead); sec(more, 'Done last week 🎉', d.wins);
+    sec(more, 'Follow-ups', d.followUps); sec(more, 'Looking further ahead', d.ahead); sec(more, 'Done last week', d.wins);
     if (more.childNodes.length) list.append(more);
   }
 
@@ -1503,7 +1670,7 @@
     nav.append(button('‹', () => shift(-1), 'ghost small'), el('div', 'month-title', new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })), button('›', () => shift(1), 'ghost small'));
     list.append(nav);
     const evs = monthEvents[calMonth];
-    if (!evs || evs === 'loading') { if (!evs) loadMonth(calMonth); empty(list, 'Loading…'); return; }
+    if (!evs || evs === 'loading') { if (!evs) loadMonth(calMonth); skeleton(list); return; }
     const byDay = {}; evs.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
     const grid = el('div', 'month-grid');
     ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(d => grid.append(el('div', 'month-dow', d)));
@@ -1563,7 +1730,7 @@
     const later = texts.filter(x => due.indexOf(x) < 0 && x.sendAt && x.sendAt.slice(0, 10) === today);
     if (!due.length && !later.length) return;
     const c = elx('section', 'card texts-card');
-    c.append(elx('h3', 'b-title', '💬 Texts to send'));
+    c.append(elx('h3', 'b-title', 'Texts to send'));
     due.concat(later).forEach(x => {
       const row = elx('div', 'mem-row');
       const t = elx('div', 'mem-text');
@@ -1693,7 +1860,7 @@
   }
   function renderSettings(list) {
     const el = elx;
-    if (settingsData === null) { empty(list, 'Loading…'); loadSettings(); return; }
+    if (settingsData === null) { skeleton(list); loadSettings(); return; }
     if (settingsData.error) { list.append(el('p', 'status err', settingsData.error)); return; }
     const u = settingsData.usage;
     const groupCost = {};
@@ -1804,7 +1971,7 @@
 
   // ---------- Memory ----------
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-  const KIND_ICON = { fact: '•', birthday: '🎂', anniversary: '💍', expiry: '📄', date: '📌' };
+  const KIND_ICON = { fact: '', birthday: 'cake', anniversary: 'heart', expiry: 'doc', date: 'pin' };
 
   async function loadMemory() {
     try { memory = await api('memory'); } catch (err) { memory = { items: [], upcoming: [] }; showStatus(err.message, true); }
@@ -1818,7 +1985,7 @@
   }
 
   function renderMemory(list) {
-    if (memory === null) { empty(list, 'Loading…'); loadMemory(); return; }
+    if (memory === null) { skeleton(list); loadMemory(); return; }
     const bar = mk('div', 'mem-bar');
     const search = mk('input'); search.placeholder = 'Search memory…'; search.value = memQuery; search.type = 'search';
     search.addEventListener('input', () => { memQuery = search.value; const pos = search.selectionStart; render(); const s2 = $('.mem-bar input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
@@ -1861,7 +2028,7 @@
         const row = mk('div', 'ev');
         row.append(mk('div', 'ev-time', u.inDays === 0 ? 'Today' : u.inDays === 1 ? 'Tomorrow' : 'In ' + u.inDays + 'd'));
         const body = mk('div');
-        body.append(mk('div', '', (KIND_ICON[u.kind] || '') + ' ' + u.subject + (u.kind === 'birthday' ? '\'s birthday' : u.kind === 'anniversary' ? ' anniversary' : u.kind === 'expiry' ? ' expires' : '')));
+        const ud = mk('div', 'mem-up'); if (KIND_ICON[u.kind]) ud.append(svgEl(KIND_ICON[u.kind], 15)); ud.append(document.createTextNode(' ' + u.subject + (u.kind === 'birthday' ? '\'s birthday' : u.kind === 'anniversary' ? ' anniversary' : u.kind === 'expiry' ? ' expires' : ''))); body.append(ud);
         const sub = [fmtDate(u.when), u.turning ? 'turning ' + u.turning : '', u.detail].filter(Boolean).join(' · ');
         body.append(mk('div', 'muted', sub));
         row.append(body); card.append(row);
@@ -1881,7 +2048,7 @@
       bySubject[subject].forEach(m => {
         const row = mk('div', 'mem-row');
         const text = mk('div', 'mem-text');
-        text.append(mk('span', 'mem-icon', KIND_ICON[m.kind] || '•'));
+        const mi = mk('span', 'mem-icon'); if (KIND_ICON[m.kind]) mi.append(svgEl(KIND_ICON[m.kind], 15)); else mi.textContent = '•'; text.append(mi);
         const label = m.kind === 'fact' ? m.detail : [m.kind === 'birthday' ? 'Birthday' : m.kind === 'anniversary' ? 'Anniversary' : m.kind === 'expiry' ? 'Expires' : 'Date', fmtMemDate(m), m.detail].filter(Boolean).join(' · ');
         text.append(document.createTextNode(label));
         const del = mk('button', 'chip-x', '×'); del.title = 'Forget this'; del.setAttribute('aria-label', 'Forget this');
@@ -1997,7 +2164,7 @@
   });
 
   // ---------- Trips ----------
-  const SEG_ICON = { flight: '✈️', hotel: '🏨', car: '🚗', train: '🚆', other: '📍' };
+  const SEG_ICON = { flight: 'plane', hotel: 'hotel', car: 'car', train: 'train', other: 'pin' };
 
   async function loadTrips() {
     try { trips = (await api('trips')).trips; } catch (err) { trips = []; showStatus(err.message, true); }
@@ -2011,7 +2178,7 @@
   }
 
   function renderTrips(list) {
-    if (trips === null) { empty(list, 'Loading…'); loadTrips(); return; }
+    if (trips === null) { skeleton(list); loadTrips(); return; }
     const upcoming = trips.filter(t => (t.endDate || t.startDate) >= today);
     const past = trips.filter(t => (t.endDate || t.startDate) < today).reverse();
     if (!upcoming.length) {
@@ -2048,7 +2215,7 @@
     if (!isPast) {
       const pw = mk('label', 'trip-purpose');
       pw.append(document.createTextNode('Purpose '));
-      const sel = mk('select'); sel.innerHTML = '<option value="personal">🏠 Personal</option><option value="work">💼 Work</option><option value="mixed">Mixed</option>';
+      const sel = mk('select'); sel.innerHTML = '<option value="personal">Personal</option><option value="work">Work</option><option value="mixed">Mixed</option>';
       sel.value = t.purpose || 'personal';
       sel.addEventListener('change', async () => {
         try {
@@ -2062,7 +2229,7 @@
     // Bookings
     t.segments.forEach(sg => {
       const row = mk('div', 'seg');
-      row.append(mk('div', 'seg-icon', SEG_ICON[sg.type] || '📍'));
+      const si = mk('div', 'seg-icon'); si.append(svgEl(SEG_ICON[sg.type] || 'pin', 20)); row.append(si);
       const body = mk('div', 'seg-body');
       body.append(mk('div', 'seg-title', sg.title));
       const when = [fmtDate(sg.startDate) + (sg.startTime ? ' ' + fmtTime(sg.startTime) : ''),
@@ -2226,6 +2393,24 @@
     loadHome();
   });
   $('#settingsBtn').addEventListener('click', () => go('settings'));
+  // Pull down at the top of the screen to refresh
+  (() => {
+    const ptr = $('#ptr'); let y0 = null, pulling = 0;
+    document.addEventListener('touchstart', (e) => {
+      if (window.scrollY > 0 || e.touches.length !== 1 || document.querySelector('dialog[open]') || e.target.closest('.swipeable')) { y0 = null; return; }
+      y0 = e.touches[0].clientY; pulling = 0;
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (y0 === null) return;
+      pulling = Math.max(0, e.touches[0].clientY - y0);
+      if (pulling > 8) { ptr.style.transform = 'translate(-50%,' + Math.min(pulling * 0.5, 60) + 'px)'; ptr.style.opacity = Math.min(pulling / 80, 1); ptr.classList.toggle('ready', pulling > 80); }
+    }, { passive: true });
+    document.addEventListener('touchend', () => {
+      if (y0 === null) return;
+      if (pulling > 80) { ptr.classList.add('spin'); $('#refreshBtn').click(); setTimeout(() => ptr.classList.remove('spin'), 1200); }
+      ptr.style.transform = ''; ptr.style.opacity = ''; ptr.classList.remove('ready'); y0 = null;
+    });
+  })();
   $('#searchBtn').addEventListener('click', () => go('search'));
 
   // ---------- Manual add ----------
