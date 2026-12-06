@@ -53,12 +53,32 @@
     return data;
   }
 
+  let statusTimer = null;
   function showStatus(msg, isErr) {
     const el = $('#status');
+    clearTimeout(statusTimer);
     el.textContent = msg;
     el.className = 'status' + (isErr ? ' err' : '');
     el.hidden = !msg;
-    if (msg && !isErr) setTimeout(() => { if (el.textContent === msg) el.hidden = true; }, 2500);
+    if (msg && !isErr) statusTimer = setTimeout(() => { el.hidden = true; }, 2500);
+  }
+  /** Status message with an Undo button (shown for 7 seconds). */
+  function showUndo(msg, undoFn) {
+    const el = $('#status');
+    clearTimeout(statusTimer);
+    el.className = 'status undo';
+    el.replaceChildren(document.createTextNode(msg + ' '));
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'undo-btn'; b.textContent = 'Undo';
+    b.addEventListener('click', async () => {
+      clearTimeout(statusTimer);
+      b.disabled = true; b.textContent = 'Undoing…';
+      try { await undoFn(); showStatus('Undone.'); } catch (err) { showStatus('Could not undo: ' + err.message, true); }
+      load();
+    });
+    el.append(b);
+    el.hidden = false;
+    statusTimer = setTimeout(() => { el.hidden = true; }, 7000);
   }
 
   // ---------- Login ----------
@@ -157,6 +177,8 @@
   }
 
   async function act(action, id, extra = {}, msg) {
+    const before = tasks.find(t => t.id === id);
+    const prev = before ? Object.assign({}, before) : null;
     try {
       const data = await api(action, { id, ...extra });
       if (action === 'delete') tasks = tasks.filter(t => t.id !== id);
@@ -166,11 +188,70 @@
         if (data.next) { tasks.push(data.next); msg = 'Done. Next one due ' + fmtDate(data.next.due) + '.'; }
       }
       render();
-      showStatus(msg || 'Saved.');
+      // Undo for the actions that are easy to regret
+      const snoozing = action === 'update' && extra.snoozeUntil !== undefined;
+      if (prev && action === 'complete') {
+        const next = data.next;
+        showUndo(msg || 'Task complete.', async () => {
+          await api('reopen', { id });
+          if (next) await api('delete', { id: next.id });
+        });
+      } else if (prev && action === 'delete') {
+        showUndo(msg || 'Deleted.', () => api('restore', { task: prev }));
+      } else if (prev && snoozing) {
+        showUndo(msg || 'Snoozed.', () => api('update', { id, snoozeUntil: prev.snoozeUntil || '', focus: !!prev.focus }));
+      } else {
+        showStatus(msg || 'Saved.');
+      }
     } catch (err) {
       showStatus(err.message, true);
       load();
     }
+  }
+
+  // ---------- Swipe: right = complete, left = snooze to tomorrow ----------
+  function enableSwipe(card, t) {
+    let x0 = 0, y0 = 0, dx = 0, active = false, decided = false, horizontal = false;
+    const THRESHOLD = 90;
+    card.classList.add('swipeable');
+    card.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1 || e.target.closest('input, select, textarea')) return;
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; active = true; decided = false; horizontal = false;
+    }, { passive: true });
+    card.addEventListener('touchmove', (e) => {
+      if (!active) return;
+      const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+      if (!decided && (Math.abs(mx) > 10 || Math.abs(my) > 10)) {
+        decided = true; horizontal = Math.abs(mx) > Math.abs(my) * 1.3;
+      }
+      if (!horizontal) return;
+      e.preventDefault();
+      dx = mx;
+      card.style.transform = 'translateX(' + dx + 'px)';
+      card.classList.toggle('swipe-done', dx > 30);
+      card.classList.toggle('swipe-snooze', dx < -30);
+      card.classList.toggle('swipe-ready', Math.abs(dx) > THRESHOLD);
+    }, { passive: false });
+    const end = () => {
+      if (!active) return;
+      active = false;
+      const commit = horizontal && Math.abs(dx) > THRESHOLD;
+      if (horizontal && Math.abs(dx) > 20) {
+        // a real swipe must never also "tap" the button it started on (the click fires right after touchend)
+        const block = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        card.addEventListener('click', block, { capture: true, once: true });
+        setTimeout(() => card.removeEventListener('click', block, { capture: true }), 350);
+      }
+      card.style.transition = 'transform .18s ease';
+      card.style.transform = commit ? 'translateX(' + (dx > 0 ? 110 : -110) + '%)' : '';
+      setTimeout(() => { card.style.transition = ''; card.classList.remove('swipe-done', 'swipe-snooze', 'swipe-ready'); }, 200);
+      if (!commit) return;
+      if (navigator.vibrate) navigator.vibrate(15);
+      if (dx > 0) act('complete', t.id, {}, 'Task complete.');
+      else act('update', t.id, { snoozeUntil: addDays(today, 1), focus: false }, 'Snoozed until tomorrow.');
+    };
+    card.addEventListener('touchend', end);
+    card.addEventListener('touchcancel', end);
   }
 
   // ---------- Views ----------
@@ -244,6 +325,7 @@
       meta.append(a);
     }
 
+    if (!done) enableSwipe(el, t);
     const actions = $('.task-actions', el);
     if (!done && t.needsDecision) actions.append(button('🧭 Decide', () => openDecision(t), 'primary'));
     if (!done) {
@@ -1681,8 +1763,14 @@
   $('#eventDelete').addEventListener('click', async () => {
     if (!editing || !confirm('Delete "' + editing.title + '"?')) return;
     try {
-      await api('deleteEvent', { id: editing.id, start: editing.start });
-      closeEvent(); showStatus('Event deleted.');
+      const ev = editing;
+      await api('deleteEvent', { id: ev.id, start: ev.start });
+      closeEvent();
+      showUndo('Event deleted.', async () => {
+        await api('addEvent', { title: ev.title, date: ev.date, allDay: ev.allDay, startTime: ev.startHM, endTime: ev.endHM,
+          location: ev.location || '', notes: ev.notes || '' });
+        events = null; loadEvents();
+      });
       events = null; loadEvents();
     } catch (err) { $('#eventError').textContent = err.message; $('#eventError').hidden = false; }
   });
@@ -2004,6 +2092,7 @@
     const deepLink = params.get('tab');
     if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
     if (params.get('shared')) loadShared();
+    if (params.get('ask')) setTimeout(() => { askInput.focus(); askInput.scrollIntoView({ block: 'center' }); }, 300);
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
     if (deepLink && VIEWS[deepLink] && deepLink !== 'home') {
       // land on home first, then the section, so "back" returns home

@@ -912,7 +912,7 @@ function handle_(p) {
         try { return json_({ ok: true, briefing: buildBriefing_(), today: today_() }); }
         finally { lock.releaseLock(); }
       }
-      case 'add': case 'complete': case 'reopen': case 'update': case 'delete':
+      case 'add': case 'complete': case 'reopen': case 'update': case 'delete': case 'restore':
         return json_(mutate_(p));
       default:
         return json_({ ok: false, error: 'Unknown action' });
@@ -968,6 +968,20 @@ function mutate_(p) {
         source: ['Ask Wilma', 'maintenance'].indexOf(p.source) >= 0 ? p.source : 'added on board'
       }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
+    }
+
+    if (p.action === 'restore') {
+      // Undo of a delete: put the task back exactly as it was (same id)
+      const t = p.task || {};
+      if (!t.id || !t.title) return { ok: false, error: 'Nothing to restore' };
+      if (readTasks_().some(x => x.id === t.id)) return { ok: true, task: clean_(readTasks_().find(x => x.id === t.id)) };
+      const rec = {};
+      TASK_COLUMNS.forEach(c => { rec[c] = t[c] === undefined || t[c] === null ? '' : (typeof t[c] === 'boolean' ? t[c] : String(t[c]).slice(0, 2000)); });
+      rec.fingerprint = fingerprint_(rec.title, rec.due);
+      rec.updatedAt = nowIso_();
+      writeTask_(rec);
+      log_('me', 'restore', rec.id, rec.title);
+      return { ok: true, task: clean_(rec) };
     }
 
     const task = readTasks_().find(t => t.id === p.id);

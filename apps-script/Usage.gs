@@ -50,7 +50,20 @@ const MODEL_GROUPS = {
 };
 const MODEL_CHOICES = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
+/** One-time switch requested by the user (Dec 2026): email + background jobs to Balanced (Sonnet 5.5). */
+let modelMigrationChecked_ = false;
+function applyModelMigration_() {
+  if (modelMigrationChecked_) return;
+  modelMigrationChecked_ = true;
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('MODEL_MIGRATION_1')) return;
+  props.setProperty('MODEL_email', 'claude-sonnet-5-5');
+  props.setProperty('MODEL_background', 'claude-sonnet-5-5');
+  props.setProperty('MODEL_MIGRATION_1', today_());
+}
+
 function modelFor_(source) {
+  applyModelMigration_();
   const group = (SOURCES[source] || SOURCES.other).group;
   const chosen = prop_('MODEL_' + group, '');
   return MODEL_CHOICES.indexOf(chosen) >= 0 ? chosen : prop_('CLAUDE_MODEL', 'claude-opus-5-5');
@@ -129,6 +142,7 @@ function settings_() {
 }
 
 function saveSettings_(p) {
+  applyModelMigration_();   // make sure the one-time switch can never overwrite a choice made here
   const props = PropertiesService.getScriptProperties();
   if (p.models) Object.keys(p.models).forEach(g => {
     if (MODEL_GROUPS[g] && MODEL_CHOICES.indexOf(p.models[g]) >= 0) props.setProperty('MODEL_' + g, p.models[g]);

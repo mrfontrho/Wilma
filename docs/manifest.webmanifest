@@ -51,21 +51,53 @@
   "shortcuts": [
     {
       "name": "Ask Wilma",
-      "url": "./?tab=today",
+      "short_name": "Ask",
+      "description": "Tell or ask Wilma anything",
+      "url": "./?ask=1",
       "icons": [
         {
           "src": "icons/icon-192.png",
-          "sizes": "192x192"
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Tomorrow",
+      "short_name": "Tomorrow",
+      "description": "Evening wind-down and brain dump",
+      "url": "./?tab=tomorrow",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Weather & wear",
+      "short_name": "Weather",
+      "description": "Today's weather and outfit",
+      "url": "./?tab=weather",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
         }
       ]
     },
     {
       "name": "Calendar",
+      "short_name": "Calendar",
+      "description": "Your schedule",
       "url": "./?tab=calendar",
       "icons": [
         {
           "src": "icons/icon-192.png",
-          "sizes": "192x192"
+          "sizes": "192x192",
+          "type": "image/png"
         }
       ]
     }

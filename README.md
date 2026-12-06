@@ -30,6 +30,11 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 | Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
 
+## Quick gestures
+- **Swipe a task right** to complete it, **left** to snooze it until tomorrow.
+- **Undo** appears for a few seconds after completing, snoozing or deleting a task, or deleting an event.
+- **Home-screen shortcuts:** long-press the installed Wilma icon for **Ask Wilma** (opens ready to type), **Tomorrow**, **Weather & wear** and **Calendar**. If they don't appear, remove and reinstall the app once.
+
 ## Talking to Wilma
 - **Ask or tell Wilma** (the box at the top of the board): plain language such as "move the dentist to Friday at 3", "what does next week look like?", "remind me to call Mom Sunday", or "make the water bill repeat monthly". Tap 🎙 to speak (Chrome on Android).
 - The **home screen** shows a tile for each area (Today, Calendar, Upcoming, Waiting on, Trips, Memory, Done) with a live summary; tap one to open it, then use **‹ Home** or your phone's back gesture to return.
@@ -142,7 +147,7 @@ Paste the URL into `apiUrl` in [`docs/config.js`](docs/config.js). Optionally ad
 ## ⚙ Settings
 Tap **⚙** in the top corner.
 - **Usage & cost:** this month's AI spend, a month-end projection, last month, daily bars for the last 30 days, and an itemised list **by source** (email processing, Ask Wilma, briefings, outfit advice, photo reviews, decisions, packing…) with request and token counts. These are estimates from each request's token counts × list prices; the exact bill is at console.anthropic.com. Weather, Google services and GitHub Pages are free.
-- **AI model by feature:** choose Best (Opus 5.5), Balanced (Sonnet 5.5, about half the cost) or Economy (Haiku 5.5, far cheaper) separately for email processing, briefings, outfit advice, Ask Wilma, decisions, and background jobs. Each row shows what that feature cost this month and roughly what it would cost on the other options.
+- **AI model by feature:** choose Best (Opus 5.5), Balanced (Sonnet 5.5, about half the cost) or Economy (Haiku 5.5, far cheaper) separately for email processing, briefings, outfit advice, Ask Wilma, decisions, and background jobs. Email processing and background jobs (packing, maintenance, calendar prep) use Balanced; the rest use Best. Each row shows what that feature cost this month and roughly what it would cost on the other options.
 - **Cost savers:** optionally skip Gmail's Promotions & Social tabs.
 - **Schedule & notifications:** morning briefing time, evening wind-down time, quiet hours, event reminder lead time, head-to-airport alert, push notification settings.
 - **System status** and **Lock**.

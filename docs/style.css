@@ -517,3 +517,18 @@ section.card + section.card { margin-top: 12px; }
 
 .set-row.stack { flex-direction: column; align-items: stretch; gap: 6px; }
 .set-row.stack select { max-width: 100%; width: 100%; }
+
+/* ---------- Undo & swipe ---------- */
+.status.undo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.undo-btn { min-height: 30px; padding: 3px 12px; font-size: .74rem; color: #031018; background: var(--accent); border-color: var(--accent); }
+.task.swipeable { touch-action: pan-y; position: relative; }
+.task.swipe-done { box-shadow: -6px 0 0 0 var(--ok) inset, 0 0 18px rgba(109, 255, 196, .25); }
+.task.swipe-snooze { box-shadow: 6px 0 0 0 var(--gold) inset, 0 0 18px rgba(255, 211, 106, .25); }
+.task.swipe-ready.swipe-done::after { content: "✓ Done"; }
+.task.swipe-ready.swipe-snooze::after { content: "Tomorrow ⏭"; }
+.task.swipe-ready::after {
+  position: absolute; top: 50%; transform: translateY(-50%); right: 14px; left: auto;
+  border: 0; width: auto; height: auto; font: 600 .74rem var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--text); opacity: 1;
+}
+.task.swipe-ready.swipe-done::after { left: 14px; right: auto; color: var(--ok); }
+.task.swipe-ready.swipe-snooze::after { color: var(--gold); }
