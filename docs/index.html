@@ -100,14 +100,10 @@
       </div>
     </form>
 
-    <nav class="tabs" role="tablist">
-      <button data-tab="today" class="active">Today <span class="count" id="cToday"></span></button>
-      <button data-tab="upcoming">Upcoming <span class="count" id="cUpcoming"></span></button>
-      <button data-tab="waiting">Waiting <span class="count" id="cWaiting"></span></button>
-      <button data-tab="done">Done</button>
-      <button data-tab="calendar">Calendar</button>
-      <button data-tab="trips">Trips</button>
-      <button data-tab="memory">Memory</button>
+    <nav id="viewBar" class="view-bar" hidden>
+      <button type="button" id="homeBtn" class="ghost">‹ Home</button>
+      <h2 id="viewTitle" class="view-title"></h2>
+      <span id="viewAction"></span>
     </nav>
 
     <main>

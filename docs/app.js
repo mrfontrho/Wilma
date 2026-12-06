@@ -8,7 +8,7 @@
   };
 
   let code = store.get('code');
-  let tab = store.get('tab') || 'today';
+  let tab = 'home';
   let tasks = [];
   let events = null;
   let briefing;            // undefined = not loaded yet, null = none stored
@@ -91,7 +91,7 @@
   async function loadBriefing() {
     try {
       briefing = (await api('briefing')).briefing || null;
-      if (tab === 'today') render();
+      if (tab === 'today' || tab === 'home') render();
     } catch (err) { briefing = null; }
   }
 
@@ -301,14 +301,14 @@
     const todayList = act_.filter(isToday).sort(sortTasks);
     const upcoming = act_.filter(t => !isToday(t)).sort(sortTasks);
     const waiting = tasks.filter(t => t.status === 'waiting').sort(sortTasks);
-    $('#cToday').textContent = todayList.length || '';
-    $('#cUpcoming').textContent = upcoming.length || '';
-    $('#cWaiting').textContent = waiting.length || '';
-    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    const activeTab = $('.tabs button.active');
-    if (activeTab && activeTab.scrollIntoView) activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const view = VIEWS[tab] ? tab : 'home';
+    $('#viewBar').hidden = view === 'home';
+    $('#viewTitle').textContent = view === 'home' ? '' : VIEWS[view].label;
+    document.body.dataset.view = view;
 
-    if (tab === 'today') {
+    if (view === 'home') {
+      renderHome(list, { todayList, upcoming, waiting });
+    } else if (tab === 'today') {
       if (events === null) loadEvents();
       briefingCard(list);
       const todays = (events || []).filter(e => e.date === today);
@@ -354,13 +354,105 @@
     }
   }
 
+  // ---------- Home tiles ----------
+  const ICONS = {
+    today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    upcoming: '<path d="M4 6h11M4 12h11M4 18h7"/><path d="M17 15l3 3-3 3M20 18h-6"/>',
+    waiting: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h3M13 14h3M8 17.5h3"/>',
+    trips: '<path d="M2.5 16.5l19-7.5-4-2.5-5.5 2.2L6.5 5 4.8 6l3.4 4.6-3.7 1.5-2-1.3-1.3.7 1.8 3.4z"/><path d="M3 20.5h18"/>',
+    memory: '<path d="M9.5 3.5a3.5 3.5 0 0 0-3.4 4.3A3.5 3.5 0 0 0 4 14a3.6 3.6 0 0 0 3 5.4 3 3 0 0 0 5-1V5.5a2.5 2.5 0 0 0-2.5-2z"/><path d="M14.5 3.5a3.5 3.5 0 0 1 3.4 4.3A3.5 3.5 0 0 1 20 14a3.6 3.6 0 0 1-3 5.4 3 3 0 0 1-5-1"/><path d="M12 8h-1.5M12 13h-2M12 13h2M12 8h1.5"/>',
+    done: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>'
+  };
+  const VIEWS = {
+    home: { label: 'Home' },
+    today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
+    calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, done: { label: 'Done' }
+  };
+  function icon(name) {
+    const span = document.createElement('span');
+    span.className = 'tile-icon';
+    span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+    return span;
+  }
+  function tile(view, opts) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tile card' + (opts.wide ? ' wide' : '') + (opts.alert ? ' alert' : '');
+    b.addEventListener('click', () => go(view));
+    const top = document.createElement('div'); top.className = 'tile-top';
+    top.append(icon(view));
+    if (opts.count !== undefined && opts.count !== null && opts.count !== '') {
+      const n = document.createElement('span'); n.className = 'tile-count'; n.textContent = opts.count; top.append(n);
+    }
+    const label = document.createElement('span'); label.className = 'tile-label'; label.textContent = VIEWS[view].label;
+    const sub = document.createElement('span'); sub.className = 'tile-sub'; sub.textContent = opts.sub || '';
+    b.append(top, label, sub);
+    return b;
+  }
+
+  function renderHome(list, d) {
+    if (events === null) loadEvents();
+    if (memory === null) loadMemory();
+    if (trips === null) loadTrips();
+    const overdue = d.todayList.filter(t => t.due && t.due < today).length;
+    const grid = document.createElement('div'); grid.className = 'tiles';
+
+    // Today (wide): briefing headline or counts
+    const headline = briefing && briefing.data && briefing.date === today ? briefing.data.headline : '';
+    grid.append(tile('today', {
+      wide: true, count: d.todayList.length || '0', alert: overdue > 0,
+      sub: headline || (overdue ? overdue + ' overdue · ' : '') + (d.todayList.length ? d.todayList.length + ' to do today' : 'Nothing due today')
+    }));
+
+    // Calendar: next event from now
+    const nowMs = Date.now();
+    const next = (events || []).find(e => (e.allDay ? e.date >= today : new Date(e.end || e.start).getTime() > nowMs));
+    grid.append(tile('calendar', {
+      count: events ? (events.filter(e => e.date === today).length || '') : '',
+      sub: events === null ? 'Loading…' : next ? (next.date === today ? (next.allDay ? 'Today' : next.time) : fmtDate(next.date)) + ' · ' + next.title : 'Nothing scheduled'
+    }));
+
+    grid.append(tile('upcoming', {
+      count: d.upcoming.length || '',
+      sub: d.upcoming.length ? 'Next: ' + d.upcoming[0].title : 'All clear'
+    }));
+
+    grid.append(tile('waiting', {
+      count: d.waiting.length || '',
+      sub: d.waiting.length ? d.waiting.length === 1 ? 'On ' + (d.waiting[0].waitingOn || '…') : d.waiting.length + ' follow-ups' : 'Nobody to chase'
+    }));
+
+    const nextTrip = (trips || []).filter(t => (t.endDate || t.startDate) >= today)[0];
+    let tripSub = trips === null ? 'Loading…' : 'No trips planned';
+    if (nextTrip) {
+      const dd = daysBetween(today, nextTrip.startDate);
+      tripSub = nextTrip.name.replace(/^Trip to /, '') + (dd > 0 ? ' · in ' + dd + 'd' : ' · now');
+    }
+    grid.append(tile('trips', { count: nextTrip && daysBetween(today, nextTrip.startDate) > 0 ? daysBetween(today, nextTrip.startDate) + 'd' : '', sub: tripSub }));
+
+    const nextDate = memory && memory.upcoming && memory.upcoming[0];
+    grid.append(tile('memory', {
+      count: memory ? (memory.items.length || '') : '',
+      sub: memory === null ? 'Loading…' : nextDate
+        ? (nextDate.kind === 'birthday' ? '🎂 ' : nextDate.kind === 'expiry' ? '📄 ' : '📌 ') + nextDate.subject + (nextDate.inDays === 0 ? ' · today' : ' · ' + nextDate.inDays + 'd')
+        : (memory.items.length ? memory.items.length + ' things remembered' : 'Nothing saved yet')
+    }));
+
+    const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+    const doneWeek = tasks.filter(t => t.status === 'done' && (t.completedAt || '') >= weekAgo).length;
+    grid.append(tile('done', { count: doneWeek || '', sub: doneWeek ? doneWeek + ' finished this week' : 'Nothing finished this week' }));
+
+    list.append(grid);
+  }
+
   // ---------- Memory ----------
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const KIND_ICON = { fact: '•', birthday: '🎂', anniversary: '💍', expiry: '📄', date: '📌' };
 
   async function loadMemory() {
     try { memory = await api('memory'); } catch (err) { memory = { items: [], upcoming: [] }; showStatus(err.message, true); }
-    if (tab === 'memory') render();
+    if (tab === 'memory' || tab === 'home') render();
   }
 
   function fmtMemDate(m) {
@@ -553,7 +645,7 @@
 
   async function loadTrips() {
     try { trips = (await api('trips')).trips; } catch (err) { trips = []; showStatus(err.message, true); }
-    if (tab === 'trips') render();
+    if (tab === 'trips' || tab === 'home') render();
   }
 
   function fmtTime(hm) {
@@ -737,9 +829,22 @@
   });
 
   // ---------- Events ----------
-  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-    tab = b.dataset.tab; store.set('tab', tab); render();
-  }));
+  // Navigation: each section has its own #hash so the phone's back gesture returns home
+  function go(view) {
+    if (view === 'home') { if (location.hash) history.back(); return; }
+    location.hash = view;
+  }
+  function syncFromHash() {
+    const h = location.hash.replace('#', '');
+    tab = VIEWS[h] ? h : 'home';
+    render();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', syncFromHash);
+  $('#homeBtn').addEventListener('click', () => {
+    if (history.length > 1 && location.hash) history.back();
+    else { history.replaceState(null, '', location.pathname); syncFromHash(); }
+  });
   $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; load(); loadBriefing(); });
 
   // ---------- Manual add ----------
@@ -1003,10 +1108,15 @@
     $('#greeting').textContent = greeting();
     loadBriefing();
     const params = new URLSearchParams(location.search);
-    if (params.get('tab')) { tab = params.get('tab'); store.set('tab', tab); }
+    const deepLink = params.get('tab');
     if (params.get('health')) setTimeout(() => $('#healthDot').click(), 1500);
     if (params.get('shared')) loadShared();
-    if (location.search) history.replaceState(null, '', location.pathname);
+    if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+    if (deepLink && VIEWS[deepLink] && deepLink !== 'home') {
+      // land on home first, then the section, so "back" returns home
+      if (location.hash) history.replaceState(null, '', location.pathname);
+      location.hash = deepLink;
+    } else if (location.hash) syncFromHash();
     if (pushSupported) currentSubscription().then(sub => $('#bellBtn').classList.toggle('on', !!sub)).catch(() => {});
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     load();

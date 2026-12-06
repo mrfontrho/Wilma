@@ -31,6 +31,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 
 ## Talking to Wilma
 - **Ask or tell Wilma** (the box at the top of the board): plain language such as "move the dentist to Friday at 3", "what does next week look like?", "remind me to call Mom Sunday", or "make the water bill repeat monthly". Tap 🎙 to speak (Chrome on Android).
+- The **home screen** shows a tile for each area (Today, Calendar, Upcoming, Waiting on, Trips, Memory, Done) with a live summary; tap one to open it, then use **‹ Home** or your phone's back gesture to return.
 - **＋** opens the manual task form, which also has a **Repeat** option.
 - **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send.
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
