@@ -200,7 +200,7 @@ function askTool_(name, input) {
       const merged = {
         id: input.id, start: input.start,
         title: input.title !== undefined ? input.title : ev.getTitle(),
-        date: input.date || fmt_(allDay ? ev.getAllDayStartDate() : ev.getStartTime()),
+        date: input.date || (allDay ? allDayYmd_(mainCalendar_(), ev) : fmt_(ev.getStartTime())),
         allDay: input.allDay !== undefined ? input.allDay : allDay,
         startTime: input.startTime || (allDay ? '09:00' : fmt_(ev.getStartTime(), 'HH:mm')),
         endTime: input.endTime || '',

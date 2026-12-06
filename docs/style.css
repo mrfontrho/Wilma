@@ -982,3 +982,5 @@ body.wl-open { overflow: hidden; }
   .ws-row select { padding: 7px 2px; font-size: .78rem; }
   .ws-on { font-size: .78rem; gap: 4px; }
 }
+.seg-edit { margin-top: 6px; }
+.seg-form { margin: 4px 0 10px 34px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(95, 216, 255, .03); }

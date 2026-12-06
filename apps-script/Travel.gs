@@ -143,22 +143,7 @@ function addTravelSegment_(seg, sourceRef) {
   log_('wilma', 'travel', segment.id, segment.title);
 
   // Calendar entry for the booking (deduplicated by addCalendarEvent_)
-  try {
-    if (type === 'flight' || type === 'train') {
-      addCalendarEvent_({ title: (type === 'flight' ? '✈️ ' : '🚆 ') + segment.title, date: sStart, startTime: segment.startTime,
-        endTime: segment.endDate && segment.endDate !== sStart ? '' : segment.endTime, location: segment.from,
-        notes: [segment.provider, segment.confirmation ? 'Conf: ' + segment.confirmation : '', segment.details].filter(Boolean).join(' · ') },
-        'Trip: ' + trip.name, sourceRef || '');
-    } else if (type === 'hotel') {
-      addCalendarEvent_({ title: '🏨 Check in: ' + segment.title, date: sStart, startTime: '', endTime: '', location: segment.address,
-        notes: [segment.confirmation ? 'Conf: ' + segment.confirmation : '', segment.endDate ? 'Check out ' + segment.endDate : '', segment.details].filter(Boolean).join(' · ') },
-        'Trip: ' + trip.name, sourceRef || '');
-    } else if (type === 'car') {
-      addCalendarEvent_({ title: '🚗 Pick up car: ' + (segment.provider || segment.title), date: sStart, startTime: segment.startTime, endTime: '',
-        location: segment.address, notes: [segment.confirmation ? 'Conf: ' + segment.confirmation : '', segment.details].filter(Boolean).join(' · ') },
-        'Trip: ' + trip.name, sourceRef || '');
-    }
-  } catch (e) { /* calendar issues shouldn't lose the booking */ }
+  try { addSegmentEvent_(segment, trip.name, sourceRef); } catch (e) { /* calendar issues shouldn't lose the booking */ }
   trip.segments = trip.segments.concat([segment]);
   try { travelPrep_(trip); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
   return { trip: trip, segment: segment, duplicate: false };
@@ -545,4 +530,68 @@ function destinationSuggestions_(trip, dests) {
   const legs = (trip.segments || []).filter(s => s.type === 'flight' || s.type === 'train').sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
   const arrive = legs.length ? String(legs[0].to || '').toUpperCase() : '';
   return arrive ? dests.filter(d => d.airport === arrive).map(d => d.id) : [];
+}
+
+/** The calendar title Wilma uses for a booking. */
+function segmentEventTitle_(segment) {
+  if (segment.type === 'flight' || segment.type === 'train') return (segment.type === 'flight' ? '✈️ ' : '🚆 ') + segment.title;
+  if (segment.type === 'hotel') return '🏨 Check in: ' + segment.title;
+  if (segment.type === 'car') return '🚗 Pick up car: ' + (segment.provider || segment.title);
+  return '';
+}
+
+function addSegmentEvent_(segment, tripName, sourceRef) {
+  const sStart = segment.startDate, type = segment.type;
+  if (type === 'flight' || type === 'train') {
+    addCalendarEvent_({ title: segmentEventTitle_(segment), date: sStart, startTime: segment.startTime,
+      endTime: segment.endDate && segment.endDate !== sStart ? '' : segment.endTime, location: segment.from,
+      notes: [segment.provider, segment.confirmation ? 'Conf: ' + segment.confirmation : '', segment.details].filter(Boolean).join(' · ') },
+      'Trip: ' + tripName, sourceRef || '');
+  } else if (type === 'hotel') {
+    addCalendarEvent_({ title: segmentEventTitle_(segment), date: sStart, startTime: '', endTime: '', location: segment.address,
+      notes: [segment.confirmation ? 'Conf: ' + segment.confirmation : '', segment.endDate ? 'Check out ' + segment.endDate : '', segment.details].filter(Boolean).join(' · ') },
+      'Trip: ' + tripName, sourceRef || '');
+  } else if (type === 'car') {
+    addCalendarEvent_({ title: segmentEventTitle_(segment), date: sStart, startTime: segment.startTime, endTime: '',
+      location: segment.address, notes: [segment.confirmation ? 'Conf: ' + segment.confirmation : '', segment.details].filter(Boolean).join(' · ') },
+      'Trip: ' + tripName, sourceRef || '');
+  }
+}
+
+/** Removes Wilma's calendar entry for a booking (matched by title, within a day of its date). */
+function removeSegmentEvent_(segment) {
+  const title = segmentEventTitle_(segment);
+  if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(segment.startDate || '')) return;
+  const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));
+  if (!cal) return;
+  const day = calDay_(cal, segment.startDate);
+  cal.getEvents(new Date(day.getTime() - 864e5), new Date(day.getTime() + 2 * 864e5))
+    .filter(e => e.getTitle() === title && !e.isRecurringEvent() && /Added by Wilma/.test(e.getDescription() || ''))
+    .forEach(e => e.deleteEvent());
+}
+
+/** Corrects a booking (dates, times, name, address, confirmation) and moves its calendar entry. */
+function updateSegment_(id, p) {
+  const sh = segmentsSheet_();
+  const seg = readTrips_().flatMap(t => t.segments).find(s => s.id === id);
+  if (!seg) throw new Error('Booking not found');
+  const before = Object.assign({}, seg);
+  const date = (v) => { v = String(v || '').trim(); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('Dates must be YYYY-MM-DD'); return v; };
+  const time = (v) => { v = String(v || '').trim(); if (v && !/^\d{1,2}:\d{2}$/.test(v)) throw new Error('Times must be HH:MM'); return v; };
+  if (p.startDate !== undefined) { seg.startDate = date(p.startDate); if (!seg.startDate) throw new Error('A booking needs a start date'); }
+  if (p.endDate !== undefined) seg.endDate = date(p.endDate);
+  if (p.startTime !== undefined) seg.startTime = time(p.startTime);
+  if (p.endTime !== undefined) seg.endTime = time(p.endTime);
+  ['title', 'address', 'confirmation', 'provider', 'from', 'to', 'details'].forEach(k => { if (p[k] !== undefined) seg[k] = String(p[k]).trim().slice(0, k === 'details' ? 500 : 150); });
+  delete seg.tripName;
+  writeRow_(sh, SEGMENT_COLUMNS, seg);
+  const trip = readTrips_().find(t => t.id === seg.tripId);
+  if (trip) { refreshTrip_(trip, trip.segments); saveTrip_(trip); }
+  const moved = ['startDate', 'startTime', 'endDate', 'endTime', 'title', 'provider', 'address'].some(k => String(before[k] || '') !== String(seg[k] || ''));
+  if (moved) {
+    try { removeSegmentEvent_(before); addSegmentEvent_(seg, trip ? trip.name : 'Trip', seg.sourceRef); } catch (e) { log_('wilma', 'error', '', 'Moving calendar entry: ' + e.message); }
+    if (trip) { try { travelPrep_(trip); } catch (e) { /* not fatal */ } }
+  }
+  log_('me', 'travel-edit', seg.id, seg.title + ' ' + seg.startDate);
+  return seg;
 }

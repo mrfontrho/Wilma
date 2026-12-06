@@ -3050,6 +3050,39 @@
     return box;
   }
 
+  /** Correct a booking's dates, times or details; the calendar entry moves with it. */
+  function segmentForm(sg) {
+    const form = mk('form', 'mem-form seg-form');
+    const isStay = sg.type === 'hotel' || sg.type === 'car';
+    form.innerHTML = `
+      <label>Name<input name="title" maxlength="150"></label>
+      <div class="row2">
+        <label>${sg.type === 'hotel' ? 'Check-in' : sg.type === 'car' ? 'Pick-up' : 'Departs'}<input name="startDate" type="date" required></label>
+        <label>Time<input name="startTime" type="time"></label>
+      </div>
+      <div class="row2">
+        <label>${sg.type === 'hotel' ? 'Check-out' : sg.type === 'car' ? 'Drop-off' : 'Arrives'}<input name="endDate" type="date"></label>
+        <label>Time<input name="endTime" type="time"></label>
+      </div>
+      ${isStay ? '<label>Address<input name="address" maxlength="150"></label>' : ''}
+      <label>Confirmation<input name="confirmation" maxlength="60"></label>
+      <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost seg-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
+    const f = form.elements;
+    f.title.value = sg.title || ''; f.startDate.value = sg.startDate || ''; f.startTime.value = sg.startTime || '';
+    f.endDate.value = sg.endDate || ''; f.endTime.value = sg.endTime || ''; f.confirmation.value = sg.confirmation || '';
+    if (f.address) f.address.value = sg.address || '';
+    form.querySelector('.seg-cancel').addEventListener('click', () => form.remove());
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const segment = { title: f.title.value, startDate: f.startDate.value, startTime: f.startTime.value, endDate: f.endDate.value, endTime: f.endTime.value, confirmation: f.confirmation.value };
+      if (f.address) segment.address = f.address.value;
+      Object.assign(sg, segment);
+      form.remove(); render(); showStatus('Booking updated. Moving the calendar entry…');
+      saveInBackground('segmentUpdate', { id: sg.id, segment }, { ok: () => { showStatus('Booking and calendar updated.'); events = null; }, refresh: loadTrips });
+    });
+    return form;
+  }
+
   function tripCard(t, isPast) {
     const card = mk('section', 'card trip');
     const head = mk('div', 'trip-head');
@@ -3105,6 +3138,8 @@
         body.append(a);
       }
       if (sg.details) body.append(mk('div', 'muted seg-details', sg.details));
+      const edit = button('Edit', () => { if (row.nextSibling && row.nextSibling.classList && row.nextSibling.classList.contains('seg-form')) { row.nextSibling.remove(); return; } row.after(segmentForm(sg)); }, 'ghost small seg-edit');
+      body.append(edit);
       const del = mk('button', 'chip-x', '×'); del.title = 'Remove booking'; del.setAttribute('aria-label', 'Remove booking');
       del.addEventListener('click', async () => {
         if (!confirm('Remove this booking from the trip?')) return;

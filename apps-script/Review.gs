@@ -106,7 +106,7 @@ function search_(q) {
     const cal = mainCalendar_();
     const from = new Date(Date.now() - 180 * 864e5), to = new Date(Date.now() + 365 * 864e5);
     out.events = cal.getEvents(from, to, { search: q }).slice(0, 40).map(e => ({
-      id: e.getId(), title: e.getTitle(), date: fmt_(e.isAllDayEvent() ? e.getAllDayStartDate() : e.getStartTime()),
+      id: e.getId(), title: e.getTitle(), date: e.isAllDayEvent() ? allDayYmd_(cal, e) : fmt_(e.getStartTime()),
       time: e.isAllDayEvent() ? '' : fmt_(e.getStartTime(), 'h:mm a'), location: e.getLocation() || ''
     }));
   } catch (e) { /* calendar unavailable */ }

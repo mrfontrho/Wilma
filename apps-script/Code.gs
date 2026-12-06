@@ -426,6 +426,7 @@ function processInbox() {
   try { textScan_(); } catch (e) { log_('wilma', 'error', '', 'Text suggestions: ' + e.message); }
   try { ensurePeopleMigrated_(); ensurePeopleMigrated2_(); } catch (e) { log_('wilma', 'error', '', 'People profiles: ' + e.message); }
   try { backfillTravelPrep_(); upcomingTrips_().forEach(t => travelPrep_(t)); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
+  try { repairAllDayEvents_(); } catch (e) { log_('wilma', 'error', '', 'Calendar date repair: ' + e.message); }
   try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
 }
 
@@ -643,11 +644,23 @@ function processThread_(thread, msg) {
   }
 }
 
+/**
+ * All-day events must be built from midnight in the CALENDAR's time zone, and read back in it: a Date made in
+ * Wilma's time zone (New York) is the previous evening in a calendar set further west, so the event would land a
+ * day early (and a calendar further east would read a day early).
+ */
+function calTz_(cal) { try { return cal.getTimeZone() || tz_(); } catch (e) { return tz_(); } }
+function calDay_(cal, ymd) { return Utilities.parseDate(String(ymd).slice(0, 10), calTz_(cal), 'yyyy-MM-dd'); }
+function allDayYmd_(cal, e) {
+  const d = e.getAllDayStartDate ? e.getAllDayStartDate() : e.getStartTime();
+  return Utilities.formatDate(d, calTz_(cal), 'yyyy-MM-dd');
+}
+
 function addCalendarEvent_(ev, subject, ref) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date)) return;
   const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));
   const [y, m, d] = ev.date.split('-').map(Number);
-  const day = new Date(y, m - 1, d);
+  const day = calDay_(cal, ev.date);
 
   const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   const exists = cal.getEventsForDay(day).some(e =>
@@ -698,7 +711,7 @@ function upcomingEvents_(days, fromDate) {
       allDay: e.isAllDayEvent(),
       start: e.getStartTime().toISOString(),
       end: e.getEndTime().toISOString(),
-      date: fmt_(e.getStartTime()),
+      date: e.isAllDayEvent() ? allDayYmd_(cal, e) : fmt_(e.getStartTime()),
       time: e.isAllDayEvent() ? '' : fmt_(e.getStartTime(), 'h:mm a'),
       endTime: e.isAllDayEvent() ? '' : fmt_(e.getEndTime(), 'h:mm a'),
       location: e.getLocation() || '',
@@ -727,7 +740,7 @@ function at_(dt, hm) {
 /** Works out start/end from board input. Returns { allDay, day } or { start, end }. */
 function eventTimes_(p) {
   const dt = parseDate_(p.date);
-  if (bool_(p.allDay)) return { allDay: true, day: new Date(dt.y, dt.m - 1, dt.d) };
+  if (bool_(p.allDay)) return { allDay: true, day: calDay_(mainCalendar_(), dt.y + '-' + ('0' + dt.m).slice(-2) + '-' + ('0' + dt.d).slice(-2)) };
   const start = at_(dt, p.startTime);
   let end = p.endTime ? at_(dt, p.endTime) : null;
   if (!end || end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
@@ -1222,6 +1235,8 @@ function handle_(p) {
         renameTrip_(p.id, p.name); return json_({ ok: true });
       case 'tripDelete':
         deleteTrip_(p.id); return json_({ ok: true });
+      case 'segmentUpdate':
+        return json_({ ok: true, segment: (x => { delete x._row; return x; })(updateSegment_(p.id, p.segment || {})) });
       case 'segmentDelete':
         deleteSegment_(p.id); return json_({ ok: true });
       case 'pushKey':
@@ -1410,4 +1425,39 @@ function reprocessEmail_(threadId) {
   props.setProperty('INBOX_FAILS', JSON.stringify(fails));
   runJob_('processInbox', processInbox_);
   return { health: healthSummary_(), activity: inboxActivity_() };
+}
+
+/**
+ * One-time repair: all-day events Wilma added (from emails and trips) that landed a day off because of the time zone
+ * mismatch are moved to the date she meant, taken from her own Log ("Added event: … on YYYY-MM-DD"). Future ones only.
+ */
+function repairAllDayEvents_() {
+  if (prop_('ALLDAY_FIX_1', '')) return;
+  const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));
+  if (!cal) return;
+  const sh = dataSS_().getSheetByName('Log');
+  const fixed = [];
+  if (sh && sh.getLastRow() > 1) {
+    const n = Math.min(3000, sh.getLastRow() - 1);
+    const rows = sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getValues();
+    const today = today_();
+    const seen = {};
+    rows.forEach(r => {
+      if (String(r[2]) !== 'calendar') return;
+      const m = String(r[4]).match(/^Added event: (.+) on (\d{4}-\d{2}-\d{2})$/);
+      if (!m || m[2] < today || seen[m[1] + m[2]]) return;
+      seen[m[1] + m[2]] = true;
+      const want = m[2], title = m[1];
+      const around = cal.getEvents(new Date(calDay_(cal, want).getTime() - 2 * 864e5), new Date(calDay_(cal, want).getTime() + 3 * 864e5));
+      const ev = around.find(e => e.isAllDayEvent() && e.getTitle() === title && !e.isRecurringEvent());
+      if (!ev) return;
+      const got = allDayYmd_(cal, ev);
+      if (got !== want) { ev.setAllDayDate(calDay_(cal, want)); fixed.push(title + ' → ' + want); }
+    });
+  }
+  scriptProps_().setProperty('ALLDAY_FIX_1', today_());
+  if (fixed.length) {
+    log_('wilma', 'calendar-fix', '', 'Moved ' + fixed.length + ' all-day event(s) to the right day: ' + fixed.join('; ').slice(0, 400));
+    try { notify_('📅 Fixed ' + fixed.length + ' calendar date' + (fixed.length === 1 ? '' : 's'), fixed.slice(0, 4).join(' · '), { url: './?tab=calendar', tag: 'calfix' }); } catch (e) { /* push not set up */ }
+  }
 }
