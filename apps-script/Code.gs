@@ -181,6 +181,7 @@ function readTasksFromSheet_() {
     header.forEach((h, j) => {
       let v = row[j];
       if (v instanceof Date) v = fmt_(v);
+      else if (typeof v === 'string' && v.charAt(0) === "'") v = v.slice(1);
       t[h] = v;
     });
     t.focus = bool_(t.focus);

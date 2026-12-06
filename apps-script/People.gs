@@ -54,7 +54,28 @@ function ensurePerson_(name, source, people) {
   return row;
 }
 
-function cleanPhone_(v) { return String(v || '').replace(/[^\d+]/g, '').slice(0, 20); }
+/** US numbers as "(555) 010 - 0200"; anything else (international, extensions) kept as typed. */
+function formatPhone_(v) {
+  const raw = String(v || '').trim().replace(/^'/, '');
+  if (!raw) return '';
+  let d = raw.replace(/\D/g, '');
+  if (raw.charAt(0) !== '+' || /^\+1\D*\d/.test(raw)) {
+    if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
+    if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + ' - ' + d.slice(6);
+  }
+  return raw.replace(/[^\d+()\- .x]/gi, '').slice(0, 25);
+}
+function cleanPhone_(v) { return formatPhone_(v); }
+
+/** Once: reformat phone numbers saved before formatting existed (profiles, saved contacts, text drafts). */
+function formatSavedPhones_() {
+  if (prop_('PHONE_FORMAT_1', '')) return;
+  readPeople_().forEach(p => { const f = formatPhone_(p.phone); if (p.phone && f !== p.phone) { p.phone = f; writePerson_(p); } });
+  const cs = contactsSheet_();
+  readContacts_().forEach(c => { const f = formatPhone_(c.phone); if (c.phone && f !== c.phone) cs.getRange(c._row, 2).setValue(asText_(f)); });
+  readTexts_().forEach(t => { const f = formatPhone_(t.phone); if (t.phone && f !== t.phone && ['scheduled', 'notified'].indexOf(t.status) >= 0) { t.phone = f; writeText_(t); } });
+  scriptProps_().setProperty('PHONE_FORMAT_1', today_());
+}
 
 /**
  * Creates or updates a profile. Fields left out keep their value. birthday / anniversary ('' to remove)
@@ -243,6 +264,7 @@ function tidyPerson_(personId) {
 
 function ensurePeopleMigrated_() {
   safe_(fixMemoryDates_, null);
+  safe_(formatSavedPhones_, null);
   if (prop_('PEOPLE_MIGRATION_1', '')) return;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return;

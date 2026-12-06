@@ -1887,7 +1887,7 @@
       const picked = await navigator.contacts.select(['name', 'tel'], { multiple: false });
       if (!picked || !picked.length) return;
       const c = picked[0];
-      if (c.tel && c.tel.length) tf.phone.value = c.tel[0];
+      if (c.tel && c.tel.length) tf.phone.value = fmtPhone(c.tel[0]);
       if (c.name && c.name.length && !tf.person.value) tf.person.value = c.name[0];
       tf.remember.checked = true;
     } catch (err) { textErr('Could not open contacts: ' + err.message); }
@@ -2457,6 +2457,22 @@
     });
   }
 
+  // ---------- Phone numbers ----------
+  /** Same format the server saves: US numbers as "(555) 010 - 0200"; others as typed. */
+  function fmtPhone(v) {
+    const raw = String(v || '').trim();
+    if (!raw) return '';
+    let d = raw.replace(/\D/g, '');
+    if (raw[0] !== '+' || /^\+1\D*\d/.test(raw)) {
+      if (d.length === 11 && d[0] === '1') d = d.slice(1);
+      if (d.length === 10) return '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + ' - ' + d.slice(6);
+    }
+    return raw;
+  }
+  const dialable = (v) => String(v || '').replace(/[^\d+]/g, '');
+  // any phone box: tidy the number when you finish typing (or a contact is picked)
+  document.addEventListener('change', (e) => { const t = e.target; if (t && t.matches && t.matches('input[type=tel]')) t.value = fmtPhone(t.value); }, true);
+
   // ---------- People (contacts) ----------
   let peopleQuery = '';
   function filterPeople(q) {
@@ -2480,8 +2496,8 @@
       row.addEventListener('click', () => openPerson(p.id));
       line.append(row);
       if (opts.quick && p.phone) {
-        const call = mk('a', 'person-quick', ''); call.href = 'tel:' + p.phone; call.title = 'Call ' + p.name; call.setAttribute('aria-label', 'Call ' + p.name); call.append(svgEl('phone', 17));
-        const text = mk('a', 'person-quick', ''); text.href = 'sms:' + p.phone; text.title = 'Text ' + p.name; text.setAttribute('aria-label', 'Text ' + p.name); text.append(svgEl('chat', 17));
+        const call = mk('a', 'person-quick', ''); call.href = 'tel:' + dialable(p.phone); call.title = 'Call ' + p.name; call.setAttribute('aria-label', 'Call ' + p.name); call.append(svgEl('phone', 17));
+        const text = mk('a', 'person-quick', ''); text.href = 'sms:' + dialable(p.phone); text.title = 'Text ' + p.name; text.setAttribute('aria-label', 'Text ' + p.name); text.append(svgEl('chat', 17));
         line.append(call, text);
       } else line.append(mk('span', 'person-chev', '›'));
       pc.append(line);
@@ -2550,7 +2566,7 @@
       const link = (text, href) => { const a = mk('a', 'ghost-link', text); a.href = href; if (/^https/.test(href)) { a.target = '_blank'; a.rel = 'noopener'; } return a; };
       if (p.birthday) attr('cake', 'Birthday', fmtMemDate(p.birthday) + (p.birthday.turning ? ' · turning ' + p.birthday.turning : '') + ' · ' + (p.birthday.inDays === 0 ? 'today 🎉' : 'in ' + p.birthday.inDays + ' days'));
       if (p.anniversary) attr('heart', 'Anniversary', fmtMemDate(p.anniversary) + ' · in ' + p.anniversary.inDays + ' days');
-      if (p.phone) attr('phone', 'Phone', p.phone, [link('Call', 'tel:' + p.phone), link('Text', 'sms:' + p.phone)]);
+      if (p.phone) attr('phone', 'Phone', p.phone, [link('Call', 'tel:' + dialable(p.phone)), link('Text', 'sms:' + dialable(p.phone))]);
       if (p.email) attr('mail', 'Email', p.email, [link('Email', 'mailto:' + p.email)]);
       if (p.address) attr('pin', 'Address', p.address, [link('Map', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.address))]);
       if (!rows.childNodes.length) rows.append(mk('p', 'muted', 'No details yet. Add a birthday, phone number or address.'));
@@ -2705,7 +2721,7 @@
       if (!isNew) person.id = p.id;
       if (!isNew) {
         // update the profile on screen now; birthdays/ages are recalculated by the server and refreshed after
-        Object.assign(p, { name: person.name || p.name, relationship: person.relationship, aliases: person.aliases, phone: person.phone, email: person.email, address: person.address });
+        Object.assign(p, { name: person.name || p.name, relationship: person.relationship, aliases: person.aliases, phone: fmtPhone(person.phone), email: person.email, address: person.address });
         const asDate = (v, old) => !v ? null : Object.assign({}, old || { inDays: 0 }, { date: v.length === 5 ? '0000-' + v : v, turning: v.length === 5 ? null : (old && old.date && old.date.slice(0, 4) === v.slice(0, 4) ? old.turning : null) });
         p.birthday = asDate(person.birthday, p.birthday); p.anniversary = asDate(person.anniversary, p.anniversary);
         personEditing = false; render(); showStatus('Saved.');

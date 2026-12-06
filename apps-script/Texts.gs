@@ -22,7 +22,7 @@ function readTexts_() {
 }
 // Phone numbers are written with a leading apostrophe so Sheets keeps them as text ("+1555…" would otherwise become a number)
 const asText_ = (v) => (v ? "'" + String(v).replace(/^'/, '') : '');
-function writeText_(t) { writeRow_(textsSheet_(), TEXT_COLUMNS, Object.assign({}, t, { phone: asText_(t.phone), updatedAt: nowIso_() })); }
+function writeText_(t) { writeRow_(textsSheet_(), TEXT_COLUMNS, Object.assign({}, t, { phone: asText_(formatPhone_(t.phone)), updatedAt: nowIso_() })); }
 
 function readContacts_() { return rows_(contactsSheet_()).map(c => ({ _row: c._row, name: String(c.name), phone: String(c.phone).replace(/^'/, '') })); }
 
@@ -42,7 +42,7 @@ function phoneFor_(person) {
 
 function saveContact_(name, phone) {
   name = String(name || '').trim().slice(0, 80);
-  phone = String(phone || '').replace(/[^\d+]/g, '').slice(0, 20);
+  phone = formatPhone_(phone);
   if (!name || phone.replace(/\D/g, '').length < 7) throw new Error('Need a name and a valid phone number');
   const sh = contactsSheet_();
   const existing = readContacts_().find(c => c.name.toLowerCase() === name.toLowerCase());

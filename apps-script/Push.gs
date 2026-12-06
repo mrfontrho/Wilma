@@ -212,7 +212,7 @@ function readRows_(sh) {
   const header = values.shift() || [];
   return values.map((row, i) => {
     const o = { _row: i + 2 };
-    header.forEach((h, j) => { o[h] = row[j] instanceof Date ? row[j].toISOString() : row[j]; });
+    header.forEach((h, j) => { const v = row[j]; o[h] = v instanceof Date ? v.toISOString() : (typeof v === 'string' && v.charAt(0) === "'" ? v.slice(1) : v); });
     return o;
   });
 }
