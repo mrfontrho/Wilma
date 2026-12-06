@@ -77,8 +77,26 @@ function scriptProps_() {
 /** The data spreadsheet, opened once per request. */
 let ssMemo_ = null;
 function dataSS_() {
-  if (!ssMemo_) ssMemo_ = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  if (!ssMemo_) {
+    ssMemo_ = SpreadsheetApp.openById(prop_('SHEET_ID'));
+    alignSheetTimeZone_(ssMemo_);
+  }
   return ssMemo_;
+}
+
+/**
+ * Sheets reads a date cell as midnight in the spreadsheet's own time zone; Wilma formats dates in the script's.
+ * If they differ (a new Google account's spreadsheets can default to GMT), every stored date reads a day early.
+ * Keep the spreadsheet on the script's time zone: date cells already stored then read correctly again.
+ */
+function alignSheetTimeZone_(ss) {
+  try {
+    const want = tz_(), had = ss.getSpreadsheetTimeZone();
+    if (had && want && had !== want) {
+      ss.setSpreadsheetTimeZone(want);
+      try { ss.getSheetByName('Log').appendRow([nowIso_(), 'wilma', 'timezone', '', 'Data sheet time zone was ' + had + '; set to ' + want + ' so dates read correctly']); } catch (e) { /* no log tab yet */ }
+    }
+  } catch (e) { /* not fatal */ }
 }
 function tz_() { return Session.getScriptTimeZone(); }
 function fmt_(d, pattern) { return Utilities.formatDate(d, tz_(), pattern || 'yyyy-MM-dd'); }
@@ -98,6 +116,7 @@ function setup() {
   let sheetId = props.getProperty('SHEET_ID');
   if (!sheetId) {
     const created = SpreadsheetApp.create('Wilma — Data');
+    created.setSpreadsheetTimeZone(tz_());
     sheetId = created.getId();
     props.setProperty('SHEET_ID', sheetId);
   }
@@ -175,7 +194,13 @@ function readTasksFromSheet_() {
  * from an email or a chat can never run as a formula in the data sheet (formulas like IMPORTXML could leak data).
  * The leading apostrophe is a Sheets marker: it is not part of the stored value and is not read back.
  */
-function cellSafe_(v) { return (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : v; }
+function cellSafe_(v) {
+  if (typeof v !== 'string') return v;
+  if (/^[=+\-@]/.test(v)) return "'" + v;
+  // dates and times stay as typed (text): Sheets would turn them into time-zone-dependent date cells
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v) || /^\d{1,2}:\d{2}$/.test(v) || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return "'" + v;
+  return v;
+}
 function rowSafe_(row) { return row.map(cellSafe_); }
 
 function writeTask_(task) {
@@ -393,7 +418,7 @@ function processInbox() {
   runJob_('processInbox', processInbox_);
   try { textScan_(); } catch (e) { log_('wilma', 'error', '', 'Text suggestions: ' + e.message); }
   try { ensurePeopleMigrated_(); ensurePeopleMigrated2_(); } catch (e) { log_('wilma', 'error', '', 'People profiles: ' + e.message); }
-  try { backfillTravelPrep_(); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
+  try { backfillTravelPrep_(); upcomingTrips_().forEach(t => travelPrep_(t)); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
   try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
 }
 

@@ -208,7 +208,9 @@ function travelPrep_(trip) {
     if (trip.prep[key]) {
       // already created: keep its details current (e.g. the return flight arrived in a later email)
       const cur = trip.prep[key] !== 'skipped' && readTasks_().find(x => x.id === trip.prep[key]);
-      if (cur && cur.status !== 'done' && cur.details !== task.details) { cur.details = task.details; cur.updatedAt = nowIso_(); writeTask_(cur); }
+      if (cur && cur.status !== 'done' && (cur.details !== task.details || (task.due && cur.due !== task.due))) {
+        cur.details = task.details; if (task.due) cur.due = task.due; cur.updatedAt = nowIso_(); writeTask_(cur);
+      }
       return;
     }
     const t = addTask_(Object.assign({ category: 'travel', priority: 'high', needsDecision: false, waitingOn: '', source: 'trip: ' + trip.name, sourceRef: out.sourceRef || '' }, task), 'wilma');
