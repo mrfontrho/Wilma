@@ -399,3 +399,31 @@ label.import-item.done { color: var(--muted); }
 }
 .tile.wide .tile-sub { font-size: .95rem; color: var(--text); -webkit-line-clamp: 3; }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
+
+/* ---------- Weather ---------- */
+.tile-sub { white-space: pre-line; }
+.wx-now, .wx-outfit, .wx-tomorrow, .wx-prefs { margin-bottom: 12px; }
+.wx-now { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; }
+.wx-big { display: flex; align-items: center; gap: 6px; }
+.wx-emoji { font-size: 2.6rem; filter: drop-shadow(0 0 8px rgba(95, 216, 255, .35)); }
+.wx-temp { font: 700 2.6rem/1 var(--font-logo); color: var(--accent); text-shadow: var(--glow); }
+.wx-cond { font: 600 1.05rem var(--font-ui); letter-spacing: .04em; }
+.wx-info .muted { font-size: .85rem; }
+.wx-parts { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.wx-part { text-align: center; }
+.wx-part .b-title { margin: 0 0 2px; }
+.wx-part-emoji { font-size: 1.4rem; }
+.wx-part-temp { font: 700 1.1rem var(--font-logo); color: var(--accent); }
+.wx-part .muted { font-size: .75rem; }
+.wx-outfit h3 { font: 600 .74rem var(--font-ui); letter-spacing: .22em; text-transform: uppercase; color: var(--accent); }
+.wx-why { font-size: .82rem; margin-top: 10px !important; }
+.wx-feedback { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 6px; }
+.wx-fb-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.wx-prefs summary { cursor: pointer; list-style: none; margin: 0; }
+.wx-prefs summary::-webkit-details-marker { display: none; }
+.wx-form { margin-top: 10px; display: grid; gap: 2px; }
+.wx-loc { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; margin-top: 5px; }
+.wx-loc input { margin-top: 0; }
+.wx-locname { font-size: .82rem; margin: 0 0 6px !important; }
+.wx-results { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.wx-place { text-transform: none; letter-spacing: .02em; }

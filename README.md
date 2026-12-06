@@ -37,6 +37,17 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
 - **Status light:** "● online" next to the WILMA logo turns amber ("● attention") if something is wrong, such as Claude credit running out. Tap it to see why. Wilma also sends one email and notification per problem, at most every 12 hours.
 
+## Weather & what to wear
+Open the **Weather & wear** tile and set your location (search for your town, or tap 📍 Here), your units, whether you usually feel colder or warmer than most people, your style, and optionally what's in your wardrobe. Wilma then:
+- shows current conditions, today by morning/afternoon/evening, and tomorrow (forecast from **Open-Meteo**: free, no account or key)
+- writes a daily outfit recommendation based on feels-like temperatures, rain, wind and UV through the parts of the day you're out (from your calendar), naming your own clothes where she can
+- **learns from feedback:** tap 🥶 Too cold, 👍 Just right or 🥵 Too warm (with an optional note), and future advice adjusts to how you actually feel in those conditions
+- adds the weather and outfit to the morning briefing and its notification
+- uses the real forecast for **trip packing lists** when a trip is within 14 days (otherwise typical weather for the season)
+- understands requests like "remember I run cold" or "I hate carrying umbrellas" through Ask Wilma
+
+Cost: about 1–2¢ a day in Claude usage for the outfit; the weather data is free.
+
 ## Memory
 Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by telling Wilma ("remember Leo's shoe size is 5", "Sam's birthday is Dec 15, he wants a smoker"), with **+ Remember** on the board's **Memory** tab, or by forwarding an email with "remember this". Ask later ("what's Leo's shoe size?").
 - **Birthdays & anniversaries:** a notification and a "gift / card" task 10 days ahead, plus a reminder 3 days before and on the day. Add the birth year and Wilma knows the age.

@@ -674,6 +674,8 @@ const BRIEFING_SCHEMA = {
 /** Scheduled each morning: builds the briefing and sends a push notification. */
 function dailyBriefing() {
   runJob_('dailyBriefing', () => {
+    let outfit = null;
+    try { outfit = outfitForToday_(true); } catch (e) { log_('wilma', 'error', '', 'Weather: ' + e.message); }
     const b = buildBriefing_();
     const today = today_();
     const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > today));
@@ -681,7 +683,8 @@ function dailyBriefing() {
     const dueToday = open.filter(t => t.due === today).length;
     const counts = [dueToday ? dueToday + ' due today' : '', overdue ? overdue + ' overdue' : ''].filter(Boolean).join(' · ');
     try {
-      notify_('☀️ Your briefing is ready', (counts ? counts + ' — ' : '') + (b.data.headline || ''), { url: './?tab=today', tag: 'briefing' });
+      const wx = outfit ? outfit.weather.today.emoji + ' ' + outfit.weather.today.high + '°/' + outfit.weather.today.low + '° · ' + outfit.outfit.summary + '\n' : '';
+      notify_('☀️ Your briefing is ready', wx + (counts ? counts + ' — ' : '') + (b.data.headline || ''), { url: './?tab=today', tag: 'briefing' });
     } catch (e) { /* push not set up */ }
   });
 }
@@ -707,6 +710,7 @@ function buildBriefing_() {
     '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location }))),
     '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_)),
     '', 'BIRTHDAYS, ANNIVERSARIES & DEADLINES (next 14 days):', JSON.stringify(safe_(() => upcomingMemoryDates_(14), [])),
+    '', 'WEATHER & WHAT TO WEAR (mention in the headline only if notable, e.g. rain at pickup time):', JSON.stringify(safe_(weatherContext_, null)),
     '', 'TRIPS starting within 7 days:', JSON.stringify(safe_(() => upcomingTrips_().filter(t => daysUntil_(today, t.startDate) <= 7)
       .map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate, packingDone: t.packing ? t.packing.sections.every(sec => sec.items.every(i => i.done)) : false })), []))
   ].join('\n');
@@ -793,6 +797,27 @@ function handle_(p) {
         return json_({ ok: true, id: remember_(p, 'me').id });
       case 'forget':
         forget_(p.id); return json_({ ok: true });
+      case 'weather': {
+        const w = weatherNow_();
+        let rec = null;
+        if (!w.needsLocation) {
+          try { rec = outfitForToday_(false); } catch (e) { w.outfitError = friendlyError_(e.message); }
+        }
+        w.outfit = rec ? rec.outfit : null;
+        w.outfitAt = rec ? rec.generatedAt : null;
+        w.feedback = weatherFeedback_().slice(-1)[0] || null;
+        return json_(Object.assign({ ok: true }, w));
+      }
+      case 'weatherRefresh': {
+        const rec = outfitForToday_(true);
+        return json_({ ok: true, outfit: rec ? rec.outfit : null, outfitAt: rec ? rec.generatedAt : null });
+      }
+      case 'weatherPrefs':
+        return json_({ ok: true, prefs: saveWeatherPrefs_(p) });
+      case 'geocode':
+        return json_({ ok: true, places: geocode_(p.query) });
+      case 'weatherFeedback':
+        return json_({ ok: true, feedback: addWeatherFeedback_(p.rating, p.note) });
       case 'rememberBatch':
         return json_(Object.assign({ ok: true }, rememberBatch_(p.items)));
       case 'trips':

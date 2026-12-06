@@ -19,6 +19,7 @@
   let memory = null;        // { items, upcoming }
   let trips = null;
   let memQuery = '';
+  let weather = null;       // weather + outfit from the backend
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -337,6 +338,8 @@
         .sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || '')).slice(0, 50);
       if (!done.length) return empty(list, 'Nothing completed yet.');
       group('Recently completed', done, list);
+    } else if (tab === 'weather') {
+      renderWeather(list);
     } else if (tab === 'memory') {
       renderMemory(list);
     } else if (tab === 'trips') {
@@ -362,11 +365,13 @@
     calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h3M13 14h3M8 17.5h3"/>',
     trips: '<path d="M2.5 16.5l19-7.5-4-2.5-5.5 2.2L6.5 5 4.8 6l3.4 4.6-3.7 1.5-2-1.3-1.3.7 1.8 3.4z"/><path d="M3 20.5h18"/>',
     memory: '<path d="M9.5 3.5a3.5 3.5 0 0 0-3.4 4.3A3.5 3.5 0 0 0 4 14a3.6 3.6 0 0 0 3 5.4 3 3 0 0 0 5-1V5.5a2.5 2.5 0 0 0-2.5-2z"/><path d="M14.5 3.5a3.5 3.5 0 0 1 3.4 4.3A3.5 3.5 0 0 1 20 14a3.6 3.6 0 0 1-3 5.4 3 3 0 0 1-5-1"/><path d="M12 8h-1.5M12 13h-2M12 13h2M12 8h1.5"/>',
-    done: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>'
+    done: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>',
+    weather: '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-10-1A4.3 4.3 0 0 0 7.5 18.5z"/><path d="M16.5 3.5v1.6M20.6 5.4l-1.1 1.1M22 9.5h-1.6"/>'
   };
   const VIEWS = {
     home: { label: 'Home' },
     today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
+    weather: { label: 'Weather & wear' },
     calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, done: { label: 'Done' }
   };
   function icon(name) {
@@ -401,9 +406,21 @@
     // Today (wide): briefing headline or counts
     const headline = briefing && briefing.data && briefing.date === today ? briefing.data.headline : '';
     grid.append(tile('today', {
-      wide: true, count: d.todayList.length || '0', alert: overdue > 0,
+      wide: true, count: d.todayList.length || '', alert: overdue > 0,
       sub: headline || (overdue ? overdue + ' overdue · ' : '') + (d.todayList.length ? d.todayList.length + ' to do today' : 'Nothing due today')
     }));
+
+    // Weather (wide)
+    if (weather === null) loadWeather();
+    let wxSub = 'Loading…', wxCount = '';
+    if (weather && weather.needsLocation) wxSub = 'Tap to set your location for weather-based outfit advice';
+    else if (weather && weather.current) {
+      wxCount = weather.current.temp + '°';
+      wxSub = weather.current.emoji + ' ' + weather.current.conditions + ' · H ' + weather.today.high + '° L ' + weather.today.low + '°' +
+        (weather.today.rainChance >= 40 ? ' · ' + weather.today.rainChance + '% rain' : '') +
+        (weather.outfit ? '\nWear: ' + weather.outfit.summary : '');
+    } else if (weather && weather.error) wxSub = weather.error;
+    grid.append(tile('weather', { wide: true, count: wxCount, sub: wxSub }));
 
     // Calendar: next event from now
     const nowMs = Date.now();
@@ -444,6 +461,151 @@
     grid.append(tile('done', { count: doneWeek || '', sub: doneWeek ? doneWeek + ' finished this week' : 'Nothing finished this week' }));
 
     list.append(grid);
+  }
+
+  // ---------- Weather & what to wear ----------
+  async function loadWeather() {
+    weather = weather || { loading: true };
+    try { weather = await api('weather'); } catch (err) { weather = { error: err.message }; }
+    if (tab === 'weather' || tab === 'home') render();
+  }
+
+  function renderWeather(list) {
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+    if (weather === null || weather.loading) { empty(list, 'Checking the sky…'); if (weather === null) loadWeather(); return; }
+    if (weather.error) { list.append(el('p', 'status err', weather.error)); }
+    const prefs = weather.prefs || {};
+
+    if (weather.current) {
+      const now = el('section', 'card wx-now');
+      const big = el('div', 'wx-big');
+      big.append(el('span', 'wx-emoji', weather.current.emoji), el('span', 'wx-temp', weather.current.temp + '°'));
+      const info = el('div', 'wx-info');
+      info.append(el('div', 'wx-cond', weather.current.conditions));
+      info.append(el('div', 'muted', 'Feels like ' + weather.current.feels + '° · wind ' + weather.current.wind + (weather.unit === 'C' ? ' km/h' : ' mph')));
+      info.append(el('div', 'muted', 'Today H ' + weather.today.high + '° L ' + weather.today.low + '° · ' + (weather.today.rainChance || 0) + '% chance of ' + (weather.today.snow > 0 ? 'snow' : 'rain')));
+      info.append(el('div', 'b-time', (prefs.location ? prefs.location.name : '') + (weather.today.sunset ? ' · sunset ' + weather.today.sunset : '')));
+      now.append(big, info);
+      const parts = el('div', 'wx-parts');
+      (weather.today.parts || []).forEach(p => {
+        const c = el('div', 'wx-part');
+        c.append(el('div', 'b-title', p.label), el('div', 'wx-part-emoji', p.emoji), el('div', 'wx-part-temp', p.temp + '°'),
+          el('div', 'muted', 'feels ' + p.feels + '°'), el('div', 'muted', p.rainChance + '% 💧'));
+        parts.append(c);
+      });
+      now.append(parts);
+      list.append(now);
+
+      // Outfit
+      const of = el('section', 'card wx-outfit');
+      const head = el('div', 'briefing-head');
+      head.append(el('h3', '', 'What to wear'));
+      head.append(button(weather.outfit ? 'Refresh' : 'Suggest', async () => {
+        showStatus('Wilma is picking your outfit…');
+        try { const r = await api('weatherRefresh'); weather.outfit = r.outfit; weather.outfitAt = r.outfitAt; render(); showStatus('Updated.'); }
+        catch (err) { showStatus(err.message, true); }
+      }, 'ghost small'));
+      of.append(head);
+      if (weather.outfitError) of.append(el('p', 'error', weather.outfitError));
+      const o = weather.outfit;
+      if (o) {
+        of.append(el('p', 'b-headline', o.summary));
+        const ul = el('ul', 'b-list');
+        (o.items || []).forEach(it => { const li = el('li'); li.append(el('strong', '', it.item)); if (it.note) li.append(el('span', 'muted', ' — ' + it.note)); ul.append(li); });
+        of.append(ul);
+        if (o.carry && o.carry.length) {
+          of.append(el('h4', 'b-title', 'Bring'));
+          const chips = el('div', 'badges');
+          o.carry.forEach(c => chips.append(badge(c, 'soon')));
+          of.append(chips);
+        }
+        if (o.timing && o.timing.length) {
+          of.append(el('h4', 'b-title', 'Through the day'));
+          const tl = el('ul', 'b-list'); o.timing.forEach(t => tl.append(el('li', '', t))); of.append(tl);
+        }
+        if (o.why) of.append(el('p', 'muted wx-why', o.why));
+
+        // Feedback
+        const fb = el('div', 'wx-feedback');
+        const given = weather.feedback && weather.feedback.date === today ? weather.feedback.rating : '';
+        fb.append(el('h4', 'b-title', given ? 'Thanks — Wilma will remember' : 'How did it feel today?'));
+        const row = el('div', 'wx-fb-row');
+        [['cold', '🥶 Too cold'], ['right', '👍 Just right'], ['warm', '🥵 Too warm']].forEach(([val, label]) => {
+          const b = button(label, async () => {
+            const note = val === 'right' ? '' : (prompt('Anything specific? (optional, e.g. "hands were cold")') || '');
+            try { const r = await api('weatherFeedback', { rating: val, note }); weather.feedback = r.feedback; render(); showStatus('Got it. Future advice will adjust.'); }
+            catch (err) { showStatus(err.message, true); }
+          }, given === val ? 'primary small' : 'ghost small');
+          row.append(b);
+        });
+        fb.append(row);
+        of.append(fb);
+      } else if (!weather.outfitError) {
+        of.append(el('p', 'muted', 'Tap Suggest for today\'s outfit.'));
+      }
+      list.append(of);
+
+      // Tomorrow
+      if (weather.tomorrow) {
+        const t = weather.tomorrow;
+        const tm = el('section', 'card wx-tomorrow');
+        tm.append(el('h3', 'b-title', 'Tomorrow'));
+        tm.append(el('p', '', t.emoji + ' ' + t.conditions + ' · H ' + t.high + '° L ' + t.low + '° · feels ' + t.feelsLow + '–' + t.feelsHigh + '° · ' + (t.rainChance || 0) + '% ' + (t.snow > 0 ? 'snow' : 'rain')));
+        list.append(tm);
+      }
+    }
+
+    // Preferences
+    const pf = el('details', 'card wx-prefs');
+    if (weather.needsLocation) pf.open = true;
+    pf.append(el('summary', 'b-title', weather.needsLocation ? 'Set up weather' : 'Your preferences'));
+    const form = el('form', 'wx-form');
+    form.innerHTML = `
+      <label>Location<div class="wx-loc"><input name="locq" placeholder="Town or city" autocomplete="off"><button type="button" class="ghost small" data-act="search">Search</button><button type="button" class="ghost small" data-act="gps">📍 Here</button></div></label>
+      <p class="muted wx-locname"></p>
+      <div class="wx-results"></div>
+      <div class="row2">
+        <label>Units<select name="unit"><option value="F">°F / mph</option><option value="C">°C / km/h</option></select></label>
+        <label>I usually feel<select name="runs"><option value="cold">Colder than most</option><option value="neutral">About average</option><option value="warm">Warmer than most</option></select></label>
+      </div>
+      <label>Style & preferences<textarea name="style" rows="3" placeholder="e.g. Business casual on weekdays, jeans on weekends. Hate carrying umbrellas — prefer a hood. Bike to work Tue/Thu."></textarea></label>
+      <label>What I own (optional)<textarea name="wardrobe" rows="3" placeholder="e.g. Navy rain shell, grey puffer, wool overcoat, waterproof boots, merino base layers"></textarea></label>
+      <div class="sheet-actions"><span class="spacer"></span><button class="primary" type="submit">Save</button></div>`;
+    const f = form.elements;
+    f.unit.value = prefs.unit || 'F'; f.runs.value = prefs.runs || 'neutral'; f.style.value = prefs.style || ''; f.wardrobe.value = prefs.wardrobe || '';
+    let pickedLoc = null;
+    const locName = form.querySelector('.wx-locname');
+    locName.textContent = prefs.location ? 'Current: ' + prefs.location.name : 'No location set yet.';
+    const results = form.querySelector('.wx-results');
+    const pick = (place) => { pickedLoc = place; locName.textContent = 'Selected: ' + place.name + ' (tap Save)'; results.replaceChildren(); };
+    form.querySelector('[data-act=search]').addEventListener('click', async () => {
+      results.replaceChildren(el('p', 'muted', 'Searching…'));
+      try {
+        const { places } = await api('geocode', { query: f.locq.value });
+        results.replaceChildren();
+        if (!places.length) results.append(el('p', 'muted', 'No matches.'));
+        places.forEach(pl => { const b = el('button', 'ghost small wx-place', pl.name); b.type = 'button'; b.addEventListener('click', () => pick(pl)); results.append(b); });
+      } catch (err) { results.replaceChildren(el('p', 'error', err.message)); }
+    });
+    form.querySelector('[data-act=gps]').addEventListener('click', () => {
+      if (!navigator.geolocation) return showStatus('Location is not available on this device.', true);
+      navigator.geolocation.getCurrentPosition(pos => {
+        const name = (prompt('Name for this place', 'Home') || 'My location').slice(0, 60);
+        pick({ name, lat: Math.round(pos.coords.latitude * 100) / 100, lon: Math.round(pos.coords.longitude * 100) / 100 });
+      }, err => showStatus('Could not get your location: ' + err.message, true), { timeout: 15000 });
+    });
+    f.locq.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); form.querySelector('[data-act=search]').click(); } });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!prefs.location && !pickedLoc) return showStatus('Search for your town or tap 📍 Here first.', true);
+      try {
+        await api('weatherPrefs', { unit: f.unit.value, runs: f.runs.value, style: f.style.value, wardrobe: f.wardrobe.value, location: pickedLoc || undefined });
+        showStatus('Saved. Updating your forecast…');
+        weather = null; render();
+      } catch (err) { showStatus(err.message, true); }
+    });
+    pf.append(form);
+    list.append(pf);
   }
 
   // ---------- Memory ----------
@@ -735,7 +897,7 @@
       pk.append(head2);
       if (!p) pk.append(mk('p', 'muted', 'Wilma creates this automatically a week before the trip.'));
       else {
-        if (p.weatherNote) pk.append(mk('p', 'muted weather', '☁ ' + p.weatherNote + ' (typical, not a forecast)'));
+        if (p.weatherNote) pk.append(mk('p', 'muted weather', '☁ ' + p.weatherNote + (p.forecast ? ' (forecast)' : ' (typical for the season)')));
         p.sections.forEach((sec, si) => {
           pk.append(mk('div', 'pack-sec', sec.name));
           sec.items.forEach((it, ii) => {
@@ -845,7 +1007,7 @@
     if (history.length > 1 && location.hash) history.back();
     else { history.replaceState(null, '', location.pathname); syncFromHash(); }
   });
-  $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; load(); loadBriefing(); });
+  $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; weather = null; load(); loadBriefing(); });
 
   // ---------- Manual add ----------
   $('#moreBtn').addEventListener('click', () => {

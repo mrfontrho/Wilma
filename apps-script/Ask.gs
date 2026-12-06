@@ -121,6 +121,11 @@ function askTools_() { return [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
   },
   {
+    name: 'clothing_preference',
+    description: 'Save a clothing/comfort preference for weather-based outfit advice (e.g. "I run cold", "hate carrying umbrellas", "my good rain jacket is the navy shell").',
+    input_schema: { type: 'object', properties: { preference: { type: 'string' } }, required: ['preference'] }
+  },
+  {
     name: 'add_travel',
     description: 'Save a travel booking (flight, hotel, car, train). It is grouped into a trip automatically, with calendar entries and reminders.',
     input_schema: (function () { const sch = JSON.parse(JSON.stringify(TRAVEL_ITEM_SCHEMA)); sch.required = ['type', 'title', 'startDate']; delete sch.additionalProperties; return sch; })()
@@ -189,6 +194,9 @@ function askTool_(name, input) {
     case 'forget':
       forget_(input.id);
       return { result: { ok: true }, changed: true };
+    case 'clothing_preference':
+      addClothingPreference_(input.preference);
+      return { result: { ok: true }, changed: true };
     case 'add_travel': {
       const r = addTravelSegment_(input, '');
       return { result: { ok: true, trip: r.trip.name, duplicate: r.duplicate }, changed: true };
@@ -206,6 +214,7 @@ function askSystem_() {
     '- If a request is ambiguous (e.g. two events could match), ask one short question instead of guessing.',
     '- Recurring events and events on read-only calendars cannot be changed here; say so and suggest Google Calendar.',
     '- For shared content (screenshots, flyers, links, text), extract the real tasks and dated events, add them, then summarise.',
+    '- Clothing/comfort preferences ("I run cold") go through clothing_preference. For "what should I wear" use WEATHER TODAY.',
     '- Travel bookings go through add_travel (not add_event). Facts to keep go through remember; check MEMORY first to update',
     '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',
     '- Answer questions about the schedule or tasks from the context; use find_events for other date ranges.',
@@ -224,6 +233,8 @@ function askContext_() {
     'Now: ' + fmt_(now, "EEEE, MMMM d, yyyy h:mm a") + ' (' + tz_() + '). Today is ' + today_() + '.',
     'OPEN TASKS: ' + JSON.stringify(tasks),
     'CALENDAR, next 14 days: ' + JSON.stringify(upcomingEvents_(14).map(eventForAsk_)),
+    'WEATHER TODAY & OUTFIT ADVICE: ' + JSON.stringify(safe_(() => { const w = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
+      return w && w.date === today_() ? { weather: w.weather.today, unit: w.weather.unit, outfit: w.outfit } : null; }, null)),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
     'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate,
       bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))

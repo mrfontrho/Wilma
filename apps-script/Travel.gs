@@ -172,7 +172,7 @@ function renameTrip_(id, name) {
 const PACKING_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['weatherNote', 'sections'],
   properties: {
-    weatherNote: { type: 'string', description: 'One line on the typical weather for the destination and dates (not a forecast).' },
+    weatherNote: { type: 'string', description: 'One line on the weather for the trip: from the forecast if given, otherwise typical for the season.' },
     sections: {
       type: 'array',
       items: {
@@ -186,18 +186,25 @@ const PACKING_SCHEMA = {
 /** Creates (or recreates) the packing checklist for a trip. */
 function buildPacking_(trip) {
   const nights = trip.endDate && trip.startDate ? Math.max(daysUntil_(trip.startDate, trip.endDate), 0) : null;
+  const fc = safe_(() => tripForecast_(trip), null);
+  const prefs = safe_(weatherPrefs_, {});
   const prompt = [
-    'Create a practical packing checklist for this trip. Base clothing on the TYPICAL weather for the destination',
-    'and time of year (there is no live forecast), the trip length, and the bookings (e.g. car rental, flights).',
+    'Create a practical packing checklist for this trip. ' + (fc
+      ? 'Base clothing on the FORECAST below for the trip dates, '
+      : 'Base clothing on the TYPICAL weather for the destination and time of year (no forecast is available yet), ') +
+    'the trip length, and the bookings (e.g. car rental, flights).',
+    'Respect the user\'s clothing preferences: ' + JSON.stringify({ runs: prefs.runs, style: prefs.style, wardrobe: prefs.wardrobe }),
     'Tailor it to the user and any family members mentioned in what you know about them.',
     'Keep it concise: 5-8 sections, short item names, quantities where useful (e.g. "Socks ×5").',
     'Include a "Before you leave" section (e.g. hold mail, chargers, check-in, passport if international).',
     '', 'TRIP: ' + JSON.stringify({ name: trip.name, destination: trip.destination, startDate: trip.startDate, endDate: trip.endDate, nights: nights,
-      bookings: trip.segments.map(s => ({ type: s.type, title: s.title, from: s.from, to: s.to, startDate: s.startDate, details: s.details })) })
+      bookings: trip.segments.map(s => ({ type: s.type, title: s.title, from: s.from, to: s.to, startDate: s.startDate, details: s.details })) }),
+    fc ? 'FORECAST (°' + fc.unit + ', ' + fc.place + '): ' + JSON.stringify(fc.days) : ''
   ].join('\n');
   const res = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], PACKING_SCHEMA, 6000);
   const packing = {
     weatherNote: res.weatherNote,
+    forecast: !!fc,
     generatedAt: nowIso_(),
     sections: res.sections.map(sec => ({ name: sec.name, items: sec.items.map(t => ({ text: t, done: false })) }))
   };
