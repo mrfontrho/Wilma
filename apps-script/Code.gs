@@ -1065,6 +1065,7 @@ function handle_(p) {
         w.outfitAt = rec ? rec.generatedAt : null;
         w.feedback = weatherFeedback_().slice(-1)[0] || null;
         w.review = safe_(todaysReview_, null);
+        w.occasion = safe_(defaultOccasion_, 'play');
         return json_(Object.assign({ ok: true }, w));
       }
       case 'weatherRefresh': {
@@ -1096,9 +1097,9 @@ function handle_(p) {
       case 'todayLocations':
         setTodayLocations_(p.ids); return json_({ ok: true });
       case 'outfitReview':
-        return json_(Object.assign({ ok: true }, reviewOutfitPhoto_(p.image, p.note)));
+        return json_(Object.assign({ ok: true }, reviewOutfitPhoto_(p.image, p.note, p.occasion)));
       case 'wardrobe':
-        return json_({ ok: true, items: readWardrobe_().map(w => { delete w._row; return w; }), review: safe_(todaysReview_, null) });
+        return json_({ ok: true, items: readWardrobe_().map(w => { delete w._row; return w; }), review: safe_(todaysReview_, null), occasion: safe_(defaultOccasion_, 'play') });
       case 'wardrobeSave':
         return json_({ ok: true, item: (r => { delete r._row; return r; })(saveWardrobeItem_(p.item || {}, 'me')) });
       case 'wardrobeDelete':

@@ -210,6 +210,8 @@ function outfitForToday_(force) {
     'The outfit must suit ALL of today\'s locations: the dress code for each location\'s type (work vs personal) and the weather',
     'there, including getting between them. If a change is needed during the day, say so in timing (e.g. "gym clothes in a bag").',
     'Choose items from WARDROBE by name whenever suitable; only suggest something they don\'t own if nothing fits.',
+    'Each WARDROBE item has a use (work / play / both) and how often it was worn for each: for work locations pick work or both',
+    'items; for personal time pick play or both items. If the day mixes both, say what to change or bring.',
     'Calibrate to their feedback history. Each entry says what they WORE ("outfit"; followedAdvice=false means they chose',
     'something else) and how they FELT in it ("rating": cold = felt too cold, warm = felt too warm, right = comfortable),',
     'in those conditions. If they felt cold in a given outfit and similar conditions, recommend warmer than that outfit;',

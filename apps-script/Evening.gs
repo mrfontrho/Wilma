@@ -84,7 +84,7 @@ function buildEveningPrep_() {
     'TOMORROW\'S LOCATIONS & WEATHER (°' + prefs.unit + '): ' + JSON.stringify(weather),
     'DRESS CODES & COMFORT: ' + JSON.stringify({ work: prefs.workStyle, personal: prefs.personalStyle, notes: prefs.style, runs: prefs.runs }),
     'COMFORT FEEDBACK: ' + JSON.stringify(safe_(() => weatherFeedback_().slice(-10), [])),
-    'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
+    'WARDROBE (use = work / play / both: pick items that match tomorrow\'s work or personal plans): ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
     'TASKS DUE TOMORROW OR OVERDUE: ' + JSON.stringify(due),
     'FOCUS TASKS: ' + JSON.stringify(focus),
     'TRAVEL TOMORROW: ' + JSON.stringify(trips)

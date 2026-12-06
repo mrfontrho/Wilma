@@ -900,3 +900,17 @@ body.wl-open { overflow: hidden; }
 .fact-edit input, .fact-add input { flex: 1; min-width: 0; }
 .fact-add { margin-top: 8px; }
 .person-form { margin-top: 10px; }
+
+/* Work / Play toggle */
+.occ-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: 0 0 auto; }
+.occ-btn { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 7px 14px; font-size: .85rem; box-shadow: none; text-transform: none; letter-spacing: .02em; }
+.occ-btn + .occ-btn { border-left: 1px solid var(--line); }
+.occ-btn.on { background: rgba(95, 216, 255, .14); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(95, 216, 255, .45); }
+.wx-snap-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.wx-snap-row .wx-snap { flex: 1; margin-top: 0; }
+.wd-occ { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 2px 8px; }
+.wd-occ > .muted { min-width: 92px; }
+.wd-occ .spacer { flex: 1; }
+.wd-wp { align-self: end; padding-bottom: 10px; }
+.badge.use-work { color: var(--accent); border-color: rgba(95, 216, 255, .45); }
+.badge.use-play { color: #b9f18c; border-color: rgba(185, 241, 140, .4); }

@@ -206,7 +206,7 @@ function buildPacking_(trip) {
     'Pick clothing from the user\'s WARDROBE by item name where suitable (e.g. "Grey quilted puffer"); avoid packing near-duplicates.',
     'If something the forecast or purpose needs is not in the wardrobe, put it in a section named "Consider buying". If the',
     'wardrobe is empty, give generic items instead.',
-    'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
+    'WARDROBE (use = work / play / both: for a work trip pack work items for work days and play items for free time; for a personal trip, play items): ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
     'Tailor it to the user and any family members mentioned in what you know about them.',
     'Keep it concise: 5-8 sections, short item names, quantities where useful (e.g. "Socks ×5").',
     'Include a "Before you leave" section (e.g. hold mail, chargers, check-in, passport if international).',

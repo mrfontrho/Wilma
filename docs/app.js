@@ -897,6 +897,24 @@
 
   // ----- Outfit photo (selfie) review -----
   let reviewing = false;
+  // Work or play: chosen per day on this device; defaults to what Wilma guesses from today's locations
+  function outfitOccasion() {
+    try { const o = JSON.parse(localStorage.getItem('wilma.occasion') || 'null'); if (o && o.date === today) return o.occ; } catch (e) { /* none */ }
+    return (weather && weather.occasion) || (wardrobeOccasion || 'play');
+  }
+  let wardrobeOccasion = null;
+  function setOutfitOccasion(occ) { try { localStorage.setItem('wilma.occasion', JSON.stringify({ date: today, occ })); } catch (e) { /* ignore */ } render(); }
+  function occasionToggle() {
+    const cur = outfitOccasion();
+    const wrap = elx('div', 'occ-seg'); wrap.setAttribute('role', 'radiogroup'); wrap.setAttribute('aria-label', 'Outfit is for');
+    [['work', 'Work'], ['play', 'Play']].forEach(([v, t]) => {
+      const b = elx('button', 'occ-btn' + (cur === v ? ' on' : ''), t); b.type = 'button';
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(cur === v));
+      b.addEventListener('click', () => setOutfitOccasion(v));
+      wrap.append(b);
+    });
+    return wrap;
+  }
   function pickPhoto() {
     return new Promise(resolve => {
       const inp = document.createElement('input');
@@ -913,20 +931,23 @@
     try {
       const small = await shrinkImage(file);
       const data = await blobToBase64(small);
-      const r = await api('outfitReview', { image: { mediaType: small.type || 'image/jpeg', data } });
+      const occasion = outfitOccasion();
+      const r = await api('outfitReview', { image: { mediaType: small.type || 'image/jpeg', data }, occasion });
       if (!r.review.isOutfitPhoto) showStatus('Wilma couldn\'t see an outfit in that photo. Try a mirror selfie showing your clothes.', true);
       else {
-        weather = Object.assign(weather || {}, { review: { date: today, review: r.review } });
+        const prev = weather && weather.review && weather.review.date === today ? weather.review.reviews || {} : {};
+        prev[r.occasion] = { review: r.review };
+        weather = Object.assign(weather || {}, { review: { date: today, occasion: r.occasion, review: r.review, reviews: prev } });
         wardrobe = null;
         showStatus('Reviewed. Wardrobe: ' + r.added + ' new, ' + r.updated + ' recognised.');
       }
     } catch (err) { showStatus(err.message, true); }
     reviewing = false; render();
   }
-  function reviewCard(rv) {
+  function reviewCard(rv, occ) {
     const card = elx('section', 'card wx-review');
     const head = elx('div', 'briefing-head');
-    head.append(elx('h3', '', 'Outfit review'));
+    head.append(elx('h3', '', 'Outfit review' + (occ ? ' · ' + (occ === 'work' ? 'Work' : 'Play') : '')));
     head.append(iconButton('camera', 'New photo', reviewOutfit, 'ghost small'));
     card.append(head);
     const score = elx('div', 'wx-score');
@@ -1037,14 +1058,19 @@
       } else if (!weather.outfitError) {
         of.append(el('p', 'muted', 'Tap Suggest for today\'s outfit.'));
       }
+      const snapRow = el('div', 'wx-snap-row');
       const snap = iconButton('camera', reviewing ? 'Reviewing…' : 'Review my outfit', reviewOutfit, 'primary wx-snap');
       snap.disabled = reviewing;
-      of.append(snap);
+      snapRow.append(occasionToggle(), snap);
+      of.append(snapRow);
       list.append(of);
 
-      // Selfie review
-      const rv = weather.review && weather.review.date === today ? weather.review.review : null;
-      if (rv && rv.isOutfitPhoto !== false) list.append(reviewCard(rv));
+      // Selfie review for the chosen occasion (or the latest one)
+      const occ = outfitOccasion();
+      const todays = weather.review && weather.review.date === today ? weather.review : null;
+      const pick = todays && todays.reviews && todays.reviews[occ] ? { rv: todays.reviews[occ].review, occ } : todays ? { rv: todays.review, occ: todays.occasion } : null;
+      const rv = pick && pick.rv && pick.rv.isOutfitPhoto !== false ? pick.rv : null;
+      if (rv) list.append(reviewCard(rv, pick.occ));
 
       // Feedback: how you felt in what you actually wore
       const fbCard = el('section', 'card wx-feedback');
@@ -1197,10 +1223,11 @@
 
   // ---------- Wardrobe ----------
   let wardrobe = null;
+  let wardrobeFilter = 'all';
   const CAT_ORDER = ['outerwear', 'layer', 'top', 'dress', 'bottom', 'footwear', 'activewear', 'accessory', 'other'];
   const CAT_LABEL = { outerwear: 'Outerwear', layer: 'Layers', top: 'Tops', dress: 'Dresses', bottom: 'Bottoms', footwear: 'Footwear', activewear: 'Activewear', accessory: 'Accessories', other: 'Other' };
   async function loadWardrobe() {
-    try { wardrobe = (await api('wardrobe')).items; } catch (err) { wardrobe = []; showStatus(err.message, true); }
+    try { const r = await api('wardrobe'); wardrobe = r.items; wardrobeOccasion = r.occasion || null; } catch (err) { wardrobe = []; showStatus(err.message, true); }
     if (tab === 'wardrobe' || tab === 'home') render();
   }
   function wardrobeForm(item) {
@@ -1216,17 +1243,21 @@
         <label>Warmth<select name="warmth"><option value="0">0 · minimal</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 · very warm</option></select></label>
         <label>Formality<select name="formality"><option>casual</option><option>smart casual</option><option>business</option><option>formal</option><option>athletic</option></select></label>
       </div>
-      <label class="check"><input type="checkbox" name="waterproof"> Waterproof</label>
+      <div class="row2">
+        <label>For<select name="use"><option value="both">Work & play</option><option value="work">Work</option><option value="play">Play</option></select></label>
+        <label class="check wd-wp"><input type="checkbox" name="waterproof"> Waterproof</label>
+      </div>
       <label>Notes<input name="notes" maxlength="300"></label>
       <div class="sheet-actions"><span class="spacer"></span><button type="button" class="ghost wd-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>`;
     const f = form.elements;
-    if (item) { f.name.value = item.name; f.category.value = item.category; f.color.value = item.color || ''; f.warmth.value = String(item.warmth || 0); f.formality.value = item.formality || 'casual'; f.waterproof.checked = !!item.waterproof; f.notes.value = item.notes || ''; }
+    if (item) { f.name.value = item.name; f.category.value = item.category; f.color.value = item.color || ''; f.warmth.value = String(item.warmth || 0); f.formality.value = item.formality || 'casual'; f.waterproof.checked = !!item.waterproof; f.notes.value = item.notes || ''; f.use.value = item.use || 'both'; }
+    else f.use.value = outfitOccasion() === 'work' ? 'work' : 'both';
     form.querySelector('.wd-cancel').addEventListener('click', () => form.remove());
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
         await api('wardrobeSave', { item: { id: item ? item.id : undefined, name: f.name.value, category: f.category.value, color: f.color.value,
-          warmth: Number(f.warmth.value), formality: f.formality.value, waterproof: f.waterproof.checked, notes: f.notes.value } });
+          warmth: Number(f.warmth.value), formality: f.formality.value, waterproof: f.waterproof.checked, notes: f.notes.value, use: f.use.value } });
         showStatus('Saved.'); wardrobe = null; render();
       } catch (err) { showStatus(err.message, true); }
     });
@@ -1239,13 +1270,29 @@
     const snap = iconButton('camera', reviewing ? 'Reviewing…' : 'Add from outfit photo', async () => { await reviewOutfit(); }, 'primary');
     const add = button('+ Item', () => { const fm = wardrobeForm(null); bar.after(fm); fm.elements.name.focus(); }, 'ghost');
     bar.append(snap, add); list.append(bar);
+    // Work / Play: review photos for that occasion, and filter the list
+    const occRow = el('div', 'wd-occ');
+    occRow.append(el('span', 'muted small', 'Outfit is for'), occasionToggle());
+    const filt = el('div', 'occ-seg wd-filter');
+    [['all', 'All'], ['work', 'Work'], ['play', 'Play']].forEach(([v, t]) => {
+      const b = el('button', 'occ-btn' + (wardrobeFilter === v ? ' on' : ''), t); b.type = 'button';
+      b.addEventListener('click', () => { wardrobeFilter = v; render(); });
+      filt.append(b);
+    });
+    const showRow = el('div', 'wd-occ');
+    showRow.append(el('span', 'muted small', 'Show'), filt);
+    list.append(occRow, showRow);
     if (!wardrobe.length) {
       empty(list, 'Your wardrobe is empty. Take an outfit selfie each day (📸) and Wilma will build it automatically, or add items by hand.');
       return;
     }
-    list.append(el('p', 'muted wd-count', wardrobe.length + ' items · used for outfit advice and trip packing lists'));
+    const shown = wardrobe.filter(w => wardrobeFilter === 'all' || w.use === wardrobeFilter || w.use === 'both');
+    const nWork = wardrobe.filter(w => w.use !== 'play').length, nPlay = wardrobe.filter(w => w.use !== 'work').length;
+    list.append(el('p', 'muted wd-count', wardrobe.length + ' items (' + nWork + ' for work, ' + nPlay + ' for play) · used for outfit advice and trip packing lists'));
+    if (!shown.length) empty(list, 'Nothing marked for ' + wardrobeFilter + ' yet. Review an outfit with "' + (wardrobeFilter === 'work' ? 'Work' : 'Play') + '" selected, or edit an item.');
+    const sortKey = (w) => wardrobeFilter === 'work' ? w.workWorn : wardrobeFilter === 'play' ? w.playWorn : w.timesWorn;
     CAT_ORDER.forEach(cat => {
-      const items = wardrobe.filter(w => w.category === cat).sort((a, b) => (b.timesWorn || 0) - (a.timesWorn || 0));
+      const items = shown.filter(w => w.category === cat).sort((a, b) => (sortKey(b) || 0) - (sortKey(a) || 0));
       if (!items.length) return;
       const card = el('section', 'card mem-card');
       card.append(el('h3', 'mem-subject', CAT_LABEL[cat] + ' · ' + items.length));
@@ -1258,8 +1305,10 @@
         chips.append(badge('warmth ' + '●'.repeat(w.warmth || 0) + '○'.repeat(5 - (w.warmth || 0)), 'wd-warm'));
         if (w.waterproof) chips.append(badge('Waterproof', 'soon'));
         chips.append(badge(w.formality));
+        chips.append(badge(w.use === 'work' ? 'Work' : w.use === 'play' ? 'Play' : 'Work & play', 'use-' + (w.use || 'both')));
         text.append(chips);
-        text.append(el('div', 'muted wd-worn', (w.timesWorn ? 'Worn ' + w.timesWorn + '×' : 'Not worn yet') + (w.lastWorn ? ' · last ' + fmtDate(w.lastWorn) : '') + (w.notes ? ' · ' + w.notes : '')));
+        const split = (w.workWorn || w.playWorn) ? ' (' + [w.workWorn ? w.workWorn + ' work' : '', w.playWorn ? w.playWorn + ' play' : ''].filter(Boolean).join(' · ') + ')' : '';
+        text.append(el('div', 'muted wd-worn', (w.timesWorn ? 'Worn ' + w.timesWorn + '×' + split : 'Not worn yet') + (w.lastWorn ? ' · last ' + fmtDate(w.lastWorn) : '') + (w.notes ? ' · ' + w.notes : '')));
         const tools = el('div', 'wd-tools');
         tools.append(button('Edit', () => { const fm = wardrobeForm(w); row.after(fm); }, 'ghost small'));
         const del = el('button', 'chip-x', '×'); del.title = 'Remove from wardrobe';
