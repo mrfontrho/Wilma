@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=54">
-  <script src="config.js?v=54"></script>
+  <link rel="stylesheet" href="style.css?v=56">
+  <script src="config.js?v=56"></script>
 </head>
 <body>
   <!-- Sign-in -->
@@ -115,6 +115,12 @@
         <textarea name="details" placeholder="Details (optional)" rows="2"></textarea>
         <div class="row">
           <label>Due <input name="due" type="date"></label>
+          <label>Time <input name="dueTime" type="time"></label>
+          <label>Remind
+            <select name="remind"><option value="0">at the time</option><option value="5">5 min before</option><option value="10">10 min before</option><option value="15">15 min before</option><option value="30">30 min before</option><option value="60">1 hour before</option><option value="120">2 hours before</option></select>
+          </label>
+        </div>
+        <div class="row">
           <label>Category
             <select name="category">
               <option>work</option><option>personal</option><option>family</option><option>health</option>
@@ -125,8 +131,6 @@
           <label>Priority
             <select name="priority"><option>high</option><option selected>normal</option><option>low</option></select>
           </label>
-        </div>
-        <div class="row">
           <label>Repeat
             <select name="repeat">
               <option value="">never</option><option value="daily">daily</option><option value="weekdays">weekdays</option>
@@ -134,6 +138,8 @@
               <option value="monthly">monthly</option><option value="quarterly">every 3 months</option><option value="semiannual">every 6 months</option><option value="yearly">yearly</option>
             </select>
           </label>
+        </div>
+        <div class="row">
           <label class="span2">Waiting on (optional)<input name="waitingOn" placeholder="e.g. Dana's reply" maxlength="100"></label>
         </div>
         <div class="checks">
@@ -276,6 +282,6 @@
     </article>
   </template>
 
-  <script src="app.js?v=54"></script>
+  <script src="app.js?v=56"></script>
 </body>
 </html>

@@ -193,13 +193,20 @@ Settings → **Work schedule**: tick your work days, set hours and where you wor
 ## Switching off automatic tasks & alerts
 Settings → **Automatic tasks & alerts** has a switch for each thing Wilma adds or sends on her own: **Travel** (calendar entries for bookings, ride/parking tasks, check-in reminder, time-to-leave alert, ride/parking reminder, trip-in-3-days heads-up, packing list, other trip prep tasks), **People & dates** (gift tasks, birthday/anniversary notifications, renewal tasks, expiry notifications, other date notifications) and **Planning** (prep tasks from your calendar, automatic decision briefs). On the **Maintenance** screen, **Turn off** removes a recommended item and keeps it out when the schedule is rebuilt; find it under **Turned off** to turn it back on.
 
+## 🏠 Home screen
+- **Quick actions** under the Ask box: + Task, ⏰ Remind me, 🅿️ Parking spot (while a trip is underway), 🎁 Gift idea, 📷 Outfit check, 🧠 Remember.
+- **Greeting** with today's date and current weather (tap for the forecast).
+- **Now card:** the single most useful task right now (overdue first, then a timed task that's close, then focus and high priority) with **Done / Tomorrow / Open**, plus today's outfit advice.
+- **Rest of today → tomorrow:** one timeline with untimed and timed tasks, calendar events, flights, the evening wind-down and birthdays, with a red "now" line. Colours: cyan tasks, amber overdue, blue events, gold travel, violet wind-down, pink people.
+- **Contextual tiles** for things that need you now (texts to send, decisions, an upcoming trip or birthday, maintenance due), then an **icon grid** for every section.
+
 ## ⚙ Settings
-Tap **⚙** in the top corner.
+Tap **⚙** in the top corner for a short menu: **AI spend · Alerts & automations · Schedule & routines · Email · AI models · Devices & security · System status · Display & help**. Each row shows its current state (e.g. "16 of 18 on"); **Search settings…** finds any switch by name ("airport", "quiet"). Each section is its own screen, so its data only loads when you open it.
 - **Usage & cost:** this month's AI spend, a month-end projection, last month, daily bars for the last 30 days, and an itemised list **by source** (email processing, Ask Wilma, briefings, outfit advice, photo reviews, decisions, packing…) with request and token counts. These are estimates from each request's token counts × list prices; the exact bill is at console.anthropic.com. Weather, Google services and GitHub Pages are free.
 - **AI model by feature:** choose Best (Opus 5.5), Balanced (Sonnet 5.5, about half the cost) or Economy (Haiku 5.5, far cheaper) separately for email processing, briefings, outfit advice, Ask Wilma, decisions, and background jobs. Email processing and background jobs (packing, maintenance, calendar prep) use Balanced; the rest use Best. Each row shows what that feature cost this month and roughly what it would cost on the other options.
 - **Cost savers:** optionally skip Gmail's Promotions & Social tabs.
 - **Schedule & notifications:** morning briefing time, evening wind-down time, quiet hours, event reminder lead time, head-to-airport alert, push notification settings.
-- **System status** and **Lock**.
+- **System status** (with **What Wilma did · last 7 days**: emails read, tasks and calendar entries she added, alerts sent) and **Lock**.
 
 ## Costs
 The Claude API is the only ongoing cost: roughly $10–20/month on Opus with about 10 emails a day, about half that on Sonnet. Your spend limit caps it. Google Apps Script, Gmail, Calendar, Sheets and GitHub Pages are free.

@@ -274,6 +274,40 @@
     });
   }
 
+  // ---------- "When…": due date, time and reminder for a task ----------
+  function askWhen(t) {
+    return new Promise((resolve) => {
+      const dlg = document.createElement('dialog'); dlg.className = 'ground-dlg when-dlg';
+      const box = elx('form', 'ground-box');
+      box.append(elx('h3', 'b-title', 'When?'), elx('p', 'muted small', t.title));
+      const lab = (txt, input) => { const l = elx('label', '', txt); l.append(input); return l; };
+      const d = document.createElement('input'); d.type = 'date'; d.value = t.due || '';
+      const tm = document.createElement('input'); tm.type = 'time'; tm.value = t.dueTime || '';
+      const r = document.createElement('select');
+      [0, 5, 10, 15, 30, 60, 120].forEach(n => { const o = elx('option', '', n ? remindText(n) : 'At the time'); o.value = n; r.append(o); });
+      r.value = String(t.dueTime ? (+t.remind || 0) : 0);
+      const rl = lab('Reminder', r);
+      const sync = () => { rl.hidden = !tm.value; };
+      tm.addEventListener('input', sync); sync();
+      const grid = elx('div', 'row2'); grid.append(lab('Date', d), lab('Time', tm));
+      box.append(grid, rl, elx('p', 'muted small', 'With a time, Wilma sends a notification then (or the reminder you pick). No time: just a due date.'));
+      const bar = elx('div', 'sheet-actions');
+      const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      const clr = elx('button', 'ghost small', 'Clear time'); clr.type = 'button'; clr.addEventListener('click', () => { tm.value = ''; sync(); });
+      const cancel = elx('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => close(null));
+      const save = elx('button', 'primary', 'Save'); save.type = 'submit';
+      bar.append(clr, elx('span', 'spacer'), cancel, save); box.append(bar);
+      box.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const due = d.value || (tm.value ? today : '');
+        close({ due: due, dueTime: tm.value, remind: tm.value ? +r.value : '' });
+      });
+      dlg.append(box); document.body.append(dlg);
+      dlg.addEventListener('cancel', () => { dlg.remove(); resolve(null); });
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    });
+  }
+
   async function act(action, id, extra = {}, msg) {
     if (action === 'complete' && groundTasks[id] && !extra.__asked) {
       const choice = await askGroundChoice(tasks.find(t => t.id === id));
@@ -391,9 +425,13 @@
   const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
   const fmtDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const prio = { high: 0, normal: 1, low: 2 };
+  const fmtClock = (hm) => { const m = String(hm || '').match(/^(\d{2}):(\d{2})$/); if (!m) return ''; const h = +m[1]; return (h % 12 || 12) + ':' + m[2] + (h < 12 ? ' AM' : ' PM'); };
+  const nowHM = () => { const d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
+  const remindText = (n) => (+n ? ({ 60: '1 hr', 120: '2 hr' }[n] || n + ' min') + ' before' : 'at the time');
   const sortTasks = (a, b) =>
     (b.focus - a.focus) || (b.needsDecision - a.needsDecision) ||
     ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) ||
+    ((a.dueTime || '99') < (b.dueTime || '99') ? -1 : (a.dueTime || '99') > (b.dueTime || '99') ? 1 : 0) ||
     (prio[a.priority] - prio[b.priority]);
 
   const snoozed = t => t.snoozeUntil && t.snoozeUntil > today;
@@ -455,15 +493,19 @@
       if (t.status === 'waiting') bits.push(['Waiting on ' + (t.waitingOn || '…'), 'm-wait']);
       if (t.due) {
         const dd = daysBetween(today, t.due);
-        bits.push(dd < 0 ? ['Overdue · ' + fmtDate(t.due), 'm-over'] : dd === 0 ? ['Today', 'm-soon'] : dd === 1 ? ['Tomorrow', 'm-soon'] : [fmtDate(t.due), '']);
+        const at = t.dueTime ? ' · ' + fmtClock(t.dueTime) : '';
+        const late = dd < 0 || (dd === 0 && t.dueTime && t.dueTime < nowHM());
+        bits.push(dd < 0 ? ['Overdue · ' + fmtDate(t.due) + at, 'm-over'] : dd === 0 ? ['Today' + at, late ? 'm-over' : 'm-soon'] : dd === 1 ? ['Tomorrow' + at, 'm-soon'] : [fmtDate(t.due) + at, '']);
+        if (t.dueTime) { const bell = svgEl('bell', 12); bell.classList.add('mk-bell'); const lab = 'Reminder ' + remindText(t.remind); bell.setAttribute('aria-label', lab); bits.push([bell, 'm-bell', lab]); }
       }
       if (snoozed(t)) bits.push('Snoozed to ' + fmtDate(t.snoozeUntil));
       if (!bits.length && t.source && !/^added/.test(t.source)) bits.push(String(t.source).replace(/^email: /, '✉ '));
     }
     bits.forEach((b, i) => {
-      if (i) badges.append(document.createTextNode(' · '));
-      const [txt, cls] = Array.isArray(b) ? b : [b, ''];
-      badges.append(elx('span', cls, txt));
+      const [txt, cls, tip] = Array.isArray(b) ? b : [b, ''];
+      if (i) badges.append(document.createTextNode(cls === 'm-bell' ? ' ' : ' · '));
+      if (typeof txt === 'string') badges.append(elx('span', cls, txt));
+      else { const s = elx('span', cls); s.append(txt); if (tip) s.title = tip; badges.append(s); }
     });
 
     // Details + actions: revealed by tapping the task
@@ -500,10 +542,10 @@
           if (who) return act('update', t.id, { status: 'waiting', waitingOn: who }, 'Moved to Waiting.');
         }));
       }
-      actions.append(button('Due…', () => {
-        const d = prompt('New due date (YYYY-MM-DD), or leave empty to clear:', t.due || today);
-        if (d !== null && (d === '' || /^\d{4}-\d{2}-\d{2}$/.test(d))) return act('update', t.id, { due: d }, 'Due date updated.');
-      }));
+      actions.append(button('When…', async () => {
+        const w = await askWhen(t);
+        if (w) return act('update', t.id, w, w.dueTime ? 'Wilma will remind you ' + remindText(w.remind) + ' (' + fmtClock(w.dueTime) + ').' : 'Due date updated.');
+      }, '', 'Set the due date, time and reminder'));
     }
     actions.append(button('Delete', () => { if (confirm('Delete this task?')) return act('delete', t.id, {}, 'Deleted.'); }, 'ghost danger-text'));
 
@@ -688,6 +730,7 @@
     heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
     doc: '<path d="M7 3.5h7l4 4V20.5H7z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6"/>',
     star: '<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
     repeat: '<path d="M17 3.5l3 3-3 3"/><path d="M4 12v-1.5a4 4 0 0 1 4-4h12M7 20.5l-3-3 3-3"/><path d="M20 12v1.5a4 4 0 0 1-4 4H4"/>',
     chevron: '<path d="M9.5 6l6 6-6 6"/>',
     bag: '<path d="M5 8h14l-1 12.5H6z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
@@ -808,19 +851,139 @@
     const when = mins <= 0 ? 'now' : mins < 60 ? 'in ' + mins + ' min' : 'in ' + Math.floor(mins / 60) + 'h ' + (mins % 60 ? (mins % 60) + 'm' : '');
     return next.time + ' · ' + next.title + ' · ' + when.trim();
   }
-  function listRow(view, value, sub, opts) {
-    opts = opts || {};
-    const b = elx('button', 'list-row' + (opts.alert ? ' alert' : ''));
-    b.type = 'button';
-    b.addEventListener('click', opts.onClick || (() => go(view)));
-    b.append(svgEl(view, 19));
-    const mid = elx('span', 'lr-mid');
-    mid.append(elx('span', 'lr-label', opts.label || VIEWS[view].label));
-    if (sub) mid.append(elx('span', 'lr-sub', sub));
-    b.append(mid);
-    if (value !== '' && value !== null && value !== undefined) b.append(elx('span', 'lr-value', String(value)));
-    b.append(svgEl('chevron', 15));
-    return b;
+  // ----- Home helpers -----
+  // Quick-action chips: one tap for the things done most often
+  function quickChips() {
+    const row = elx('div', 'qchips');
+    const chip = (txt, fn, cls) => { const b = elx('button', 'qchip' + (cls ? ' ' + cls : ''), txt); b.type = 'button'; b.addEventListener('click', fn); row.append(b); };
+    const askWith = (text) => { askInput.value = text; askInput.focus(); expandAsk(); fitAsk(); try { askInput.setSelectionRange(text.length, text.length); } catch (e) { /* ignore */ } };
+    chip('+ Task', () => $('#moreBtn').click());
+    chip('⏰ Remind me', () => askWith('Remind me to  at '));
+    const trip = (trips || []).find(t => t.startDate <= today && (t.endDate || t.startDate) >= today);
+    if (trip) chip('🅿️ Parking spot', () => {
+      const v = prompt('Where did you park?' + (trip.parking ? ' (now: ' + trip.parking + ')' : ''), trip.parking || '');
+      if (v === null) return;
+      trip.parking = v.trim(); trip.parkedAt = v.trim() ? new Date().toISOString() : '';
+      showStatus(v.trim() ? 'Parking saved: ' + v.trim() + '.' : 'Parking cleared.');
+      saveInBackground('tripParking', { id: trip.id, spot: v.trim() }); render();
+    });
+    chip('🎁 Gift idea', () => askWith('Gift idea for '));
+    chip('📷 Outfit check', () => reviewOutfit());
+    chip('🧠 Remember', () => askWith('Remember that '));
+    return row;
+  }
+
+  // The single most useful task right now: overdue first, then a timed task that's close, then focus/priority
+  function nowPick(d) {
+    const nowM = nowHM();
+    const cand = d.todayList.filter(t => t.status === 'open');
+    const rank = (t) => {
+      if (t.due && t.due < today) return 0;
+      if (t.dueTime && t.due === today) { return t.dueTime <= nowM ? 1 : (minsUntil(t.dueTime) <= 90 ? 2 : 5); }
+      if (t.focus) return 3;
+      if (t.priority === 'high') return 4;
+      return 6;
+    };
+    return cand.slice().sort((a, b) => (rank(a) - rank(b)) || sortTasks(a, b))[0] || null;
+  }
+  function minsUntil(hm) { const [h, m] = hm.split(':').map(Number); const n = new Date(); return (h * 60 + m) - (n.getHours() * 60 + n.getMinutes()); }
+
+  function nowCard(d, overdue) {
+    const card = elx('section', 'card now-card accent');
+    const top = nowPick(d);
+    const headline = briefing && briefing.data && briefing.date === today ? briefing.data.headline : '';
+    if (!top) {
+      card.append(elx('div', 'nc-label', 'Now'), elx('h3', 'nc-title', 'Nothing due right now'));
+      card.append(elx('p', 'nc-meta', headline || (d.upcoming.length ? 'Next up: ' + d.upcoming[0].title + (d.upcoming[0].due ? ' · ' + fmtDate(d.upcoming[0].due) : '') : 'Enjoy the space.')));
+    } else {
+      const late = top.due && top.due < today;
+      const timed = top.dueTime && top.due === today;
+      const label = late ? 'Next up · overdue' : timed ? (top.dueTime <= nowHM() ? 'Now · was ' + fmtClock(top.dueTime) : 'Next up · ' + fmtClock(top.dueTime)) : top.focus ? 'Next up · focus' : 'Next up';
+      card.classList.add(late || (timed && top.dueTime <= nowHM()) ? 'k-late' : 'k-task');
+      card.append(elx('div', 'nc-label', label));
+      const title = elx('h3', 'nc-title', top.title); card.append(title);
+      const meta = [];
+      if (late) meta.push('Due ' + fmtDate(top.due));
+      if (top.details) meta.push(String(top.details).slice(0, 110));
+      else if (headline) meta.push(headline);
+      if (meta.length) card.append(elx('p', 'nc-meta', meta.join(' · ')));
+      const btns = elx('div', 'nc-btns');
+      const done = elx('button', 'primary', '✓ Done'); done.type = 'button';
+      done.addEventListener('click', () => { card.classList.add('completing'); setTimeout(() => act('complete', top.id, {}, 'Task complete.'), 300); });
+      const later = elx('button', 'ghost', 'Tomorrow'); later.type = 'button';
+      later.addEventListener('click', () => act('update', top.id, { snoozeUntil: addDays(today, 1), focus: false }, 'Snoozed until tomorrow.'));
+      const open = elx('button', 'ghost', 'Open'); open.type = 'button';
+      open.addEventListener('click', () => { expanded.add(top.id); go('today'); });
+      btns.append(done, later, open); card.append(btns);
+    }
+    const more = d.todayList.length - (top ? 1 : 0);
+    const foot = elx('div', 'nc-foot');
+    const all = elx('button', 'linkish', (overdue.length ? overdue.length + ' overdue · ' : '') + (more > 0 ? '+' + more + ' more today' : 'All tasks') + ' →'); all.type = 'button';
+    all.addEventListener('click', () => go('today')); foot.append(all);
+    if (weather && weather.outfit && weather.outfit.summary) {
+      const wx = elx('button', 'linkish nc-wear'); wx.type = 'button'; wx.addEventListener('click', () => go('weather'));
+      wx.append(wxIcon(weather.current && weather.current.conditions, 16), document.createTextNode(' ' + weather.outfit.summary)); foot.append(wx);
+    } else if (weather && weather.needsLocation) {
+      const wx = elx('button', 'linkish nc-wear', 'Set your location for weather and outfit advice →'); wx.type = 'button'; wx.addEventListener('click', () => go('weather')); foot.append(wx);
+    }
+    card.append(foot);
+    return card;
+  }
+
+  // One line from now through tomorrow: timed and untimed tasks, calendar events, travel and the evening wind-down
+  function dayTimeline(d) {
+    const nowMs = Date.now();
+    const tmr = addDays(today, 1);
+    const items = [];
+    const skip = nowPick(d);   // already on the Now card
+    const at = (date, hm) => new Date(date + 'T' + (hm || '00:00') + ':00').getTime();
+    // tasks
+    tasks.filter(t => t.status === 'open' && !snoozed(t) && t.due && t.due <= tmr && !(skip && skip.id === t.id)).forEach(t => {
+      if (t.dueTime && t.due >= today) items.push({ ms: at(t.due, t.dueTime), day: t.due, time: fmtClock(t.dueTime), title: t.title, kind: 'task', id: t.id });
+      else if (t.due <= today) items.push({ ms: null, day: today, time: t.due < today ? 'late' : 'today', title: t.title, kind: t.due < today ? 'late' : 'task', id: t.id });
+    });
+    // events
+    (events || []).filter(e => e.date === today || e.date === tmr).forEach(e => {
+      if (e.allDay) items.push({ ms: null, day: e.date, time: 'all day', title: e.title, kind: /^[✈🏨🚗🚆]/u.test(e.title) ? 'travel' : 'event', ev: e, allDay: true });
+      else { const end = new Date(e.end || e.start).getTime(); if (end > nowMs) items.push({ ms: new Date(e.start).getTime(), day: e.date, time: e.time, title: e.title, kind: /^[✈🏨🚗🚆]/u.test(e.title) ? 'travel' : 'event', ev: e }); }
+    });
+    // flights / trains from trips (when they aren't already on the calendar list)
+    (trips || []).forEach(tr => (tr.segments || []).forEach(sg => {
+      if (!sg.startTime || (sg.startDate !== today && sg.startDate !== tmr)) return;
+      const ms = at(sg.startDate, sg.startTime);
+      if (ms < nowMs || items.some(x => x.kind === 'travel' && x.ms === ms)) return;
+      items.push({ ms, day: sg.startDate, time: fmtClock(sg.startTime), title: sg.title, kind: 'travel', trip: true });
+    }));
+    // wind-down
+    const eh = Number(evening && evening.hour) || 20;
+    const wd = at(today, ('0' + eh).slice(-2) + ':00');
+    if (wd > nowMs) items.push({ ms: wd, day: today, time: fmtClock(('0' + eh).slice(-2) + ':00'), title: 'Wind-down · prep tomorrow', kind: 'wind', view: 'tomorrow' });
+    // birthdays today / tomorrow
+    (memory && memory.upcoming || []).filter(m => m.inDays <= 1).forEach(m => items.push({ ms: null, day: m.inDays ? tmr : today, time: m.inDays ? 'tmrw' : 'today', title: (m.kind === 'birthday' ? '🎂 ' : '📌 ') + (m.display || m.subject), kind: 'people', view: 'people' }));
+    if (!items.length) return null;
+    const order = (x) => x.day + (x.ms === null ? (x.allDay ? '0' : '1') : '2' + String(x.ms).padStart(15, '0'));
+    items.sort((a, b) => order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0);
+    const card = elx('section', 'card timeline');
+    const head = elx('div', 'tl-head');
+    head.append(elx('span', 'lbl', 'Rest of today → tomorrow'));
+    const cal = elx('button', 'linkish', 'Calendar →'); cal.type = 'button'; cal.addEventListener('click', () => go('calendar')); head.append(cal);
+    card.append(head);
+    const ol = elx('ol', 'tl');
+    let nowPlaced = false, dayShown = today;
+    const max = 9;
+    items.slice(0, max).forEach(x => {
+      if (x.day !== dayShown) { ol.append(elx('li', 'tl-day', 'Tomorrow · ' + fmtDate(x.day))); dayShown = x.day; }
+      if (!nowPlaced && x.day === today && x.ms !== null && x.ms > nowMs) { ol.append(elx('li', 'tl-now', 'now')); nowPlaced = true; }
+      const li = elx('li', 'tl-item k-' + x.kind);
+      li.append(elx('span', 'tl-time', x.time), elx('span', 'tl-dot'));
+      const tt = elx('button', 'tl-title', x.title); tt.type = 'button';
+      tt.addEventListener('click', () => { if (x.ev) openEvent(x.ev); else if (x.id) { expanded.add(x.id); go(x.day === today ? 'today' : 'upcoming'); } else go(x.view || (x.trip ? 'trips' : 'calendar')); });
+      li.append(tt); ol.append(li);
+    });
+    if (!nowPlaced && dayShown === today) ol.append(elx('li', 'tl-now', 'now'));
+    if (items.length > max) ol.append(elx('li', 'tl-more', '+' + (items.length - max) + ' more'));
+    card.append(ol);
+    return card;
   }
 
   function renderHome(list, d) {
@@ -834,51 +997,31 @@
     if (weekly === undefined) loadWeekly();
     const overdue = d.todayList.filter(t => t.due && t.due < today);
 
+    // 0. Quick actions: one tap for the things you do most
+    list.append(quickChips());
+
     // 1. Hero: dial + greeting + next event
     const hero = elx('section', 'hero');
     hero.append(heroDial(d));
     const ht = elx('div', 'hero-text');
     ht.append(elx('h1', 'hero-greet', greeting()));
-    ht.append(elx('p', 'hero-date', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })));
+    const dateTxt = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const wxTxt = weather && weather.current ? ' · ' + weather.current.temp + '° ' + String(weather.current.conditions || '').toLowerCase() : '';
+    const hd = elx('p', 'hero-date', dateTxt + wxTxt);
+    if (wxTxt) { hd.classList.add('tappable'); hd.addEventListener('click', () => go('weather')); }
+    ht.append(hd);
     const ne = elx('p', 'hero-next'); ne.append(svgEl('calendar', 14), document.createTextNode(' ' + nextEventLine()));
     ne.addEventListener('click', () => go('calendar'));
     ht.append(ne);
     hero.append(ht);
     list.append(hero);
 
-    // 2. Merged Today + Weather card
-    const card = elx('section', 'card hero-card accent');
-    const headline = briefing && briefing.data && briefing.date === today ? briefing.data.headline : '';
-    const hl = elx('button', 'hc-headline');
-    hl.type = 'button';
-    hl.textContent = headline || (overdue.length ? overdue.length + ' overdue · ' : '') + (d.todayList.length ? d.todayList.length + ' to do today' : 'Nothing due today. Enjoy the space.');
-    hl.addEventListener('click', () => go('today'));
-    card.append(hl);
-    const top = d.todayList[0];
-    if (top) {
-      const tr = elx('div', 'hc-task' + (top.due && top.due < today ? ' overdue' : ''));
-      const cb = elx('button', 'check-btn'); cb.type = 'button'; cb.title = 'Mark done';
-      cb.addEventListener('click', () => { tr.classList.add('completing'); setTimeout(() => act('complete', top.id, {}, 'Task complete.'), 380); });
-      const tt = elx('button', 'hc-task-title', top.title); tt.type = 'button'; tt.addEventListener('click', () => go('today'));
-      tr.append(cb, tt);
-      if (d.todayList.length > 1) { const more = elx('button', 'hc-more', '+' + (d.todayList.length - 1)); more.type = 'button'; more.addEventListener('click', () => go('today')); tr.append(more); }
-      card.append(tr);
-    }
-    const wx = elx('button', 'hc-weather'); wx.type = 'button'; wx.addEventListener('click', () => go('weather'));
-    if (weather && weather.current) {
-      wx.append(wxIcon(weather.current.conditions, 26));
-      const wt = elx('span', 'hc-wx-text');
-      wt.append(elx('span', 'hc-wx-line', weather.current.temp + '° · ' + weather.current.conditions + ' · H ' + weather.today.high + '° L ' + weather.today.low + '°' +
-        (weather.today.rainChance >= 40 ? ' · ' + weather.today.rainChance + '% rain' : '')));
-      if (weather.outfit) wt.append(elx('span', 'hc-wx-wear', weather.outfit.summary));
-      wx.append(wt);
-    } else if (weather && weather.needsLocation) {
-      wx.append(wxIcon('partly', 26), elx('span', 'hc-wx-text', 'Set your location for weather and outfit advice'));
-    } else {
-      wx.append(elx('span', 'skel skel-line'));
-    }
-    card.append(wx);
-    list.append(card);
+    // 2. "Now" card: the one thing that matters most right now, with one-tap actions
+    list.append(nowCard(d, overdue));
+
+    // 2b. Day timeline: the rest of today through tomorrow, tasks + events + travel + wind-down in one line
+    const tl = dayTimeline(d);
+    if (tl) list.append(tl);
 
     // 3. Contextual tiles: only what needs you now
     const tiles = [];
@@ -898,7 +1041,7 @@
     if (weekly && (pending || dow === 0 || dow === 1)) { shown.week = 1; tiles.push(tile('week', { count: pending || '', alert: pending > 0, sub: (pending ? pending + ' to triage · ' : '') + weekly.data.overview })); }
     const nextTrip = (trips || []).filter(t => (t.endDate || t.startDate) >= today)[0];
     const tripIn = nextTrip ? daysBetween(today, nextTrip.startDate) : 99;
-    if (nextTrip && tripIn <= 7) { shown.trips = 1; tiles.push(tile('trips', { count: tripIn > 0 ? tripIn + 'd' : '', sub: (tripIn <= 0 && nextTrip.parking) ? 'Parked: ' + nextTrip.parking : nextTrip.name.replace(/^Trip to /, '') + (tripIn > 0 ? ' · in ' + tripIn + ' days' : ' · underway') })); }
+    if (nextTrip && tripIn <= 7) { shown.trips = 1; tiles.push(tile('trips', { count: tripIn > 0 ? tripIn + 'd' : '', sub: (tripIn <= 0 && nextTrip.parking) ? 'Parked: ' + nextTrip.parking : nextTrip.name.replace(/^Trip to /, '') + (tripIn > 1 ? ' · in ' + tripIn + ' days' : tripIn === 1 ? ' · tomorrow' : ' · underway') })); }
     const soonDate = memory && memory.upcoming && memory.upcoming.find(m => m.inDays <= 3);
     if (soonDate) { shown.memory = 1; tiles.push(tile('memory', { label: soonDate.kind === 'birthday' ? 'Birthday' : soonDate.kind === 'anniversary' ? 'Anniversary' : 'Coming up',
       sub: (soonDate.display || soonDate.subject) + (soonDate.inDays === 0 ? ' · today' : ' · in ' + soonDate.inDays + ' day' + (soonDate.inDays === 1 ? '' : 's')) })); }
@@ -911,35 +1054,40 @@
       list.append(grid);
     }
 
-    // 4. Everything else: compact rows
-    const rows = elx('section', 'card list-card');
-    const nowMs = Date.now();
-    const nextEv = (events || []).find(e => (e.allDay ? e.date >= today : new Date(e.end || e.start).getTime() > nowMs));
-    rows.append(listRow('calendar', events ? (events.filter(e => e.date === today).length || '') : '', nextEv ? (nextEv.date === today ? (nextEv.allDay ? 'Today' : nextEv.time) : fmtDate(nextEv.date)) + ' · ' + nextEv.title : 'Nothing scheduled'));
-    rows.append(listRow('today', d.todayList.length || '', overdue.length ? overdue.length + ' overdue' : '', { alert: overdue.length > 0 }));
-    rows.append(listRow('upcoming', d.upcoming.length || '', d.upcoming.length ? 'Next: ' + d.upcoming[0].title : ''));
-    rows.append(listRow('waiting', d.waiting.length || '', d.waiting.length === 1 ? 'On ' + (d.waiting[0].waitingOn || '…') : ''));
-    if (!shown.tomorrow) rows.append(listRow('tomorrow', '', prep ? prep.data.headline : 'Ready at ' + fmtHour(evening && evening.hour)));
-    if (!shown.week) rows.append(listRow('week', pending || '', weekly ? '' : 'Arrives Sunday afternoon'));
-    if (!shown.trips) rows.append(listRow('trips', '', nextTrip ? nextTrip.name.replace(/^Trip to /, '') + ' · ' + fmtDate(nextTrip.startDate) : ''));
-    if (!shown.decisions && decisionsOpen.length) rows.append(listRow('decisions', decisionsOpen.length, ''));
-    {
-      const ppl = memory && memory.people || [];
-      const nextBd = ppl.filter(p => p.birthday).sort((a, b) => a.birthday.inDays - b.birthday.inDays)[0];
-      rows.append(listRow('people', ppl.length || '', nextBd ? nameWithAka(nextBd) + ' · birthday ' + (nextBd.birthday.inDays === 0 ? 'today' : nextBd.birthday.inDays === 1 ? 'tomorrow' : 'in ' + nextBd.birthday.inDays + 'd') : 'Contacts, birthdays and key facts'));
-    }
-    if (!shown.memory) rows.append(listRow('memory', memory && memory.items ? (memory.items.length || '') : '', memory && memory.upcoming && memory.upcoming[0] ? (memory.upcoming[0].display || memory.upcoming[0].subject) + ' · ' + memory.upcoming[0].inDays + 'd' : ''));
-    if (!shown.maintenance) rows.append(listRow('maintenance', '', maint && !maint.profile ? 'Set up your schedule' : maint && maint.items && maint.items[0] ? 'Next: ' + maint.items[0].title : ''));
-    rows.append(listRow('weather', '', 'Forecast, outfit, photo review'));
-    rows.append(listRow('wardrobe', wardrobe ? (wardrobe.length || '') : '', ''));
-    const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-    const doneWeek = tasks.filter(t => t.status === 'done' && (t.completedAt || '') >= weekAgo).length;
-    rows.append(listRow('done', doneWeek || '', doneWeek ? 'this week' : ''));
-    list.append(rows);
+    // 4. Everything else: an icon grid (contextual tiles above cover what needs you now)
+    const doneWeek = tasks.filter(t => t.status === 'done' && (t.completedAt || '') >= new Date(Date.now() - 7 * 864e5).toISOString()).length;
+    const ppl = memory && memory.people || [];
+    const cells = [
+      ['today', 'Today', d.todayList.length, overdue.length > 0],
+      ['upcoming', 'Upcoming', d.upcoming.length],
+      ['calendar', 'Calendar', events ? events.filter(e => e.date === today).length : ''],
+      ['trips', 'Trips', nextTrip && tripIn <= 30 ? (tripIn > 0 ? tripIn + 'd' : '•') : ''],
+      ['people', 'People', ''],
+      ['memory', 'Memory', ''],
+      ['weather', 'Wear', ''],
+      ['wardrobe', 'Wardrobe', ''],
+      ['waiting', 'Waiting', d.waiting.length],
+      ['week', 'Week', shown.week ? '' : pending],
+      ['tomorrow', 'Tomorrow', ''],
+      ['maintenance', 'Upkeep', shown.maintenance ? '' : (maintDue.length || '')]
+    ];
+    if (decisionsOpen.length && !shown.decisions) cells.push(['decisions', 'Decide', decisionsOpen.length]);
+    if (ppl.length && !shown.memory) { const nb = ppl.filter(p => p.birthday && p.birthday.inDays <= 7)[0]; if (nb) cells[4][2] = '🎂'; }
+    const grid = elx('nav', 'icon-grid'); grid.setAttribute('aria-label', 'Sections');
+    cells.forEach(([view, label, count, alert]) => {
+      const b = elx('button', 'ig-cell k-' + view + (alert ? ' alert' : '')); b.type = 'button';
+      b.addEventListener('click', () => go(view));
+      b.append(svgEl(view, 22), elx('span', 'ig-label', label));
+      if (count !== '' && count !== 0 && count !== undefined && count !== null) b.append(elx('span', 'ig-count', String(count)));
+      b.setAttribute('aria-label', label + (count ? ' (' + count + ')' : ''));
+      grid.append(b);
+    });
+    list.append(grid);
 
     const foot = elx('p', 'home-foot');
+    const db = elx('button', 'ghost small', 'Done' + (doneWeek ? ' · ' + doneWeek + ' this week' : '')); db.type = 'button'; db.addEventListener('click', () => go('done'));
     const hb = elx('button', 'ghost small', 'Help & tips'); hb.type = 'button'; hb.addEventListener('click', () => go('help'));
-    foot.append(hb);
+    foot.append(db, hb);
     list.append(foot);
   }
 
@@ -1679,9 +1827,41 @@
     try { weekly = (await api('weekly')).review || null; } catch (err) { weekly = null; }
     if (tab === 'week' || tab === 'home') render();
   }
+  // "What Wilma did": last 7 days of her own work, so you can see (and trust) the automation
+  let activity = null;
+  function activityCard() {
+    const el = elx;
+    const card = el('section', 'card activity');
+    card.append(el('h3', 'b-title', 'What Wilma did · last 7 days'));
+    if (activity === null) {
+      activity = { loading: true };
+      api('activity').then(r => { activity = r.activity; if (tab === 'week' || tab === 'settings') render(); }).catch(() => { activity = { error: true }; });
+    }
+    if (activity.loading) { card.append(el('span', 'skel skel-line w60')); return card; }
+    if (activity.error) { card.append(el('p', 'muted small', 'Couldn\'t load activity just now.')); return card; }
+    const a = activity;
+    const stats = [['✉️', a.emails, 'emails read'], ['✅', a.tasksAdded, 'tasks added'], ['📅', a.events + a.bookings, 'calendar entries'], ['🔔', a.alerts, 'alerts sent'],
+      ['☀️', a.briefings, 'briefings'], ['✔️', a.tasksDone, 'tasks you finished']];
+    const grid = el('div', 'act-grid');
+    stats.forEach(([ic, n, lab]) => { const c = el('div', 'act-stat'); c.append(el('span', 'act-n', ic + ' ' + (n || 0)), el('span', 'act-l', lab)); grid.append(c); });
+    card.append(grid);
+    if (a.added && a.added.length) {
+      card.append(el('h4', 'b-title', 'Tasks she added'));
+      const ul = el('ul', 'b-list'); a.added.forEach(t => ul.append(el('li', '', t))); card.append(ul);
+    }
+    const notes = [];
+    if (a.skipped) notes.push(a.skipped + ' email' + (a.skipped === 1 ? '' : 's') + ' skipped');
+    if (a.errors) notes.push(a.errors + ' problem' + (a.errors === 1 ? '' : 's') + ' logged');
+    if (notes.length) card.append(el('p', 'muted small', notes.join(' · ') + '. Check Settings → Email → Recent emails if something looks wrong.'));
+    const link = el('button', 'linkish', 'See recent emails and what came of each →'); link.type = 'button';
+    link.addEventListener('click', () => openSettings('email')); card.append(link);
+    return card;
+  }
+
   function renderWeek(list) {
     const el = elx;
     if (weekly === undefined) { skeleton(list); loadWeekly(); return; }
+    list.append(activityCard());
     const make = button(weekly ? 'Rebuild' : 'Prepare my week now', async () => {
       showStatus('Wilma is planning your week…');
       try { weekly = (await api('weeklyNow')).review; render(); showStatus('Week ahead ready.'); } catch (err) { showStatus(err.message, true); }
@@ -2030,14 +2210,127 @@
     row.append(l, control);
     return row;
   }
+  // Settings: a short menu of sections (each its own screen, so the heavy ones only load when opened) plus search
+  let settingsSection = null;   // null = menu
+  let settingsQuery = '';
+  const SETTINGS_SECTIONS = [
+    ['spend', '💲', 'AI spend', 'Usage, cost, spend alert, cost savers'],
+    ['alerts', '🔔', 'Alerts & automations', 'Automatic tasks and notifications'],
+    ['schedule', '🕘', 'Schedule & routines', 'Work hours, briefing, wind-down, quiet hours, reminders'],
+    ['email', '✉️', 'Email', 'Your addresses, senders, recent emails'],
+    ['models', '🧠', 'AI models', 'Quality vs cost per feature'],
+    ['security', '🔒', 'Devices & security', 'Signed-in devices, lock'],
+    ['status', '🩺', 'System status', 'Health, backups, Skylight'],
+    ['display', 'Aa', 'Display & help', 'Text size, help & tips']
+  ];
+  function openSettings(sec) { location.hash = sec ? 'settings/' + sec : 'settings'; }
+  function settingsSummary(key) {
+    const sd = settingsData, pr = sd.prefs || {};
+    switch (key) {
+      case 'spend': { const sp = sd.spend || {}; return money(sd.usage.total) + ' this month · alert ' + (sp.setting === 'off' ? 'off' : sp.setting === 'auto' || !sp.setting ? 'automatic' : 'over $' + sp.setting + '/day'); }
+      case 'alerts': { const au = sd.automations || { state: {}, list: [] }; const on = au.list.filter(a => au.state[a.key] !== false).length; return on + ' of ' + au.list.length + ' on'; }
+      case 'schedule': { const ws = sd.workSchedule || {}; return (ws.set ? workSummary(ws) : 'Work schedule not set') + ' · brief ' + fmtHour(pr.briefingHour || 6); }
+      case 'email': { const em = sd.email || { reportTo: [], mine: [] }; const n = (em.reportTo || []).length + (em.mine || []).length; return n + ' address' + (n === 1 ? '' : 'es') + ' of yours' + (pr.emailFromMeOnly ? ' · only email involving you' : ''); }
+      case 'models': { const v = Object.values(sd.models || {}); const same = v.every(x => x === v[0]); return same && v[0] ? MODEL_LABEL[v[0]].split(' ·')[0] + ' everywhere' : 'Mixed'; }
+      case 'security': return devices ? devices.length + ' signed-in device' + (devices.length === 1 ? '' : 's') : 'Signed-in devices, lock this device';
+      case 'status': { const h = sd.health || { ok: true, issues: [] }; const bk = sd.backup || {}; return (h.ok ? 'All systems normal' : (h.issues || []).filter(i => !i.minor).length + ' issue(s)') + (bk.last ? ' · backup ' + fmtDate(bk.last) : ''); }
+      case 'display': return 'Text size ' + ({ '1': 'normal', '1.12': 'large', '1.25': 'extra large' }[store.get('textScale') || '1'] || 'normal');
+    }
+    return '';
+  }
+  function workSummary(ws) {
+    const K = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], N = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const on = K.filter(k => ws.days && ws.days[k] && ws.days[k].on);
+    if (!on.length) return 'No work days';
+    const d = ws.days[on[0]];
+    const short = (hm) => { const [h, m] = String(hm || '').split(':').map(Number); return isNaN(h) ? '' : (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : ''); };
+    const contiguous = on.length > 2 && K.indexOf(on[on.length - 1]) - K.indexOf(on[0]) === on.length - 1;
+    return (contiguous ? N[K.indexOf(on[0])] + '–' + N[K.indexOf(on[on.length - 1])] : on.map(k => N[K.indexOf(k)]).join(', ')) + ' ' + short(d.start) + '–' + short(d.end);
+  }
+  function settingsPill(key) {
+    if (key === 'status') { const h = settingsData.health || { ok: true }; return h.ok ? ['ALL GOOD', 'ok'] : ['ATTENTION', 'warn']; }
+    if (key === 'security') { const weak = (settingsData.health && settingsData.health.issues || []).some(i => /access code/i.test(i.message || '')); return weak ? ['CHECK', 'warn'] : null; }
+    if (key === 'spend') { const sp = settingsData.spend || {}; return sp.alertAt && sp.today >= sp.alertAt ? ['HIGH TODAY', 'warn'] : null; }
+    return null;
+  }
+
   function renderSettings(list) {
     const el = elx;
     if (settingsData === null) { skeleton(list); loadSettings(); return; }
     if (settingsData.error) { list.append(el('p', 'status err', settingsData.error)); return; }
+    if (scrollToEmail) { scrollToEmail = false; settingsSection = 'email'; }
+
+    if (settingsSection && settingsSection !== 'search') {
+      const meta = SETTINGS_SECTIONS.find(x => x[0] === settingsSection);
+      if (!meta) { settingsSection = null; return renderSettings(list); }
+      const crumb = el('div', 'set-crumb');
+      const back = el('button', 'ghost small', '‹ Settings'); back.type = 'button'; back.addEventListener('click', () => history.back());
+      crumb.append(back, el('span', 'set-crumb-title', meta[2]));
+      list.append(crumb);
+      settingsSectionCards(settingsSection).forEach(c => list.append(c));
+      return;
+    }
+
+    // Menu + search
+    const sw = el('div', 'set-search');
+    const si = el('input'); si.type = 'search'; si.placeholder = 'Search settings…'; si.value = settingsQuery; si.setAttribute('aria-label', 'Search settings');
+    sw.append(si); list.append(sw);
+    const results = el('div', 'set-results');
+    const menu = el('section', 'card set-menu');
+    SETTINGS_SECTIONS.forEach(([key, ico, label]) => {
+      const b = el('button', 'set-menu-row'); b.type = 'button';
+      b.addEventListener('click', () => openSettings(key));
+      b.append(el('span', 'set-ico', ico));
+      const mid = el('span', 'set-mid'); mid.append(el('span', 'set-mlabel', label), el('span', 'set-msub', settingsSummary(key)));
+      b.append(mid);
+      const pill = settingsPill(key); if (pill) b.append(el('span', 'set-pill ' + pill[1], pill[0]));
+      b.append(svgEl('chevron', 15));
+      menu.append(b);
+    });
+    list.append(menu, results);
+    const runSearch = () => {
+      settingsQuery = si.value;
+      const q = si.value.trim().toLowerCase();
+      results.innerHTML = '';
+      menu.hidden = !!q;
+      if (!q) return;
+      let hits = 0;
+      SETTINGS_SECTIONS.forEach(([key, ico, label, desc]) => {
+        if (key === 'email' || key === 'security') {
+          // these load data from the server: match on their description only
+          if ((label + ' ' + desc).toLowerCase().indexOf(q) < 0) return;
+        }
+        const cards = settingsSectionCards(key, true);
+        const sectionMatch = (label + ' ' + desc).toLowerCase().indexOf(q) >= 0;
+        const keep = [];
+        cards.forEach(c => {
+          const titleMatch = c.querySelector('.b-title') && c.querySelector('.b-title').textContent.toLowerCase().indexOf(q) >= 0;
+          const rows = [...c.querySelectorAll('.set-row')];
+          let any = false;
+          rows.forEach(r => { const m = r.textContent.toLowerCase().indexOf(q) >= 0; r.hidden = !(m || titleMatch); any = any || m; });
+          if (titleMatch || any) keep.push(c);
+        });
+        if (!keep.length && !sectionMatch) return;
+        hits++;
+        const h = el('button', 'set-res-head'); h.type = 'button'; h.append(el('span', '', ico + '  ' + label), el('span', 'linkish', 'Open →'));
+        h.addEventListener('click', () => { settingsQuery = ''; openSettings(key); });
+        results.append(h);
+        keep.forEach(c => results.append(c));
+      });
+      if (!hits) results.append(el('p', 'muted', 'No settings match "' + si.value.trim() + '".'));
+    };
+    si.addEventListener('input', runSearch);
+    if (settingsQuery) runSearch();
+  }
+
+  function settingsSectionCards(key, forSearch) {
+    const el = elx;
+    const out = [];
+    const list = { append: (c) => out.push(c) };
     const u = settingsData.usage;
     const groupCost = {};
     u.bySource.forEach(s => { groupCost[s.group] = (groupCost[s.group] || 0) + s.cost; });
-
+    if (key === 'spend') {
     // Usage & cost
     const c = el('section', 'card usage');
     c.append(el('h3', 'b-title', 'Usage & cost · ' + new Date(u.month + '-15').toLocaleDateString(undefined, { month: 'long', year: 'numeric' })));
@@ -2081,6 +2374,15 @@
     c.append(settingRow('Unusual spend alert', spSel, spHint));
     list.append(c);
 
+    // Cost savers
+    const cs = el('section', 'card');
+    cs.append(el('h3', 'b-title', 'Cost savers'));
+    const tog = el('input'); tog.type = 'checkbox'; tog.checked = !!settingsData.prefs.skipPromotions;
+    tog.addEventListener('change', () => saveSettings({ prefs: { skipPromotions: tog.checked } }, tog.checked ? 'Promotions & Social emails will be skipped.' : 'All inbox emails will be processed.'));
+    cs.append(settingRow('Skip Gmail Promotions & Social', tog, 'Wilma ignores emails Gmail files under those tabs. Forwarded emails are usually in Primary, but check nothing important lands in Promotions first.'));
+    list.append(cs);
+
+    } else if (key === 'models') {
     // Models per feature
     const m = el('section', 'card');
     m.append(el('h3', 'b-title', 'AI model by feature'));
@@ -2097,18 +2399,10 @@
     });
     list.append(m);
 
-    // Cost savers
-    const cs = el('section', 'card');
-    cs.append(el('h3', 'b-title', 'Cost savers'));
-    const tog = el('input'); tog.type = 'checkbox'; tog.checked = !!settingsData.prefs.skipPromotions;
-    tog.addEventListener('change', () => saveSettings({ prefs: { skipPromotions: tog.checked } }, tog.checked ? 'Promotions & Social emails will be skipped.' : 'All inbox emails will be processed.'));
-    cs.append(settingRow('Skip Gmail Promotions & Social', tog, 'Wilma ignores emails Gmail files under those tabs. Forwarded emails are usually in Primary, but check nothing important lands in Promotions first.'));
-    list.append(cs);
-
-    list.append(workScheduleCard());
-    list.append(automationsCard());
-    list.append(emailCard());
-
+    } else if (key === 'alerts') {
+      list.append(automationsCard());
+    } else if (key === 'schedule') {
+      list.append(workScheduleCard());
     // Schedule & notifications
     const sc = el('section', 'card');
     sc.append(el('h3', 'b-title', 'Schedule & notifications'));
@@ -2131,13 +2425,14 @@
     const tsug = el('input'); tsug.type = 'checkbox'; tsug.checked = pr.textSuggestions !== false;
     tsug.addEventListener('change', () => saveSettings({ prefs: { textSuggestions: tsug.checked } }, tsug.checked ? 'Text suggestions on.' : 'Text suggestions off.'));
     sc.append(settingRow('Suggest texts to send', tsug, 'Birthday wishes, thank-yous, check-ins… drafted and sent to you as a notification at the right time.'));
-    const ts = el('select');
-    [['1', 'Normal'], ['1.12', 'Large'], ['1.25', 'Extra large']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; ts.append(o); });
-    ts.value = store.get('textScale') || '1';
-    ts.addEventListener('change', () => { store.set('textScale', ts.value); applyTextSize(ts.value); showStatus('Text size: ' + ts.options[ts.selectedIndex].text + '.'); });
-    sc.append(settingRow('Text size', ts, 'This device only.'));
     list.append(sc);
 
+    } else if (key === 'email') {
+      if (!forSearch) list.append(emailCard());
+    } else if (key === 'security') {
+      if (!forSearch) list.append(devicesCard());
+    } else if (key === 'status') {
+      if (!forSearch) list.append(activityCard());
     // Status & account
     const st = el('section', 'card');
     st.append(el('h3', 'b-title', 'System status'));
@@ -2167,9 +2462,19 @@
     if (bk.url) { const a = el('a', 'ghost-link', 'Open'); a.href = bk.url; a.target = '_blank'; a.rel = 'noopener'; brow.append(a); }
     st.append(brow);
     st.append(el('p', 'muted set-hint', 'Skylight: Wilma checks she can still reach the calendar Skylight syncs from, but can\'t see inside Skylight itself. If events stop appearing on the frame while this says normal, open the Skylight app → Calendar → sync settings and re-select the calendar.'));
-    st.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
     list.append(st);
-    list.append(devicesCard());
+    } else if (key === 'display') {
+      const sc = el('section', 'card');
+      sc.append(el('h3', 'b-title', 'Display & help'));
+    const ts = el('select');
+    [['1', 'Normal'], ['1.12', 'Large'], ['1.25', 'Extra large']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; ts.append(o); });
+    ts.value = store.get('textScale') || '1';
+    ts.addEventListener('change', () => { store.set('textScale', ts.value); applyTextSize(ts.value); showStatus('Text size: ' + ts.options[ts.selectedIndex].text + '.'); });
+    sc.append(settingRow('Text size', ts, 'This device only.'));
+      sc.append(settingRow('Help & tips', button('Open', () => go('help'), 'ghost small')));
+      list.append(sc);
+    }
+    return out;
   }
 
   // ---------- Automatic tasks & alerts ----------
@@ -3191,6 +3496,27 @@
     return form;
   }
 
+  const expandedTrips = new Set();   // trip ids opened (or '!id' closed) on this visit
+  const segKey = (sg) => (sg.startDate || '') + 'T' + (sg.startTime || (sg.type === 'hotel' ? '23:59' : '00:00'));
+  const sortedSegments = (t) => (t.segments || []).slice().sort((a, b) => segKey(a) < segKey(b) ? -1 : segKey(a) > segKey(b) ? 1 : 0);
+  function tripSummary(t, isPast) {
+    const segs = sortedSegments(t);
+    const bits = [];
+    const fl = segs.find(s => s.type === 'flight' || s.type === 'train');
+    if (fl) bits.push((fl.type === 'train' ? '🚆 ' : '✈️ ') + fmtDate(fl.startDate).replace(/,.*$/, '') + (fl.startTime ? ' ' + fmtTime(fl.startTime) : '') + (fl.number ? ' ' + fl.number : ''));
+    const ho = segs.find(s => s.type === 'hotel');
+    if (ho) bits.push('🏨 ' + (ho.provider || ho.title.replace(/^Check in:\s*/, '')));
+    const car = segs.find(s => s.type === 'car');
+    if (car) bits.push('🚗 ' + (car.provider || 'Rental car'));
+    if (!isPast) {
+      if (t.parking) bits.push('🅿️ ' + t.parking);
+      else if (t.ground === 'rideshare') bits.push('🚕 Uber/Lyft');
+      else if (t.ground === 'dropoff') bits.push('🚗 Drop-off');
+      else if (t.ground === 'parking') bits.push('🅿️ Parking');
+      else if (fl) bits.push('Park or ride?');
+    }
+    return bits.join(' · ') || (segs.length + ' booking' + (segs.length === 1 ? '' : 's'));
+  }
   function tripCard(t, isPast) {
     const card = mk('section', 'card trip');
     const head = mk('div', 'trip-head');
@@ -3210,6 +3536,19 @@
       try { await api('tripDelete', { id: t.id }); trips = trips.filter(x => x.id !== t.id); render(); showStatus('Trip deleted.'); } catch (err) { showStatus(err.message, true); }
     }, 'ghost small'));
     head.append(title, tools); card.append(head);
+    // Collapsed by default: a one-line summary; tap to see everything (underway trips start open)
+    const open = expandedTrips.has(t.id) || (!expandedTrips.has('!' + t.id) && !isPast && days <= 0) || (focusParkTrip && focusParkTrip.id === t.id);
+    const toggle = () => { if (open) { expandedTrips.delete(t.id); expandedTrips.add('!' + t.id); } else { expandedTrips.add(t.id); expandedTrips.delete('!' + t.id); } render(); };
+    title.classList.add('trip-toggle'); title.setAttribute('role', 'button'); title.tabIndex = 0; title.setAttribute('aria-expanded', String(open));
+    title.addEventListener('click', toggle);
+    title.addEventListener('keydown', (e) => { if (e.key === 'Enter') toggle(); });
+    if (!open) {
+      card.classList.add('collapsed');
+      const sum = mk('button', 'trip-summary'); sum.type = 'button'; sum.addEventListener('click', toggle);
+      sum.append(mk('span', '', tripSummary(t, isPast)), mk('span', 'linkish', 'Details ▾'));
+      card.append(sum);
+      return card;
+    }
     if (!isPast) {
       const pw = mk('label', 'trip-purpose');
       pw.append(document.createTextNode('Purpose '));
@@ -3225,8 +3564,8 @@
       card.append(destinationRow(t));
     }
 
-    // Bookings
-    t.segments.forEach(sg => {
+    // Bookings, in time order (a hotel with no time sorts after the same day's flight)
+    sortedSegments(t).forEach(sg => {
       const row = mk('div', 'seg');
       const si = mk('div', 'seg-icon'); si.append(svgEl(SEG_ICON[sg.type] || 'pin', 20)); row.append(si);
       const body = mk('div', 'seg-body');
@@ -3386,8 +3725,10 @@
   function syncFromHash() {
     const h = location.hash.replace('#', '');
     const pm = h.match(/^person\/(.+)$/);
+    const sm = h.match(/^settings\/(\w+)$/);
     if (pm) { tab = 'people'; personOpen = decodeURIComponent(pm[1]); }
-    else { personOpen = null; tab = VIEWS[h] ? h : 'home'; }
+    else if (sm) { personOpen = null; tab = 'settings'; settingsSection = sm[1]; }
+    else { personOpen = null; tab = VIEWS[h] ? h : 'home'; if (tab === 'settings') settingsSection = null; }
     $('#status').hidden = true;
     render();
     window.scrollTo(0, 0);
@@ -3437,7 +3778,7 @@
     const f = form.elements;
     try {
       const data = await api('add', {
-        title: f.title.value, details: f.details.value, due: f.due.value,
+        title: f.title.value, details: f.details.value, due: f.due.value, dueTime: f.dueTime.value, remind: f.remind.value,
         category: f.category.value, priority: f.priority.value, waitingOn: f.waitingOn.value,
         repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked, source: manualSource || undefined
       });
@@ -3447,7 +3788,7 @@
       render(); showStatus('Added.');
     } catch (err) {
       if (isNetErr(err)) {
-        const params = { title: f.title.value, details: f.details.value, due: f.due.value, category: f.category.value, priority: f.priority.value,
+        const params = { title: f.title.value, details: f.details.value, due: f.due.value || (f.dueTime.value ? today : ''), dueTime: f.dueTime.value, remind: f.remind.value, category: f.category.value, priority: f.priority.value,
           waitingOn: f.waitingOn.value, repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked, source: manualSource || undefined };
         enqueue('add', params);
         tasks.push(Object.assign({ id: 'offline-' + Date.now(), status: params.waitingOn ? 'waiting' : 'open', source: 'added offline' }, params));

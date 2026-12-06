@@ -290,6 +290,7 @@ function saveSettings_(p) {
 // ---------------------------------------------------------------------------
 
 const AUTOMATIONS = [
+  { key: 'taskTimeAlerts',   group: 'Tasks', label: 'Timed task reminders', hint: 'A notification at a task\'s time (or the heads-up you chose)' },
   { key: 'travelCalendar',   group: 'Travel', label: 'Add bookings to the calendar', hint: 'Flights, hotel check-ins, car pick-ups' },
   { key: 'travelCheckin',    group: 'Travel', label: 'Check-in reminder', hint: 'Notification 24 hours before each flight' },
   { key: 'travelLeave',      group: 'Travel', label: 'Time-to-leave alert', hint: 'When to head to the airport or station' },

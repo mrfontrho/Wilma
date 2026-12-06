@@ -87,6 +87,13 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+
+- **Design review changes:**
+  - **Home:** quick-action chips, weather in the greeting, a **Now card** (`nowPick`) and a **day timeline** (`dayTimeline`: tasks, events, trip segments, wind-down, birthdays). An icon grid replaces the long list. Kind colours are shared via `.k-*` classes (`--blue`, `--pink` added).
+  - **Settings:** an 8-section menu with live summaries and search. Each section has its own hash (`#settings/<key>`, `settingsSectionCards`), so devices and recent emails load only when opened. Checkboxes in settings rows are now switches, and selects are restyled.
+  - **Trips:** bookings sort chronologically (`segKey`: an untimed hotel goes after the same day's flight). Trip cards are collapsed to a summary line (flight · hotel · car · parking or ride) except while a trip is underway.
+  - **What Wilma did:** `activitySummary_` (Log + Outbox, last 7 days) is shown on the Week screen and in Settings → System status, plus a line in the weekly email.
+  - **Efficiency:** `checkReminders` reads events via `reminderEvents_`, a 10-minute CacheService copy that Wilma's own calendar writes clear through `calendarChanged_`. The one-time fix-ups in `processInbox` are skipped once all their flags are set (`ONE_TIME_FIXES_DONE`). **When adding a new one-time fix, add its flag to that list.**
 - **One parking/ride task + choice (backend version 42):** `travelPrep_` creates a single ground task per trip (return details folded in; older separate ride-home tasks are deleted and marked merged). Completing it on the board asks parking / Uber-Lyft / dropoff / other (`tripGround`, Trips column `ground`; list/home return `groundTasks`). Parking prompts and the spot reminder follow it; rideshare gets a ride-home push 15 min before landing (`rideHome` switch); saving a spot sets ground=parking.
 - **Parking prompts timed to the trip (backend version 41):** outbound leg: "Parked at the airport?" at departure − (airport lead − 30 min) when no spot is saved (not when TRAVEL_GROUND is rideshare), opening `?tab=trips&park=<id>` with the box focused; return leg: spot reminder at (arrival + 20 min) − 60 min. Automation switches `parkingPrompt`, `parkingReturn`.
 - **Where I parked (backend version 40):** Trips columns `parking`, `parkedAt`; `setTripParking_` (current trip = underway or starting within 2 days); Ask tool `save_parking_spot`; push at the return leg's arrival time; trip card block and home trip tile show it.

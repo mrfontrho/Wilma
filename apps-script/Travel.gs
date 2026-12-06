@@ -577,6 +577,7 @@ function segmentEventTitle_(segment) {
 }
 
 function addSegmentEvent_(segment, tripName, sourceRef) {
+  calendarChanged_();
   const sStart = segment.startDate, type = segment.type;
   if (type === 'flight' || type === 'train') {
     addCalendarEvent_({ title: segmentEventTitle_(segment), date: sStart, startTime: segment.startTime,
@@ -596,6 +597,7 @@ function addSegmentEvent_(segment, tripName, sourceRef) {
 
 /** Removes Wilma's calendar entry for a booking (matched by title, within a day of its date). */
 function removeSegmentEvent_(segment) {
+  calendarChanged_();
   const title = segmentEventTitle_(segment);
   if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(segment.startDate || '')) return;
   const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));

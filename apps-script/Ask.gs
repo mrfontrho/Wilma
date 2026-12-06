@@ -14,6 +14,8 @@ function askTools_() { return [
         title: { type: 'string', description: 'Short imperative title.' },
         details: { type: 'string' },
         due: { type: 'string', description: 'YYYY-MM-DD, or omit.' },
+        dueTime: { type: 'string', description: 'HH:MM 24-hour when tied to a clock time ("call parents at 3pm" -> "15:00"). Wilma pushes a reminder at that time. Omit otherwise.' },
+        remind: { type: 'integer', enum: [0, 5, 10, 15, 30, 60, 120], description: 'Minutes before dueTime to send the reminder; default 0 (at the time). Only if the user asks for an earlier heads-up.' },
         category: { type: 'string', enum: CATEGORIES },
         priority: { type: 'string', enum: ['high', 'normal', 'low'] },
         focus: { type: 'boolean', description: 'Put on today\'s focus list.' },
@@ -33,6 +35,8 @@ function askTools_() { return [
       properties: {
         id: { type: 'string' },
         title: { type: 'string' }, details: { type: 'string' }, due: { type: 'string' },
+        dueTime: { type: 'string', description: 'HH:MM 24-hour, or "" to remove the time.' },
+        remind: { type: 'integer', enum: [0, 5, 10, 15, 30, 60, 120], description: 'Minutes before dueTime to remind.' },
         category: { type: 'string', enum: CATEGORIES }, priority: { type: 'string', enum: ['high', 'normal', 'low'] },
         focus: { type: 'boolean' }, needsDecision: { type: 'boolean' },
         snoozeUntil: { type: 'string' }, waitingOn: { type: 'string' },
@@ -283,7 +287,7 @@ function askSystem_() {
 function askContext_() {
   const now = new Date();
   const tasks = readTasks_().filter(t => t.status !== 'done').slice(0, 150).map(t => ({
-    id: t.id, title: t.title, due: t.due, status: t.status, focus: t.focus, priority: t.priority,
+    id: t.id, title: t.title, due: t.due, dueTime: t.dueTime || undefined, remind: t.dueTime ? t.remind : undefined, status: t.status, focus: t.focus, priority: t.priority,
     waitingOn: t.waitingOn, snoozeUntil: t.snoozeUntil, repeat: t.repeat, category: t.category
   }));
   return [

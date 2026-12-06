@@ -307,12 +307,53 @@ function inQuietHours_() {
 // Event reminders — runs every 5 minutes
 // ---------------------------------------------------------------------------
 
+/**
+ * Timed tasks ("Call parents at 3pm"): a push at the task's time, or the chosen number of minutes before.
+ * Runs with checkReminders every 5 minutes, so it lands within a few minutes of the time. A reminder more than
+ * 30 minutes late (e.g. Wilma was down) is skipped rather than sent stale. Keyed by date + time + lead, so
+ * moving a task to a new time reminds again.
+ */
+function taskReminders_(reminded) {
+  if (!auto_('taskTimeAlerts')) return;
+  const now = Date.now(), today = today_();
+  readTasks_().forEach(t => {
+    if (t.status === 'done' || !t.due || !t.dueTime) return;
+    if (t.snoozeUntil && t.snoozeUntil > today) return;
+    const lead = remindMins_(t.remind);
+    const at = new Date(t.due + 'T' + t.dueTime + ':00');
+    const when = at.getTime() - lead * 60000;
+    if (isNaN(when) || now < when || now > when + 30 * 60000) return;
+    const key = 'task|' + t.id + '|' + t.due + 'T' + t.dueTime + '|' + lead;
+    if (reminded[key]) return;
+    reminded[key] = now;
+    const timeTxt = fmt_(at, 'h:mm a');
+    const mins = Math.round((at.getTime() - now) / 60000);
+    notify_('⏰ ' + t.title, (mins > 1 ? 'At ' + timeTxt + ' · in ' + mins + ' min' : 'Now · ' + timeTxt) + (t.details ? ' · ' + String(t.details).slice(0, 80) : ''),
+      { url: './?tab=today', tag: 'task-' + t.id });
+  });
+}
+
+/**
+ * Today's and tomorrow's events for the 5-minute reminder check, cached for 10 minutes so most runs skip the
+ * Calendar call. Wilma's own calendar changes clear the cache (calendarChanged_); an event added elsewhere is
+ * seen within 10 minutes, well inside the reminder lead time.
+ */
+function reminderEvents_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('REMINDER_EVENTS');
+  if (hit) { try { return JSON.parse(hit); } catch (e) { /* refetch */ } }
+  const evs = upcomingEvents_(2).filter(e => !e.allDay).map(e => ({ id: e.id, title: e.title, start: e.start, time: e.time, location: e.location, allDay: false }));
+  try { cache.put('REMINDER_EVENTS', JSON.stringify(evs), 600); } catch (e) { /* too big: no cache */ }
+  return evs;
+}
+function calendarChanged_() { try { CacheService.getScriptCache().remove('REMINDER_EVENTS'); } catch (e) { /* ignore */ } }
+
 function checkReminders_() {
   const lead = Number(prop_('REMINDER_MINUTES', '15'));
   const props = scriptProps_();
   const reminded = JSON.parse(props.getProperty('REMINDED_EVENTS') || '{}');
   const now = Date.now();
-  upcomingEvents_(1).forEach(e => {
+  reminderEvents_().forEach(e => {
     if (e.allDay) return;
     const start = new Date(e.start).getTime();
     const mins = (start - now) / 60000;
@@ -321,6 +362,7 @@ function checkReminders_() {
     reminded[key] = Date.now();
     notify_('⏰ ' + e.title, 'Starts at ' + e.time + (e.location ? ' · ' + e.location : ''), { url: './?tab=today', tag: 'event-' + e.id });
   });
+  try { taskReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Task reminders: ' + e.message); }
   try { travelReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Travel reminders: ' + e.message); }
   try { textReminders_(); } catch (e) { log_('wilma', 'error', '', 'Text reminders: ' + e.message); }
   const cutoff = now - 3 * 864e5;

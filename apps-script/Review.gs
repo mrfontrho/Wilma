@@ -81,6 +81,15 @@ function markTriaged_(taskId, choice) {
   dataSheet_('Reviews', REVIEW_COLUMNS).getRange(row, 3).setValue(JSON.stringify(rec));
 }
 
+/** One line for the weekly email: what Wilma did over the last 7 days. */
+function activityLine_() {
+  try {
+    const a = activitySummary_(7);
+    return '<p style="color:#7b97a8;font-size:13px">Last week Wilma read ' + a.emails + ' email' + (a.emails === 1 ? '' : 's') + ', added ' + a.tasksAdded + ' task' + (a.tasksAdded === 1 ? '' : 's') +
+      ' and ' + (a.events + a.bookings) + ' calendar entr' + (a.events + a.bookings === 1 ? 'y' : 'ies') + ', and sent ' + a.alerts + ' alert' + (a.alerts === 1 ? '' : 's') + '.</p>';
+  } catch (e) { return ''; }
+}
+
 function sendWeeklyEmail_(rec) {
   const d = rec.data;
   const li = a => (a || []).map(x => '<li>' + String(x).replace(/</g, '&lt;') + '</li>').join('');
@@ -89,6 +98,7 @@ function sendWeeklyEmail_(rec) {
     '<p>' + String(d.overview).replace(/</g, '&lt;') + '</p>' +
     '<h3 style="color:#5fd8ff;font-size:12px;letter-spacing:3px">PRIORITIES</h3><ul>' + li(d.priorities) + '</ul>' +
     '<h3 style="color:#5fd8ff;font-size:12px;letter-spacing:3px">DAY BY DAY</h3><ul>' + li((d.days || []).map(x => x.label + ': ' + x.items.join(' · '))) + '</ul>' +
+    activityLine_() +
     '<p><a style="color:#5fd8ff" href="' + prop_('BOARD_URL', '') + '#week">Review and triage in Wilma →</a></p></div>';
   GmailApp.sendEmail(reportTo_(), '🗓️ Week Ahead — ' + fmt_(new Date(), 'MMM d'), d.overview, { htmlBody: html, name: 'Wilma' });
 }

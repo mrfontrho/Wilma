@@ -44,8 +44,21 @@ const PROCESSED_LABEL = 'wilma/processed';
 const TASK_COLUMNS = [
   'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'focus',
   'snoozeUntil', 'waitingOn', 'needsDecision', 'source', 'sourceRef',
-  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat'
+  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat', 'dueTime', 'remind'
 ];
+const REMIND_OPTIONS = [0, 5, 10, 15, 30, 60, 120]; // minutes before a timed task's time
+
+/** A clock time as HH:MM (24h), from "15:00", "3pm", "3:30 PM", "930"; '' if none or invalid. */
+function clockTime_(v) {
+  const m = String(v || '').trim().toLowerCase().replace(/\./g, '').match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/);
+  if (!m) return '';
+  let h = +m[1]; const min = m[2] ? +m[2] : 0, ap = m[3] ? m[3].charAt(0) : '';
+  if (!ap && !m[2]) return '';
+  if (ap) { if (h < 1 || h > 12) return ''; h = h % 12 + (ap === 'p' ? 12 : 0); }
+  return h < 24 && min < 60 ? ('0' + h).slice(-2) + ':' + ('0' + min).slice(-2) : '';
+}
+/** Minutes-before for a timed task's reminder (default: at the time). */
+function remindMins_(v) { const n = Number(v); return REMIND_OPTIONS.indexOf(n) >= 0 ? n : 0; }
 const REPEAT_OPTIONS = ['', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'yearly'];
 const LOG_COLUMNS = ['time', 'actor', 'action', 'taskId', 'note'];
 const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', 'car', 'pets', 'travel', 'errands', 'learning', 'other'];
@@ -244,8 +257,15 @@ function addTask_(t, actor) {
     updatedAt: nowIso_(),
     completedAt: '',
     fingerprint: fp,
-    repeat: REPEAT_OPTIONS.indexOf(t.repeat) > 0 ? t.repeat : ''
+    repeat: REPEAT_OPTIONS.indexOf(t.repeat) > 0 ? t.repeat : '',
+    dueTime: clockTime_(t.dueTime),
+    remind: ''
   };
+  if (task.dueTime) {
+    task.remind = remindMins_(t.remind);
+    // a time with no date means the next time that clock time comes round (today, or tomorrow if it has passed)
+    if (!task.due) task.due = fmt_(new Date()) + 'T' + task.dueTime > fmt_(new Date(), "yyyy-MM-dd'T'HH:mm") ? today_() : fmt_(new Date(Date.now() + 864e5));
+  }
   if (task.repeat && !task.due) task.due = today_();
   writeTask_(task);
   log_(actor || 'wilma', 'create', task.id, task.title);
@@ -281,7 +301,7 @@ function nextDue_(due, repeat) {
 function openTaskSummary_() {
   return readTasks_()
     .filter(t => t.status !== 'done')
-    .map(t => `- ${t.title}${t.due ? ' (due ' + t.due + ')' : ''}${t.status === 'waiting' ? ' [waiting on ' + (t.waitingOn || '?') + ']' : ''}`)
+    .map(t => `- ${t.title}${t.due ? ' (due ' + t.due + (t.dueTime ? ' at ' + t.dueTime : '') + ')' : ''}${t.status === 'waiting' ? ' [waiting on ' + (t.waitingOn || '?') + ']' : ''}`)
     .join('\n') || '(none)';
 }
 
@@ -337,11 +357,12 @@ function callClaudeRaw_(req, source) {
 const TASK_ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'details', 'due', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat'],
+  required: ['title', 'details', 'due', 'dueTime', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat'],
   properties: {
     title: { type: 'string', description: 'Short imperative, e.g. "Send Q1 budget to Dana"' },
     details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act.' },
     due: { type: 'string', description: 'YYYY-MM-DD or empty string if none.' },
+    dueTime: { type: 'string', description: 'HH:MM (24-hour) when the task is tied to a specific clock time, e.g. "call the school at 3pm" -> "15:00"; Wilma sends a reminder then. Otherwise empty.' },
     category: { type: 'string', enum: CATEGORIES },
     priority: { type: 'string', enum: ['high', 'normal', 'low'] },
     needsDecision: { type: 'boolean', description: 'True if the user must choose or approve something, not just do it.' },
@@ -424,9 +445,15 @@ function processInbox() {
   try { ensureTriggers_(); } catch (e) { /* not fatal */ }
   runJob_('processInbox', processInbox_);
   try { textScan_(); } catch (e) { log_('wilma', 'error', '', 'Text suggestions: ' + e.message); }
-  try { ensurePeopleMigrated_(); ensurePeopleMigrated2_(); } catch (e) { log_('wilma', 'error', '', 'People profiles: ' + e.message); }
-  try { backfillTravelPrep_(); upcomingTrips_().forEach(t => travelPrep_(t)); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
-  try { repairAllDayEvents_(); } catch (e) { log_('wilma', 'error', '', 'Calendar date repair: ' + e.message); }
+  // One-time fix-ups: skipped entirely once every one of them has run (ONE_TIME_FIXES_DONE)
+  if (prop_('ONE_TIME_FIXES_DONE') !== '1') {
+    try { ensurePeopleMigrated_(); ensurePeopleMigrated2_(); } catch (e) { log_('wilma', 'error', '', 'People profiles: ' + e.message); }
+    try { backfillTravelPrep_(); } catch (e) { log_('wilma', 'error', '', 'Trip prep backfill: ' + e.message); }
+    try { repairAllDayEvents_(); } catch (e) { log_('wilma', 'error', '', 'Calendar date repair: ' + e.message); }
+    const flags = ['PEOPLE_MIGRATION_1', 'PEOPLE_MIGRATION_2', 'TRAVEL_PREP_1', 'ALLDAY_FIX_2', 'MEMORY_DATE_FIX_1', 'PHONE_FORMAT_2'];
+    if (flags.every(k => prop_(k))) scriptProps_().setProperty('ONE_TIME_FIXES_DONE', '1');
+  }
+  try { upcomingTrips_().forEach(t => travelPrep_(t)); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
   try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
 }
 
@@ -655,6 +682,7 @@ function calDay_(cal, ymd) { const p = String(ymd).slice(0, 10).split('-').map(N
 function allDayYmd_(cal, e) { return fmt_(e.getAllDayStartDate ? e.getAllDayStartDate() : e.getStartTime()); }
 
 function addCalendarEvent_(ev, subject, ref) {
+  calendarChanged_();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date)) return;
   const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));
   const [y, m, d] = ev.date.split('-').map(Number);
@@ -763,6 +791,7 @@ function findEvent_(id, startIso) {
 }
 
 function addEvent_(p) {
+  calendarChanged_();
   const title = String(p.title || '').trim().slice(0, 200);
   if (!title) throw new Error('Please enter a title');
   const t = eventTimes_(p);
@@ -774,6 +803,7 @@ function addEvent_(p) {
 }
 
 function updateEvent_(p) {
+  calendarChanged_();
   const ev = findEvent_(p.id, p.start);
   const title = String(p.title || '').trim().slice(0, 200);
   if (!title) throw new Error('Please enter a title');
@@ -786,6 +816,7 @@ function updateEvent_(p) {
 }
 
 function deleteEvent_(p) {
+  calendarChanged_();
   const ev = findEvent_(p.id, p.start);
   const title = ev.getTitle();
   ev.deleteEvent();
@@ -842,7 +873,7 @@ function scanCalendar_() {
 
 function taskForPrompt_(t) {
   return {
-    title: t.title, due: t.due, priority: t.priority, status: t.status, focus: t.focus,
+    title: t.title, due: t.due, time: t.dueTime || undefined, priority: t.priority, status: t.status, focus: t.focus,
     waitingOn: t.waitingOn, needsDecision: t.needsDecision, category: t.category,
     snoozedUntil: t.snoozeUntil, details: String(t.details || '').slice(0, 300)
   };
@@ -1131,6 +1162,8 @@ function handle_(p) {
       }
       case 'linkMemory':
         linkMemory_(p.id, p.personId); return json_({ ok: true });
+      case 'activity':
+        return json_({ ok: true, activity: activitySummary_(Math.min(Math.max(Number(p.days) || 7, 1), 31)) });
       case 'inboxActivity':
         return json_({ ok: true, items: inboxActivity_() });
       case 'emailReprocess':
@@ -1326,6 +1359,7 @@ function mutate_(p) {
         due: p.due || '', category: p.category || 'other', priority: p.priority || 'normal',
         focus: bool_(p.focus), needsDecision: bool_(p.needsDecision),
         waitingOn: String(p.waitingOn || '').slice(0, 100), repeat: p.repeat || '',
+        dueTime: p.dueTime || '', remind: p.remind,
         source: ['Ask Wilma', 'maintenance'].indexOf(p.source) >= 0 ? p.source : 'added on board'
       }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
@@ -1356,7 +1390,8 @@ function mutate_(p) {
           next = addTask_({
             title: task.title, details: task.details, due: nextDue_(task.due, task.repeat),
             category: task.category, priority: task.priority, needsDecision: task.needsDecision,
-            repeat: task.repeat, source: task.source, sourceRef: task.sourceRef
+            repeat: task.repeat, source: task.source, sourceRef: task.sourceRef,
+            dueTime: task.dueTime, remind: task.remind
           }, 'wilma');
         }
         break;
@@ -1368,6 +1403,13 @@ function mutate_(p) {
         ['title', 'details', 'due', 'category', 'priority', 'snoozeUntil', 'waitingOn'].forEach(k => {
           if (p[k] !== undefined) task[k] = String(p[k]).slice(0, k === 'details' ? 2000 : 200);
         });
+        if (p.dueTime !== undefined) {
+          task.dueTime = clockTime_(p.dueTime);
+          if (task.dueTime && !task.due) task.due = today_();
+          if (!task.dueTime) task.remind = '';
+          else if (task.remind === '' && p.remind === undefined) task.remind = 0;
+        }
+        if (p.remind !== undefined && task.dueTime) task.remind = remindMins_(p.remind);
         if (p.focus !== undefined) task.focus = bool_(p.focus);
         if (p.needsDecision !== undefined) task.needsDecision = bool_(p.needsDecision);
         if (p.status === 'waiting' || p.status === 'open') task.status = p.status;
@@ -1395,6 +1437,46 @@ function mutate_(p) {
 
 function testClaude() {
   Logger.log(callClaude_('Reply briefly.', [{ type: 'text', text: 'Introduce yourself as Wilma in one sentence.' }], null, 2000, 'test'));
+}
+
+/**
+ * "What Wilma did" over the last N days, from the Log tab and the push Outbox: emails read, tasks and calendar
+ * entries she added on her own, alerts sent, briefings, problems. Cheap: two range reads, no Claude.
+ */
+function activitySummary_(days) {
+  days = days || 7;
+  const since = new Date(Date.now() - days * 864e5).toISOString();
+  const out = { days: days, emails: 0, skipped: 0, tasksAdded: 0, tasksDone: 0, events: 0, bookings: 0, alerts: 0, briefings: 0, errors: 0, asks: 0, added: [] };
+  const sh = dataSS_().getSheetByName('Log');
+  if (sh && sh.getLastRow() > 1) {
+    const n = Math.min(3000, sh.getLastRow() - 1);
+    const rows = sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getValues();
+    rows.forEach(r => {
+      const at = r[0] instanceof Date ? r[0].toISOString() : String(r[0]);
+      if (at < since) return;
+      const actor = String(r[1]), action = String(r[2]);
+      if (action === 'email') out.emails++;
+      else if (action === 'ignored' || action === 'skipped') out.skipped++;
+      else if (action === 'create' && actor === 'wilma') { out.tasksAdded++; if (out.added.length < 6) out.added.push(String(r[4]).slice(0, 80)); }
+      else if (action === 'complete') out.tasksDone++;
+      else if (action === 'calendar') out.events++;
+      else if (action === 'travel') out.bookings++;
+      else if (action === 'briefing' || action === 'evening' || action === 'review') out.briefings++;
+      else if (action === 'error') out.errors++;
+      else if (action === 'ask') out.asks++;
+    });
+  }
+  const ob = dataSS_().getSheetByName('Outbox');
+  if (ob && ob.getLastRow() > 1) {
+    const n = Math.min(3000, ob.getLastRow() - 1);
+    const seen = {};
+    ob.getRange(ob.getLastRow() - n + 1, 1, n, OUTBOX_COLUMNS.length).getValues().forEach(r => {
+      const at = r[6] instanceof Date ? r[6].toISOString() : String(r[6]);
+      if (at >= since) seen[String(r[2]) + '|' + at.slice(0, 16)] = 1;   // one alert per title+minute, however many devices
+    });
+    out.alerts = Object.keys(seen).length;
+  }
+  return out;
 }
 
 /** The last emails Wilma handled and what came of each (from the Log tab), newest first. */
