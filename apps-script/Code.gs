@@ -464,6 +464,7 @@ function processInbox_() {
       try {
         fresh.forEach(m => processThread_(thread, m));
         thread.addLabel(label);
+        try { thread.markRead(); } catch (e) { /* not fatal */ }   // handled: shows as read in Wilma's Gmail (failed ones stay unread)
         seen[id] = lastId; delete fails[lastId];
       } catch (e) {
         fails[lastId] = (fails[lastId] || 0) + 1;
