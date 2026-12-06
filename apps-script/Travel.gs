@@ -5,7 +5,7 @@
  * packing list uses typical weather for the destination and season.
  */
 
-const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose'];
+const TRIP_COLUMNS = ['id', 'name', 'destination', 'startDate', 'endDate', 'packing', 'createdAt', 'updatedAt', 'purpose', 'prep'];
 const SEGMENT_COLUMNS = ['id', 'tripId', 'type', 'title', 'provider', 'number', 'confirmation', 'startDate', 'startTime',
   'endDate', 'endTime', 'from', 'to', 'address', 'details', 'sourceRef', 'createdAt'];
 const SEGMENT_TYPES = ['flight', 'hotel', 'car', 'train', 'other'];
@@ -45,6 +45,7 @@ function readTrips_() {
   const trips = rows_(tripsSheet_()).map(t => {
     t.startDate = cleanDate_(t.startDate); t.endDate = cleanDate_(t.endDate);
     try { t.packing = t.packing ? JSON.parse(t.packing) : null; } catch (e) { t.packing = null; }
+    try { t.prep = t.prep ? JSON.parse(t.prep) : {}; } catch (e) { t.prep = {}; }
     return t;
   });
   const segs = rows_(segmentsSheet_()).map(s => {
@@ -98,13 +99,27 @@ function addTravelSegment_(seg, sourceRef) {
     for (const s of t.segments) {
       const sameConf = seg.confirmation && s.confirmation === seg.confirmation && s.type === type && s.startDate === seg.startDate;
       const sameTitle = String(s.title).toLowerCase() === String(seg.title || '').toLowerCase() && s.startDate === seg.startDate;
-      if (sameConf || sameTitle) return { trip: t, segment: s, duplicate: true };
+      if (sameConf || sameTitle) { try { travelPrep_(t); } catch (e) { /* not fatal */ } return { trip: t, segment: s, duplicate: true }; }
     }
   }
 
   const sStart = seg.startDate, sEnd = seg.endDate || seg.startDate;
   const pad = (d, n) => fmt_(new Date(new Date(d + 'T12:00:00').getTime() + n * 864e5));
-  let trip = trips.find(t => t.endDate >= pad(sStart, -2) && t.startDate <= pad(sEnd, 2) && t.endDate >= today_());
+  const live = trips.filter(t => (t.endDate || t.startDate) >= pad(today_(), -1));
+  const code = String(seg.confirmation || '').trim().toUpperCase();
+  const norm = (v) => String(v || '').trim().toUpperCase();
+  // 1. same booking reference as a saved booking (one itinerary, several legs)
+  let trip = code ? live.find(t => t.segments.some(s => norm(s.confirmation) === code)) : null;
+  // 2. the return leg: goes back to where the trip started, within 45 days
+  if (!trip && (type === 'flight' || type === 'train') && seg.from && seg.to) {
+    trip = live.find(t => {
+      const legs = t.segments.filter(s => s.type === 'flight' || s.type === 'train').sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
+      return legs.length && norm(legs[0].from) === norm(seg.to) && legs.some(s => norm(s.to) === norm(seg.from)) &&
+        sStart >= legs[0].startDate && daysUntil_(legs[0].startDate, sStart) <= 45;
+    }) || null;
+  }
+  // 3. a hotel / car / leg during (or within 2 days of) a trip
+  if (!trip) trip = live.find(t => t.endDate >= pad(sStart, -2) && t.startDate <= pad(sEnd, 2));
   const tSheet = tripsSheet_();
   if (!trip) {
     trip = { id: Utilities.getUuid().slice(0, 8), name: 'Trip', destination: '', startDate: sStart, endDate: sEnd,
@@ -119,10 +134,7 @@ function addTravelSegment_(seg, sourceRef) {
   };
   writeRow_(segmentsSheet_(), SEGMENT_COLUMNS, segment);
   refreshTrip_(trip, trip.segments.concat([segment]));
-  const packing = trip.packing;
-  trip.packing = packing ? JSON.stringify(packing) : '';
-  writeRow_(tSheet, TRIP_COLUMNS, trip);
-  trip.packing = packing;
+  saveTrip_(trip);
   log_('wilma', 'travel', segment.id, segment.title);
 
   // Calendar entry for the booking (deduplicated by addCalendarEvent_)
@@ -142,7 +154,86 @@ function addTravelSegment_(seg, sourceRef) {
         'Trip: ' + trip.name, sourceRef || '');
     }
   } catch (e) { /* calendar issues shouldn't lose the booking */ }
+  trip.segments = trip.segments.concat([segment]);
+  try { travelPrep_(trip); } catch (e) { log_('wilma', 'error', '', 'Trip prep tasks: ' + e.message); }
   return { trip: trip, segment: segment, duplicate: false };
+}
+
+function saveTrip_(trip) {
+  const row = Object.assign({}, trip);
+  row.packing = trip.packing ? JSON.stringify(trip.packing) : '';
+  row.prep = trip.prep && Object.keys(trip.prep).length ? JSON.stringify(trip.prep) : '';
+  delete row.segments;
+  writeRow_(tripsSheet_(), TRIP_COLUMNS, row);
+  if (!trip._row) trip._row = tripsSheet_().getLastRow();   // a new trip: later saves update this row
+}
+
+// ---------------------------------------------------------------------------
+// Prep tasks: getting to and from the airport / station, booked a day ahead
+// ---------------------------------------------------------------------------
+
+const GROUND_OPTIONS = ['either', 'rideshare', 'parking', 'none'];
+
+/**
+ * Creates the "book your ride / parking" tasks for a trip, once each (recorded in the trip's prep column, so a
+ * completed or deleted task isn't recreated). TRAVEL_GROUND: rideshare | parking | either (default) | none.
+ */
+function travelPrep_(trip) {
+  const pref = GROUND_OPTIONS.indexOf(prop_('TRAVEL_GROUND', 'either')) >= 0 ? prop_('TRAVEL_GROUND', 'either') : 'either';
+  if (pref === 'none') return [];
+  const legs = (trip.segments || []).filter(s => (s.type === 'flight' || s.type === 'train') && /^\d{4}-\d{2}-\d{2}$/.test(s.startDate))
+    .sort((a, b) => (a.startDate + (a.startTime || '') < b.startDate + (b.startTime || '') ? -1 : 1));
+  if (!legs.length) return [];
+  const out = legs[0];
+  const back = legs.length > 1 ? legs[legs.length - 1] : null;
+  if (out.startDate < today_()) return [];
+  trip.prep = trip.prep || {};
+  const made = [];
+  const dayBefore = (d) => fmt_(new Date(new Date(d + 'T12:00:00').getTime() - 864e5));
+  const station = (s) => s.from || (s.type === 'flight' ? 'the airport' : 'the station');
+  const place = out.type === 'flight' ? 'airport' : 'station';
+  const timeTxt = (s) => s.startTime ? fmt_(at_(parseDate_(s.startDate), s.startTime), 'EEE MMM d, h:mm a') : fmt_(new Date(s.startDate + 'T12:00:00'), 'EEE MMM d');
+  const leaveBy = (s) => {
+    if (!s.startTime) return '';
+    const lead = s.type === 'flight' ? Number(prop_('AIRPORT_HOURS', '2.5')) : 0.75;
+    return ' Aim to arrive by ' + fmt_(new Date(at_(parseDate_(s.startDate), s.startTime).getTime() - lead * 3600e3), 'h:mm a') + ' (plus travel time).';
+  };
+  const add = (key, task) => {
+    if (trip.prep[key]) {
+      // already created: keep its details current (e.g. the return flight arrived in a later email)
+      const cur = trip.prep[key] !== 'skipped' && readTasks_().find(x => x.id === trip.prep[key]);
+      if (cur && cur.status !== 'done' && cur.details !== task.details) { cur.details = task.details; cur.updatedAt = nowIso_(); writeTask_(cur); }
+      return;
+    }
+    const t = addTask_(Object.assign({ category: 'travel', priority: 'high', needsDecision: false, waitingOn: '', source: 'trip: ' + trip.name, sourceRef: out.sourceRef || '' }, task), 'wilma');
+    trip.prep[key] = t ? t.id : 'skipped';
+    if (t) made.push(t);
+  };
+  const outDue = out.startDate > today_() ? dayBefore(out.startDate) : today_();
+  const trip_ = out.title + ' departs ' + timeTxt(out) + (out.from ? ' from ' + out.from : '') + '.';
+  if (pref === 'parking') {
+    add('ground-out:' + out.id, { title: 'Book ' + place + ' parking at ' + station(out), due: outDue,
+      details: trip_ + ' Park ' + out.startDate + (back ? ' to ' + (back.endDate || back.startDate) : '') + '; booking a day ahead is usually cheaper.' + leaveBy(out) });
+  } else if (pref === 'rideshare') {
+    add('ground-out:' + out.id, { title: 'Reserve an Uber/Lyft to ' + station(out), due: outDue, details: trip_ + leaveBy(out) });
+  } else {
+    add('ground-out:' + out.id, { title: 'Book ' + place + ' parking or reserve a ride to ' + station(out), due: outDue,
+      details: trip_ + leaveBy(out) + (back ? ' If you take a ride, also book one home for when ' + back.title + ' arrives (' + (back.endDate || back.startDate) + (back.endTime ? ' ' + back.endTime : '') + ').' : '') });
+  }
+  if (back && pref !== 'parking' && back.startDate >= today_()) {
+    const arrive = back.to || ('the ' + place);
+    add('ground-back:' + back.id, { title: (pref === 'rideshare' ? 'Reserve an Uber/Lyft home from ' : 'Arrange a ride home from ') + arrive, due: dayBefore(back.startDate),
+      details: back.title + ' arrives ' + (back.endDate || back.startDate) + (back.endTime ? ' at ' + back.endTime : '') + '. Skip this if you parked.' });
+  }
+  if (made.length || Object.keys(trip.prep).length) saveTrip_(trip);
+  return made;
+}
+
+/** Once: prep tasks for trips that were saved before this existed. */
+function backfillTravelPrep_() {
+  if (prop_('TRAVEL_PREP_1', '')) return;
+  upcomingTrips_().forEach(t => { try { travelPrep_(t); } catch (e) { /* skip one */ } });
+  scriptProps_().setProperty('TRAVEL_PREP_1', today_());
 }
 
 function deleteSegment_(id) {
@@ -244,8 +335,10 @@ function upcomingTrips_() {
 
 /** Daily: packing list 7 days out, trip heads-up 3 days out. */
 function travelDaily_() {
+  safe_(backfillTravelPrep_, null);
   const today = today_();
   upcomingTrips_().forEach(t => {
+    try { travelPrep_(t); } catch (e) { /* not fatal */ }   // once per leg; recorded on the trip
     const d = daysUntil_(today, t.startDate);
     if (d >= 0 && d <= 7 && !t.packing) {
       try {
@@ -274,6 +367,15 @@ function travelReminders_(reminded) {
       reminded[checkKey] = now;
       notify_('✈️ Check in now: ' + s.title, 'Departs ' + fmt_(new Date(dep), 'EEE h:mm a') + (s.confirmation ? ' · Conf ' + s.confirmation : ''),
         { url: './?tab=trips', tag: 'checkin-' + s.id });
+    }
+    const groundId = t.prep && t.prep['ground-out:' + s.id];
+    const groundKey = 'ground|' + s.id;
+    if (groundId && hoursTo <= 26 && hoursTo > 23.4 && !reminded[groundKey]) {
+      const task = readTasks_().find(x => x.id === groundId);
+      if (task && task.status !== 'done') {
+        reminded[groundKey] = now;
+        notify_('🚕 ' + task.title, 'For ' + s.title + ' tomorrow at ' + fmt_(new Date(dep), 'h:mm a') + '.', { url: './?tab=today', tag: 'ground-' + s.id });
+      }
     }
     const lead = s.type === 'flight' ? airportLead : 0.75;
     if (hoursTo <= lead + 0.5 && hoursTo > lead && !reminded[leaveKey]) {

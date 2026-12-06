@@ -121,6 +121,8 @@ Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by
   - Re-import any time you add birthdays; duplicates are skipped.
 
 ## Trips
+- **Getting to the airport:** for each trip with flights (or trains), Wilma adds a task due the day before you leave to book parking or reserve a ride, and one for the ride home, with a notification 24 hours before departure. Settings → Schedule → **Getting to the airport** sets whether you usually park, take an Uber/Lyft, or want neither. Legs with the same booking reference, and the return flight, always join the same trip.
+- **Did Wilma get my email?** Settings → Email → **Recent emails** shows what Wilma did with each email (tasks, events, bookings added, or why nothing happened), with **Process again**.
 Forward flight, hotel, rental car or train confirmations to Wilma, or tell her ("add my flight UA 123 Jan 5 8:15am Boston to Denver, confirmation ABC123"). Bookings with overlapping dates are grouped into a trip on the **Trips** tab, which shows times, confirmation numbers (tap to copy) and addresses (tap for Maps). Wilma also:
 - adds calendar entries (✈️ 🏨 🚗 🚆), which show on Skylight
 - creates a **packing list** a week before, based on the destination's typical weather for the season, trip length and who's travelling; tick items off as you pack

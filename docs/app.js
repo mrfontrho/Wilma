@@ -2069,6 +2069,12 @@
     const ap = el('select'); [1.5, 2, 2.5, 3, 3.5].forEach(n => { const o = el('option', '', n + ' hours before'); o.value = n; ap.append(o); }); ap.value = String(pr.airportHours);
     ap.addEventListener('change', () => saveSettings({ prefs: { airportHours: Number(ap.value) } }));
     sc.append(settingRow('Head-to-airport alert', ap));
+    const gr = el('select');
+    [['either', 'Parking or a ride: remind me'], ['rideshare', 'I usually take an Uber/Lyft'], ['parking', 'I usually park'], ['none', 'Don\'t add these tasks']]
+      .forEach(([v, t]) => { const o = el('option', '', t); o.value = v; gr.append(o); });
+    gr.value = pr.travelGround || 'either';
+    gr.addEventListener('change', () => saveSettings({ prefs: { travelGround: gr.value } }, 'Trip prep updated for new trips.'));
+    sc.append(settingRow('Getting to the airport', gr, 'For each trip Wilma adds a task due the day before you leave (and one for the ride home), with a reminder 24 hours ahead.'));
     sc.append(settingRow('Push notifications', button('Manage', () => $('#bellBtn').click(), 'ghost small')));
     const we = el('input'); we.type = 'checkbox'; we.checked = !!pr.weeklyEmail;
     we.addEventListener('change', () => saveSettings({ prefs: { weeklyEmail: we.checked } }, we.checked ? 'Week ahead will also be emailed.' : 'Week ahead: app only.'));
@@ -2119,6 +2125,7 @@
 
   // ---------- Email senders ----------
   let scrollToEmail = false;
+  let inboxActivity = null;
   function emailCard() {
     const el = elx;
     const em = settingsData.email || { reportTo: [], mine: [], allowed: [], recent: [] };
@@ -2176,6 +2183,29 @@
         card.append(r);
       });
       card.append(addAddress('Add a sender or @domain', 'office@school.org or @school.org', (v) => saveSettings({ email: { addAllowed: v } }, 'Wilma will read emails from ' + v + '.')));
+    }
+    // What Wilma did with recent emails, with "Process again"
+    card.append(el('div', 'set-sub', 'Recent emails'));
+    if (inboxActivity === null) {
+      card.append(el('p', 'muted small', 'Loading…'));
+      api('inboxActivity').then(r => { inboxActivity = r.items || []; if (tab === 'settings') render(); }).catch(() => { inboxActivity = []; });
+    } else if (!inboxActivity.length) {
+      card.append(el('p', 'muted small', 'Nothing yet. Emails Wilma reads show up here with what she did.'));
+    } else {
+      inboxActivity.slice(0, 10).forEach(a => {
+        const r = el('div', 'addr-row sender');
+        const info = el('div', 'addr-info');
+        const parts = String(a.note).split(' ⟶ ');
+        info.append(el('div', '', parts.length > 1 ? parts[0] : a.note));
+        info.append(el('div', 'muted small', (a.kind === 'ignored' ? 'Skipped: not from you' : a.kind === 'skipped' ? 'Gave up after 3 tries' : parts[1] || '') + ' · ' + fmtDate(String(a.at).slice(0, 10))));
+        r.append(info);
+        if (a.threadId) r.append(button('Process again', async () => {
+          showStatus('Reading that email again… this can take up to a minute.');
+          try { const res = await api('emailReprocess', { threadId: a.threadId }); inboxActivity = res.activity; health = res.health; renderHealth(); tasks = []; load(); trips = null; events = null; render(); showStatus('Done. See the result under Recent emails.'); }
+          catch (err) { showStatus(err.message, true); }
+        }, 'ghost small'));
+        card.append(r);
+      });
     }
     if (scrollToEmail) { scrollToEmail = false; [200, 900].forEach(ms => setTimeout(() => { const c = $('#emailCard'); if (c) c.scrollIntoView({ block: 'start' }); }, ms)); }
     return card;

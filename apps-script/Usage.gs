@@ -213,7 +213,8 @@ function settings_() {
       skipPromotions: prop_('SKIP_PROMOTIONS', 'false') === 'true',
       emailFromMeOnly: prop_('EMAIL_FROM_ME_ONLY', 'false') === 'true',
       weeklyEmail: prop_('WEEKLY_EMAIL', 'false') === 'true',
-      textSuggestions: prop_('TEXT_SUGGESTIONS', 'true') === 'true'
+      textSuggestions: prop_('TEXT_SUGGESTIONS', 'true') === 'true',
+      travelGround: prop_('TRAVEL_GROUND', 'either')
     },
     backup: {
       last: prop_('LAST_BACKUP', ''),
@@ -258,6 +259,7 @@ function saveSettings_(p) {
   if (pr.emailFromMeOnly !== undefined) props.setProperty('EMAIL_FROM_ME_ONLY', pr.emailFromMeOnly ? 'true' : 'false');
   if (pr.weeklyEmail !== undefined) props.setProperty('WEEKLY_EMAIL', pr.weeklyEmail ? 'true' : 'false');
   if (pr.textSuggestions !== undefined) props.setProperty('TEXT_SUGGESTIONS', pr.textSuggestions ? 'true' : 'false');
+  if (pr.travelGround !== undefined && GROUND_OPTIONS.indexOf(pr.travelGround) >= 0) props.setProperty('TRAVEL_GROUND', pr.travelGround);
   if (pr.spendAlert !== undefined) {
     const v = String(pr.spendAlert);
     if (v === 'auto' || v === 'off' || (Number(v) > 0 && Number(v) <= 1000)) props.setProperty('SPEND_ALERT', v);
