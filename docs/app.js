@@ -2454,6 +2454,50 @@
     fc.append(add);
     list.append(fc);
 
+    // Other dates linked to them (expiry, one-off dates)
+    if ((p.dates || []).length) {
+      const dc = mk('section', 'card');
+      dc.append(mk('h3', 'b-title', 'Dates'));
+      p.dates.forEach(d => {
+        const r = mk('div', 'mem-row');
+        r.append(mk('div', 'mem-text', (d.kind === 'expiry' ? 'Expires ' : '') + fmtMemDate(d) + (d.detail ? ' · ' + d.detail : '')));
+        const full = memory.items.find(x => x.id === d.id);
+        const tools = mk('div', 'mem-tools');
+        if (full) tools.append(button('Edit', () => { history.back(); setTimeout(() => openMemForm(full), 300); }, 'ghost small'));
+        r.append(tools); dc.append(r);
+      });
+      list.append(dc);
+    }
+
+    // Notes that mention them but aren't on the profile yet
+    if ((p.related || []).length) {
+      const rc = mk('section', 'card related-card');
+      rc.append(mk('h3', 'b-title', 'Notes that mention ' + p.name.split(' ')[0]));
+      rc.append(mk('p', 'muted small', 'Saved before this profile existed. Add them to the profile to edit them as key facts.'));
+      p.related.forEach(n => {
+        const r = mk('div', 'mem-row');
+        const t = mk('div', 'mem-text'); t.append(mk('div', 'small muted', n.subject), mk('div', '', n.detail || '(no details)'));
+        const tools = mk('div', 'mem-tools');
+        tools.append(button('Add to profile', async () => {
+          try { await api('linkMemory', { id: n.id, personId: p.id }); memory = null; await loadMemory(); showStatus('Added to ' + p.name + '.'); }
+          catch (err) { showStatus(err.message, true); }
+        }, 'ghost small'));
+        const del = mk('button', 'chip-x', '×'); del.title = 'Forget this note'; del.setAttribute('aria-label', 'Forget this note');
+        del.addEventListener('click', async () => {
+          if (!confirm('Forget this note?')) return;
+          try { await api('forget', { id: n.id }); p.related = p.related.filter(x => x.id !== n.id); render(); }
+          catch (err) { showStatus(err.message, true); }
+        });
+        tools.append(del);
+        r.append(t, tools); rc.append(r);
+      });
+      if (p.related.length > 1) rc.append(button('Add all ' + p.related.length, async () => {
+        try { for (const n of p.related) await api('linkMemory', { id: n.id, personId: p.id }); memory = null; await loadMemory(); showStatus('Added to ' + p.name + '.'); }
+        catch (err) { showStatus(err.message, true); }
+      }, 'primary small'));
+      list.append(rc);
+    }
+
     const danger = mk('section', 'card');
     danger.append(button('Delete ' + p.name + '\'s profile', async () => {
       if (!confirm('Delete ' + p.name + ' and their birthday, anniversary and facts?')) return;

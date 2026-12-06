@@ -101,7 +101,53 @@ function deletePerson_(id) {
 }
 
 /** Profiles with their dates and key facts, for the board. */
+/**
+ * Keeps profiles complete without any AI: notes whose subject is a person's name or other name get linked to
+ * them, and text saved along with a birthday or anniversary becomes a key-fact bullet (where it can be edited).
+ */
+function tidyLinks_() {
+  const people = readPeople_();
+  if (!people.length) return;
+  const sh = memorySheet_();
+  readMemory_().forEach(m => {
+    if (!m.personId && (m.kind === 'fact' || m.kind === 'date') && String(m.subject).trim()) {
+      const p = findPerson_(m.subject, people);
+      if (p) {
+        if (m.kind === 'fact' && !String(m.detail || '').trim()) m.detail = String(m.subject);
+        m.personId = p.id; m.subject = p.name; writeMemoryRow_(sh, m);
+      }
+    } else if (m.personId && (m.kind === 'birthday' || m.kind === 'anniversary') && String(m.detail || '').trim()) {
+      const note = String(m.detail).trim();
+      m.detail = ''; writeMemoryRow_(sh, m);
+      remember_({ kind: 'fact', subject: m.subject, detail: note.slice(0, 300), personId: m.personId, _noMerge: true }, m.source || 'me');
+    }
+  });
+}
+
+/** Unlinked notes that mention a person's first name or other names, offered on their profile ("Add to profile"). */
+function relatedNotes_(p, mem) {
+  const names = [p.name.split(/\s+/)[0]].concat(String(p.aliases || '').split(',')).map(s => s.trim()).filter(s => s.length >= 3);
+  if (!names.length) return [];
+  const rx = new RegExp('\\b(' + names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i');
+  return mem.filter(m => !m.personId && m.kind !== 'expiry' && rx.test(String(m.subject) + ' ' + String(m.detail || '')))
+    .slice(0, 10).map(m => ({ id: m.id, kind: m.kind, subject: m.subject, detail: m.detail, date: m.date }));
+}
+
+function linkMemory_(id, personId) {
+  const person = readPeople_().find(x => x.id === personId);
+  if (!person) throw new Error('That person no longer exists.');
+  const m = readMemory_().find(x => x.id === id);
+  if (!m) throw new Error('That memory no longer exists.');
+  if (m.kind === 'fact' && !String(m.detail || '').trim()) m.detail = String(m.subject);
+  else if (m.kind === 'fact' && normName_(m.subject) !== normName_(person.name) && !findPerson_(m.subject, [person])) m.detail = m.subject + ': ' + m.detail;
+  m.personId = person.id; m.subject = person.name;
+  writeMemoryRow_(memorySheet_(), m);
+  tidyLinks_();
+  return m;
+}
+
 function peopleData_() {
+  safe_(tidyLinks_, null);
   const mem = readMemory_();
   const today = today_();
   return readPeople_().map(p => {
@@ -116,7 +162,9 @@ function peopleData_() {
     return {
       id: p.id, name: p.name, aliases: p.aliases, relationship: p.relationship, phone: p.phone, email: p.email, address: p.address,
       birthday: dated('birthday'), anniversary: dated('anniversary'),
-      facts: mine.filter(m => m.kind === 'fact').map(m => ({ id: m.id, text: m.detail, updatedAt: m.updatedAt, source: m.source }))
+      facts: mine.filter(m => m.kind === 'fact').map(m => ({ id: m.id, text: m.detail, updatedAt: m.updatedAt, source: m.source })),
+      dates: mine.filter(m => m.kind === 'date' || m.kind === 'expiry').map(m => ({ id: m.id, kind: m.kind, detail: m.detail, date: m.date })),
+      related: relatedNotes_(p, mem)
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }

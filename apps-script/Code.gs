@@ -1041,7 +1041,8 @@ function handle_(p) {
         return json_(Object.assign({ ok: true }, ask_(p)));
       case 'memory':
         ensurePeopleMigrated_();
-        return json_({ ok: true, items: readMemory_().map(m => { const c = Object.assign({}, m); delete c._row; return c; }), upcoming: upcomingMemoryDates_(60), people: peopleData_() });
+        const peopleNow = peopleData_();   // also links stray notes, so read the items after it
+        return json_({ ok: true, items: readMemory_().map(m => { const c = Object.assign({}, m); delete c._row; return c; }), upcoming: upcomingMemoryDates_(60), people: peopleNow });
       case 'personSave':
         return json_({ ok: true, id: savePerson_(p.person || {}, 'me').id });
       case 'personDelete':
@@ -1050,6 +1051,8 @@ function handle_(p) {
         const r = p.factId ? remember_({ id: p.factId, detail: p.text }, 'me') : addPersonFact_(p.personId, p.text, 'me', false);
         return json_({ ok: true, id: r.id });
       }
+      case 'linkMemory':
+        linkMemory_(p.id, p.personId); return json_({ ok: true });
       case 'personFromSubject':
         return json_(Object.assign({ ok: true }, personFromSubject_(p.subject, p.name, p.relationship, 'me')));
       case 'personTidy':
@@ -1182,7 +1185,7 @@ function homeData_() {
     weather: weather,
     evening: { prep: safe_(eveningPrepLatest_, null), hour: eveningHour_() },
     maintenance: safe_(maintenanceSummary_, null),
-    memory: safe_(() => { ensurePeopleMigrated_(); return { items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60), people: peopleData_() }; }, null),
+    memory: safe_(() => { ensurePeopleMigrated_(); const people = peopleData_(); return { items: readMemory_().map(strip), upcoming: upcomingMemoryDates_(60), people: people }; }, null),
     trips: safe_(() => readTrips_().map(t => { strip(t); t.segments.forEach(strip); return t; }), null),
     wardrobe: safe_(() => readWardrobe_().map(strip), null),
     weekly: safe_(() => { const w = latestWeeklyReview_(); if (w) delete w._row; return w; }, null),
