@@ -241,15 +241,15 @@ function addWeatherFeedback_(rating, note, wore) {
   const selfie = safe_(todaysReview_, null);
   if (!String(wore || '').trim() && selfie) wore = selfie.review.woreSummary + ' (from outfit photo)';
   const entry = {
-    date: today_(), rating: rating, note: String(note || '').slice(0, 300),
+    date: today_(), rating: rating, note: String(note || '').slice(0, 150),
     feelsLow: t ? t.feelsLow : null, feelsHigh: t ? t.feelsHigh : null,
     conditions: t ? t.conditions : '', wind: t ? t.wind : null, unit: rec && rec.weather ? rec.weather.unit : weatherPrefs_().unit,
     followedAdvice: !String(wore || '').trim(),
-    outfit: String(wore || '').trim().slice(0, 300) || (rec && rec.outfit ? rec.outfit.summary : '')
+    outfit: (String(wore || '').trim() || (rec && rec.outfit ? rec.outfit.summary : '')).slice(0, 160)
   };
   const filtered = list.filter(f => f.date !== entry.date);   // one rating per day; latest wins
   filtered.push(entry);
-  PropertiesService.getScriptProperties().setProperty('WEATHER_FEEDBACK', JSON.stringify(filtered.slice(-40)));
+  PropertiesService.getScriptProperties().setProperty('WEATHER_FEEDBACK', JSON.stringify(filtered.slice(-25)));   // stays well under the 9 KB property limit
   return entry;
 }
 

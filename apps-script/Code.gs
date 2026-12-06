@@ -359,36 +359,77 @@ function processInbox() {
   try { if (new Date().getHours() === 3) pruneOutbox_(); } catch (e) { /* not fatal */ }
 }
 
+/**
+ * Gmail labels apply to whole conversations, so Wilma remembers the last message she handled in each thread
+ * (INBOX_SEEN). New replies in an already-processed thread are picked up; an email that fails 3 times is
+ * labelled wilma/skipped instead of being retried (and paid for) forever.
+ */
+let inboxNotes_ = [];
 function processInbox_() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return; // a previous run is still going
   const errors = [];
+  inboxNotes_ = [];
+  const props = PropertiesService.getScriptProperties();
+  const seen = JSON.parse(props.getProperty('INBOX_SEEN') || '{}');     // threadId -> last handled message id
+  const fails = JSON.parse(props.getProperty('INBOX_FAILS') || '{}');   // messageId -> failed attempts
+  const me = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
   try {
-    const label = GmailApp.getUserLabelByName(PROCESSED_LABEL);
+    const label = GmailApp.getUserLabelByName(PROCESSED_LABEL) || GmailApp.createLabel(PROCESSED_LABEL);
     // Optional cost saver (Settings): leave Gmail's Promotions & Social tabs unprocessed
     const skip = prop_('SKIP_PROMOTIONS', 'false') === 'true' ? ' -category:promotions -category:social' : '';
-    const threads = GmailApp.search('in:inbox -label:' + PROCESSED_LABEL.replace('/', '-') + ' newer_than:30d' + skip, 0, 15);
+    const threads = GmailApp.search('in:inbox newer_than:14d' + skip, 0, 40);
+    const current = {};
     const started = Date.now();
     for (const thread of threads) {
-      if (Date.now() - started > 4.5 * 60 * 1000) break; // stay under Apps Script's 6-minute limit
+      const id = thread.getId();
+      current[id] = true;
+      const msgs = thread.getMessages();
+      const lastId = msgs[msgs.length - 1].getId();
+      if (seen[id] === lastId) continue;                                   // nothing new
+      if (!seen[id] && thread.getLabels().some(l => l.getName() === PROCESSED_LABEL)) { seen[id] = lastId; continue; } // handled by an earlier version
+      if (Date.now() - started > 4.5 * 60 * 1000) break;                   // stay under Apps Script's 6-minute limit
+      // Messages after the last one handled (max 3), ignoring anything Wilma sent herself
+      const fromIdx = seen[id] ? msgs.findIndex(m => m.getId() === seen[id]) + 1 : msgs.length - 1;
+      const fresh = msgs.slice(Math.max(fromIdx, msgs.length - 3)).filter(m => String(m.getFrom()).toLowerCase().indexOf(me) < 0 || !me);
+      if ((fails[lastId] || 0) >= 3) {
+        thread.addLabel(GmailApp.getUserLabelByName('wilma/skipped') || GmailApp.createLabel('wilma/skipped'));
+        log_('wilma', 'skipped', '', 'Gave up on email "' + thread.getFirstMessageSubject() + '" after 3 failed attempts');
+        seen[id] = lastId; delete fails[lastId];
+        continue;
+      }
       try {
-        processThread_(thread);
+        fresh.forEach(m => processThread_(thread, m));
         thread.addLabel(label);
+        seen[id] = lastId; delete fails[lastId];
       } catch (e) {
-        log_('wilma', 'error', '', 'Email "' + thread.getFirstMessageSubject() + '": ' + e.message);
+        fails[lastId] = (fails[lastId] || 0) + 1;
+        log_('wilma', 'error', '', 'Email "' + thread.getFirstMessageSubject() + '" (attempt ' + fails[lastId] + '): ' + e.message);
         errors.push(e.message);
       }
     }
+    // Keep the memo small: only threads still in the 14-day window
+    Object.keys(seen).forEach(k => { if (!current[k]) delete seen[k]; });
+    Object.keys(fails).slice(0, Math.max(0, Object.keys(fails).length - 50)).forEach(k => delete fails[k]);
   } finally {
+    props.setProperty('INBOX_SEEN', JSON.stringify(seen));
+    props.setProperty('INBOX_FAILS', JSON.stringify(fails));
     lock.releaseLock();
   }
-  // Surface failures to the health check (successfully processed emails are already labelled)
+  // One notification per run, however many emails arrived
+  if (inboxNotes_.length && !inQuietHours_()) {
+    const n = inboxNotes_.length;
+    try {
+      notify_('📥 ' + (n === 1 ? 'New from email' : n + ' new from email'), inboxNotes_.slice(0, 5).join(' · ') + (n > 5 ? ' · +' + (n - 5) + ' more' : ''),
+        { url: './?tab=today', tag: 'email' });
+    } catch (e) { /* push not set up */ }
+  }
+  // Surface failures to the health check
   if (errors.length) throw new Error(errors[0]);
 }
 
-function processThread_(thread) {
-  const messages = thread.getMessages();
-  const msg = messages[messages.length - 1];
+function processThread_(thread, msg) {
+  if (!msg) { const messages = thread.getMessages(); msg = messages[messages.length - 1]; }
   let body = msg.getPlainBody() || '';
   if (body.length > MAX_EMAIL_CHARS) body = body.slice(0, MAX_EMAIL_CHARS) + '\n[...email trimmed...]';
 
@@ -430,13 +471,8 @@ function processThread_(thread) {
     catch (e) { log_('wilma', 'error', '', 'Travel booking: ' + e.message); }
   });
   (result.memories || []).forEach(m => { try { remember_(m, 'email'); } catch (e) { /* incomplete fact */ } });
-  if ((added.length || result.events.length || trips.length) && !inQuietHours_()) {
-    const parts = added.map(t => t.title).concat(result.events.map(e => '📅 ' + e.title + ' (' + e.date + ')'), trips);
-    try {
-      notify_('📥 ' + (parts.length === 1 ? 'New from email' : parts.length + ' new from email'),
-        parts.slice(0, 4).join(' · '), { url: './?tab=today', tag: 'email-' + thread.getId() });
-    } catch (e) { /* push not set up */ }
-  }
+  // collected and sent as one notification at the end of the run
+  inboxNotes_ = inboxNotes_.concat(added.map(t => t.title), result.events.map(e => '📅 ' + e.title + ' (' + e.date + ')'), trips);
 
   if (prop_('AUTO_ADD_EVENTS', 'true') === 'true') {
     result.events.forEach(ev => addCalendarEvent_(ev, msg.getSubject(), ref));
@@ -599,8 +635,11 @@ function checkReminders() { runJob_('checkReminders', checkReminders_); }
 
 function scanCalendar_() {
   const props = PropertiesService.getScriptProperties();
-  const seen = JSON.parse(props.getProperty('SCANNED_EVENT_IDS') || '{}');
-  const events = upcomingEvents_(21).filter(e => !seen[e.id + e.date]);
+  // Compact memo (Script Properties hold max 9 KB each): short hash of id+date -> day number
+  const seen = JSON.parse(props.getProperty('SCANNED_EVENTS2') || '{}');
+  const keyOf = e => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, e.id + e.date)).slice(0, 10);
+  const dayNo = Math.floor(Date.now() / 864e5);
+  const events = upcomingEvents_(21).filter(e => !seen[keyOf(e)]);
   if (!events.length) return;
 
   const schema = {
@@ -621,10 +660,12 @@ function scanCalendar_() {
   const result = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], schema, 8000, 'calendar-scan');
   result.tasks.forEach(t => addTask_(Object.assign({}, t, { source: 'calendar' })));
 
-  events.forEach(e => { seen[e.id + e.date] = today_(); });
-  const cutoff = fmt_(new Date(Date.now() - 60 * 864e5));
-  Object.keys(seen).forEach(k => { if (seen[k] < cutoff) delete seen[k]; });
-  props.setProperty('SCANNED_EVENT_IDS', JSON.stringify(seen));
+  events.forEach(e => { seen[keyOf(e)] = dayNo; });
+  Object.keys(seen).forEach(k => { if (seen[k] < dayNo - 30) delete seen[k]; });
+  const keys = Object.keys(seen).sort((a, b) => seen[a] - seen[b]);
+  keys.slice(0, Math.max(0, keys.length - 300)).forEach(k => delete seen[k]);
+  props.setProperty('SCANNED_EVENTS2', JSON.stringify(seen));
+  props.deleteProperty('SCANNED_EVENT_IDS');
 }
 
 // ---------------------------------------------------------------------------
@@ -745,7 +786,51 @@ function latestBriefing_() {
   return raw ? JSON.parse(raw) : null;
 }
 
-function weeklyReview() { runJob_('weeklyReview', weeklyReview_); }
+function weeklyReview() {
+  runJob_('weeklyReview', weeklyReview_);
+  try { housekeeping_(); } catch (e) { log_('wilma', 'error', '', 'Housekeeping: ' + e.message); }
+}
+
+/**
+ * Weekly tidy-up so the sheets stay fast: finished tasks older than 120 days move to an "Archive" tab
+ * (maintenance history is kept, it powers "when did I last...?"), and Log entries older than 180 days are removed.
+ */
+function housekeeping_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+    const sh = tasksSheet_();
+    const values = sh.getDataRange().getValues();
+    const header = values.shift();
+    const iStatus = header.indexOf('status'), iDone = header.indexOf('completedAt'), iSource = header.indexOf('source');
+    const cutoff = new Date(Date.now() - 120 * 864e5).toISOString();
+    const keep = [], archive = [];
+    values.forEach(row => {
+      const done = String(row[iStatus]) === 'done';
+      const when = row[iDone] instanceof Date ? row[iDone].toISOString() : String(row[iDone] || '');
+      if (done && when && when < cutoff && String(row[iSource]) !== 'maintenance') archive.push(row); else keep.push(row);
+    });
+    if (archive.length) {
+      const arch = ensureSheet_(ss, 'Archive', header);
+      arch.getRange(arch.getLastRow() + 1, 1, archive.length, header.length).setValues(archive);
+      sh.getRange(2, 1, values.length, header.length).clearContent();
+      if (keep.length) sh.getRange(2, 1, keep.length, header.length).setValues(keep);
+      invalidateTasks_();
+    }
+    const logSh = ss.getSheetByName('Log');
+    if (logSh && logSh.getLastRow() > 1) {
+      const lv = logSh.getDataRange().getValues(); const lh = lv.shift();
+      const lcut = new Date(Date.now() - 180 * 864e5).toISOString();
+      const lkeep = lv.filter(r => String(r[0]) >= lcut);
+      if (lkeep.length < lv.length) {
+        logSh.getRange(2, 1, lv.length, lh.length).clearContent();
+        if (lkeep.length) logSh.getRange(2, 1, lkeep.length, lh.length).setValues(lkeep);
+      }
+    }
+    if (archive.length) log_('wilma', 'housekeeping', '', 'Archived ' + archive.length + ' finished tasks');
+  } finally { lock.releaseLock(); }
+}
 
 function weeklyReview_() {
   const events = upcomingEvents_(14);
@@ -800,7 +885,20 @@ function handle_(p) {
     try { return json_({ ok: true, messages: pushPending_(p.token) }); }
     catch (err) { return json_({ ok: false, error: err.message }); }
   }
-  if (!p.code || p.code !== prop_('ACCESS_CODE')) return json_({ ok: false, error: 'Invalid access code' });
+  // Access code check with protection against guessing: each wrong code waits 1.5s, and after 20 wrong
+  // codes in 10 minutes the API refuses everything for 15 minutes (and tells the owner once).
+  const cache = CacheService.getScriptCache();
+  if (cache.get('lockout')) return json_({ ok: false, error: 'Too many wrong access codes. Try again in 15 minutes.' });
+  if (!p.code || p.code !== prop_('ACCESS_CODE')) {
+    const bad = Number(cache.get('badcodes') || 0) + 1;
+    cache.put('badcodes', String(bad), 600);
+    if (bad >= 20) {
+      cache.put('lockout', '1', 900);
+      try { notify_('🔒 Wilma locked for 15 minutes', 'Many wrong access codes were tried. If it wasn\'t you, change ACCESS_CODE in Script Properties.', { tag: 'security' }); } catch (e) { /* no push */ }
+    }
+    Utilities.sleep(1500);
+    return json_({ ok: false, error: 'Invalid access code' });
+  }
   try {
     switch (p.action) {
       case 'list':

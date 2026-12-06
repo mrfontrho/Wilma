@@ -8,6 +8,8 @@
   };
 
   let code = store.get('code');
+  const applyTextSize = (v) => document.documentElement.style.setProperty('--text-scale', v || '1');
+  applyTextSize(store.get('textScale'));
   let tab = 'home';
   let tasks = [];
   let events = null;
@@ -1362,6 +1364,11 @@
     ap.addEventListener('change', () => saveSettings({ prefs: { airportHours: Number(ap.value) } }));
     sc.append(settingRow('Head-to-airport alert', ap));
     sc.append(settingRow('Push notifications', button('Manage', () => $('#bellBtn').click(), 'ghost small')));
+    const ts = el('select');
+    [['1', 'Normal'], ['1.12', 'Large'], ['1.25', 'Extra large']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; ts.append(o); });
+    ts.value = store.get('textScale') || '1';
+    ts.addEventListener('change', () => { store.set('textScale', ts.value); applyTextSize(ts.value); showStatus('Text size: ' + ts.options[ts.selectedIndex].text + '.'); });
+    sc.append(settingRow('Text size', ts, 'This device only.'));
     list.append(sc);
 
     // Status & account

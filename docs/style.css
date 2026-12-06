@@ -26,10 +26,10 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { background: var(--bg); }
+html { background: var(--bg); font-size: calc(100% * var(--text-scale, 1)); }
 body {
   margin: 0; color: var(--text); min-height: 100vh;
-  font: 15px/1.5 var(--font-body);
+  font: .94rem/1.5 var(--font-body);
   background:
     radial-gradient(ellipse 80% 50% at 50% -10%, rgba(42, 167, 217, 0.18), transparent 70%),
     linear-gradient(rgba(95, 216, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 32px,

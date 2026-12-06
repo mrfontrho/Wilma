@@ -41,6 +41,9 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 - **＋** opens the manual task form, which also has a **Repeat** option.
 - **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send.
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
+- **Emails Wilma can't process** after 3 attempts get the Gmail label `wilma/skipped` (and a Log entry) instead of being retried forever. New replies in a conversation Wilma already handled are picked up.
+- **Tidy-up:** every Sunday, finished tasks older than 120 days move to the sheet's `Archive` tab (maintenance history stays) and Log entries older than 180 days are removed, so Wilma stays fast.
+- **Text size:** ⚙ → Text size (Normal / Large / Extra large), per device.
 - **Status light:** "● online" next to the WILMA logo turns amber ("● attention") if something is wrong, such as Claude credit running out. Tap it to see why. Wilma also sends one email and notification per problem, at most every 12 hours.
 
 ## Weather & what to wear
@@ -156,6 +159,7 @@ Tap **⚙** in the top corner.
 The Claude API is the only ongoing cost: roughly $10–20/month on Opus with about 10 emails a day, about half that on Sonnet. Your spend limit caps it. Google Apps Script, Gmail, Calendar, Sheets and GitHub Pages are free.
 
 ## Security notes
+- Guessing protection: each wrong access code waits 1.5 seconds, and after 20 wrong codes in 10 minutes the board is locked for 15 minutes (you get a notification). Use a code that isn't easy to guess.
 - The board only returns data when given `ACCESS_CODE`. Change the code in Script Properties at any time.
 - The board's code is public, but it contains no data or secrets. The API key stays in Apps Script.
 - Wilma's automatic processing only *adds* calendar events. Editing and deleting happen only when you do it yourself on the board, and only on the main calendar's non-recurring events. Change recurring events in Google Calendar.
