@@ -214,6 +214,9 @@ function askSystem_() {
     '- If a request is ambiguous (e.g. two events could match), ask one short question instead of guessing.',
     '- Recurring events and events on read-only calendars cannot be changed here; say so and suggest Google Calendar.',
     '- For shared content (screenshots, flyers, links, text), extract the real tasks and dated events, add them, then summarise.',
+    '- A message starting "BRAIN DUMP:" is a stream of thoughts: capture every actionable item as tasks (with sensible due dates),',
+    '  dated items as events, facts as memories. Do not ask questions; reply with a short list of what you captured.',
+    '- "When did I last...?" questions: answer from MAINTENANCE LOG and completed tasks.',
     '- Clothing/comfort preferences ("I run cold") go through clothing_preference. For "what should I wear" use WEATHER TODAY.',
     '- Travel bookings go through add_travel (not add_event). Facts to keep go through remember; check MEMORY first to update',
     '  rather than duplicate. Answer "what is X\'s size / when is Y\'s birthday" style questions from MEMORY.',
@@ -236,6 +239,7 @@ function askContext_() {
     'WEATHER TODAY & OUTFIT ADVICE: ' + JSON.stringify(safe_(() => { const w = JSON.parse(prop_('WEATHER_OUTFIT', 'null'));
       return w && w.date === today_() ? { weather: w.weather.today, unit: w.weather.unit, outfit: w.outfit } : null; }, null)),
     'WARDROBE (clothes the user owns): ' + JSON.stringify(safe_(() => wardrobeForPrompt_().map(x => x.name + (x.color ? ' (' + x.color + ')' : '')), [])),
+    'MAINTENANCE LOG (last done): ' + JSON.stringify(safe_(() => maintenanceLog_().slice(0, 40), [])),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
     'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ name: t.name, startDate: t.startDate, endDate: t.endDate,
       bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))

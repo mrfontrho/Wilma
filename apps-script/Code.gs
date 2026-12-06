@@ -45,9 +45,9 @@ const TASK_COLUMNS = [
   'snoozeUntil', 'waitingOn', 'needsDecision', 'source', 'sourceRef',
   'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat'
 ];
-const REPEAT_OPTIONS = ['', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
+const REPEAT_OPTIONS = ['', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'yearly'];
 const LOG_COLUMNS = ['time', 'actor', 'action', 'taskId', 'note'];
-const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', 'travel', 'errands', 'learning', 'other'];
+const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', 'car', 'pets', 'travel', 'errands', 'learning', 'other'];
 const MAX_EMAIL_CHARS = 30000;          // long newsletters are trimmed to keep cost predictable
 const MAX_PDF_BYTES = 8 * 1024 * 1024;  // PDF attachments up to 8 MB are sent to Claude
 
@@ -84,7 +84,7 @@ function setup() {
 
   if (!GmailApp.getUserLabelByName(PROCESSED_LABEL)) GmailApp.createLabel(PROCESSED_LABEL);
 
-  const jobs = ['processInbox', 'scanCalendar', 'dailyBriefing', 'weeklyReview', 'weeklyReport', 'checkReminders'];
+  const jobs = ['processInbox', 'scanCalendar', 'dailyBriefing', 'weeklyReview', 'weeklyReport', 'checkReminders', 'eveningPrep'];
   ScriptApp.getProjectTriggers().forEach(t => {
     if (jobs.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
@@ -196,8 +196,8 @@ function nextDue_(due, repeat) {
       case 'weekdays': do { dt.setDate(dt.getDate() + 1); } while (dt.getDay() === 0 || dt.getDay() === 6); break;
       case 'weekly': dt.setDate(dt.getDate() + 7); break;
       case 'biweekly': dt.setDate(dt.getDate() + 14); break;
-      case 'monthly': case 'quarterly': case 'yearly': {
-        const add = repeat === 'monthly' ? 1 : repeat === 'quarterly' ? 3 : 12;
+      case 'monthly': case 'quarterly': case 'semiannual': case 'yearly': {
+        const add = repeat === 'monthly' ? 1 : repeat === 'quarterly' ? 3 : repeat === 'semiannual' ? 6 : 12;
         const target = new Date(dt.getFullYear(), dt.getMonth() + add, 1);
         const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
         dt = new Date(target.getFullYear(), target.getMonth(), Math.min(d, last));
@@ -575,7 +575,7 @@ function deleteEvent_(p) {
 function scanCalendar() {
   runJob_('scanCalendar', () => {
     const errors = [];
-    [memoryReminders_, travelDaily_, scanCalendar_].forEach(fn => { try { fn(); } catch (e) { errors.push(e.message); } });
+    [memoryReminders_, travelDaily_, decisionsDaily_, scanCalendar_].forEach(fn => { try { fn(); } catch (e) { errors.push(e.message); } });
     if (errors.length) throw new Error(errors[0]);
   });
 }
@@ -817,6 +817,24 @@ function handle_(p) {
         return json_({ ok: true, prefs: saveWeatherPrefs_(p) });
       case 'geocode':
         return json_({ ok: true, places: geocode_(p.query) });
+      case 'evening':
+        return json_({ ok: true, prep: eveningPrepLatest_(), hour: eveningHour_() });
+      case 'eveningNow':
+        return json_({ ok: true, prep: buildEveningPrep_(), hour: eveningHour_() });
+      case 'eveningHour':
+        return json_({ ok: true, hour: setEveningHour_(p.hour) });
+      case 'decision': {
+        const d = readDecision_(p.id);
+        return json_({ ok: true, brief: d && d.brief, chosen: d ? d.chosen : '' });
+      }
+      case 'decisionBrief':
+        return json_({ ok: true, brief: buildDecisionBrief_(p.id) });
+      case 'decide':
+        return json_(Object.assign({ ok: true }, decide_(p.id, p.option, p.note)));
+      case 'maintenance':
+        return json_(Object.assign({ ok: true }, maintenanceSummary_()));
+      case 'maintenanceSetup':
+        return json_(Object.assign({ ok: true }, setupMaintenance_(p.answers)));
       case 'todayLocations':
         setTodayLocations_(p.ids); return json_({ ok: true });
       case 'outfitReview':
@@ -899,7 +917,7 @@ function mutate_(p) {
         due: p.due || '', category: p.category || 'other', priority: p.priority || 'normal',
         focus: bool_(p.focus), needsDecision: bool_(p.needsDecision),
         waitingOn: String(p.waitingOn || '').slice(0, 100), repeat: p.repeat || '',
-        source: p.source === 'Ask Wilma' ? 'Ask Wilma' : 'added on board'
+        source: ['Ask Wilma', 'maintenance'].indexOf(p.source) >= 0 ? p.source : 'added on board'
       }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
     }

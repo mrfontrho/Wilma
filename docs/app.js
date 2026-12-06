@@ -20,6 +20,10 @@
   let trips = null;
   let memQuery = '';
   let weather = null;       // weather + outfit from the backend
+  let evening = null;       // { prep, hour }
+  let maint = null;         // maintenance summary
+  let brainReply = '';      // last brain-dump result, kept across re-renders
+  let manualSource = '';    // 'maintenance' when the manual form is opened from Maintenance
   let today = localDate(new Date());
 
   function localDate(d) {
@@ -240,6 +244,7 @@
     }
 
     const actions = $('.task-actions', el);
+    if (!done && t.needsDecision) actions.append(button('🧭 Decide', () => openDecision(t), 'primary'));
     if (!done) {
       actions.append(button(t.focus ? '☆ Unfocus' : '★ Focus', () =>
         act('update', t.id, { focus: !t.focus }, t.focus ? 'Removed from Today.' : 'Added to Today.')));
@@ -300,7 +305,7 @@
     list.replaceChildren();
     const act_ = active();
     const todayList = act_.filter(isToday).sort(sortTasks);
-    const upcoming = act_.filter(t => !isToday(t)).sort(sortTasks);
+    const upcoming = act_.filter(t => !isToday(t) && !(t.source === 'maintenance' && t.due && daysBetween(today, t.due) > 14)).sort(sortTasks);
     const waiting = tasks.filter(t => t.status === 'waiting').sort(sortTasks);
     const view = VIEWS[tab] ? tab : 'home';
     $('#viewBar').hidden = view === 'home';
@@ -342,6 +347,14 @@
       renderWeather(list);
     } else if (tab === 'wardrobe') {
       renderWardrobe(list);
+    } else if (tab === 'tomorrow') {
+      renderTomorrow(list);
+    } else if (tab === 'maintenance') {
+      renderMaintenance(list);
+    } else if (tab === 'decisions') {
+      const ds = tasks.filter(t => t.status !== 'done' && t.needsDecision).sort(sortTasks);
+      if (!ds.length) empty(list, 'No open decisions.');
+      group('Open decisions', ds, list);
     } else if (tab === 'memory') {
       renderMemory(list);
     } else if (tab === 'trips') {
@@ -368,6 +381,9 @@
     trips: '<path d="M2.5 16.5l19-7.5-4-2.5-5.5 2.2L6.5 5 4.8 6l3.4 4.6-3.7 1.5-2-1.3-1.3.7 1.8 3.4z"/><path d="M3 20.5h18"/>',
     memory: '<path d="M9.5 3.5a3.5 3.5 0 0 0-3.4 4.3A3.5 3.5 0 0 0 4 14a3.6 3.6 0 0 0 3 5.4 3 3 0 0 0 5-1V5.5a2.5 2.5 0 0 0-2.5-2z"/><path d="M14.5 3.5a3.5 3.5 0 0 1 3.4 4.3A3.5 3.5 0 0 1 20 14a3.6 3.6 0 0 1-3 5.4 3 3 0 0 1-5-1"/><path d="M12 8h-1.5M12 13h-2M12 13h2M12 8h1.5"/>',
     done: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>',
+    tomorrow: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/><path d="M16 3.5v2M15 4.5h2M19.5 8v1.6M18.7 8.8h1.6"/>',
+    maintenance: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.8 16.9a1.6 1.6 0 0 0 2.3 2.3l5.5-5.5a4 4 0 0 0 5.1-5.4l-2.4 2.4-2.1-.4-.4-2.1z"/>',
+    decisions: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
     wardrobe: '<path d="M12 6.5a2 2 0 1 1 2-2"/><path d="M12 6.5v1.8L3.6 14.6A1.3 1.3 0 0 0 4.4 17h15.2a1.3 1.3 0 0 0 .8-2.4L12 8.3"/><path d="M7 20h10"/>',
     weather: '<path d="M7.5 18.5h9.2a3.8 3.8 0 0 0 .3-7.6 5.2 5.2 0 0 0-10-1A4.3 4.3 0 0 0 7.5 18.5z"/><path d="M16.5 3.5v1.6M20.6 5.4l-1.1 1.1M22 9.5h-1.6"/>'
   };
@@ -375,6 +391,7 @@
     home: { label: 'Home' },
     today: { label: 'Today' }, upcoming: { label: 'Upcoming' }, waiting: { label: 'Waiting on' },
     weather: { label: 'Weather & wear' }, wardrobe: { label: 'Wardrobe' },
+    tomorrow: { label: 'Tomorrow' }, maintenance: { label: 'Maintenance' }, decisions: { label: 'Decisions' },
     calendar: { label: 'Calendar' }, trips: { label: 'Trips' }, memory: { label: 'Memory' }, done: { label: 'Done' }
   };
   function icon(name) {
@@ -412,6 +429,18 @@
       wide: true, count: d.todayList.length || '', alert: overdue > 0,
       sub: headline || (overdue ? overdue + ' overdue · ' : '') + (d.todayList.length ? d.todayList.length + ' to do today' : 'Nothing due today')
     }));
+
+    // Tomorrow: wide and near the top in the evening
+    if (evening === null) loadEvening();
+    const isEvening = new Date().getHours() >= 17;
+    const prep = evening && evening.prep;
+    const tomorrowTile = tile('tomorrow', {
+      wide: isEvening, count: '',
+      sub: evening === null ? 'Loading…' : prep && prep.date > today
+        ? prep.data.headline + (prep.data.firstCommitment ? '\nFirst: ' + prep.data.firstCommitment + (prep.data.leaveBy ? ' · leave ' + prep.data.leaveBy : '') : '')
+        : 'Ready at ' + fmtHour(evening.hour) + ' · tap to prepare now'
+    });
+    if (isEvening) grid.append(tomorrowTile);
 
     // Weather (wide)
     if (weather === null) loadWeather();
@@ -459,6 +488,18 @@
         : (memory.items.length ? memory.items.length + ' things remembered' : 'Nothing saved yet')
     }));
 
+    if (!isEvening) grid.append(tomorrowTile);
+    const decisionsOpen = tasks.filter(t => t.status !== 'done' && t.needsDecision);
+    if (decisionsOpen.length) {
+      grid.append(tile('decisions', { count: decisionsOpen.length, alert: decisionsOpen.some(t => t.due && t.due <= today),
+        sub: decisionsOpen.sort(sortTasks)[0].title }));
+    }
+    if (maint === null) loadMaint();
+    const nextMaint = maint && maint.items && maint.items[0];
+    grid.append(tile('maintenance', {
+      count: maint && maint.items ? (maint.items.filter(i => i.due && daysBetween(today, i.due) <= 7).length || '') : '',
+      sub: maint === null ? 'Loading…' : !maint.profile ? 'Set up your home & life schedule' : nextMaint ? 'Next: ' + nextMaint.title + ' · ' + fmtDate(nextMaint.due) : 'All up to date'
+    }));
     if (wardrobe === null) loadWardrobe();
     grid.append(tile('wardrobe', {
       count: wardrobe ? (wardrobe.length || '') : '',
@@ -858,6 +899,275 @@
       });
       list.append(card);
     });
+  }
+
+  // ---------- Tomorrow (evening wind-down) ----------
+  function fmtHour(h) { h = Number(h) || 20; return new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' }); }
+  async function loadEvening() {
+    evening = evening || { loading: true };
+    try { evening = await api('evening'); } catch (err) { evening = { prep: null, hour: 20, error: err.message }; }
+    if (tab === 'tomorrow' || tab === 'home') render();
+  }
+  function checklist(card, title, items, key) {
+    if (!items || !items.length) return;
+    card.append(elx('h4', 'b-title', title));
+    let ticks = {};
+    try { ticks = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { /* storage unavailable */ }
+    items.forEach((it, i) => {
+      const lab = elx('label', 'check pack-item' + (ticks[i] ? ' done' : ''));
+      const cb = elx('input'); cb.type = 'checkbox'; cb.checked = !!ticks[i];
+      cb.addEventListener('change', () => {
+        ticks[i] = cb.checked; lab.classList.toggle('done', cb.checked);
+        try { localStorage.setItem(key, JSON.stringify(ticks)); } catch (e) { /* ignore */ }
+      });
+      lab.append(cb, document.createTextNode(it));
+      card.append(lab);
+    });
+  }
+  function renderTomorrow(list) {
+    const el = elx;
+    if (evening === null || evening.loading) { empty(list, 'Loading…'); if (evening === null) loadEvening(); return; }
+    const prep = evening.prep && evening.prep.date > today ? evening.prep : null;
+    const prepare = button(prep ? 'Refresh' : 'Prepare tomorrow now', async () => {
+      showStatus('Wilma is preparing tomorrow…');
+      try { evening = await api('eveningNow'); render(); showStatus('Tomorrow is handled.'); } catch (err) { showStatus(err.message, true); }
+    }, prep ? 'ghost small' : 'primary');
+
+    if (!prep) {
+      const c = el('section', 'card');
+      c.append(el('p', 'b-headline', 'Wilma prepares tomorrow every evening at ' + fmtHour(evening.hour) + ' and sends you a notification.'));
+      c.append(prepare);
+      list.append(c);
+    } else {
+      const d = prep.data;
+      const c = el('section', 'card briefing');
+      const head = el('div', 'briefing-head');
+      head.append(el('h3', '', fmtDate(prep.date)), prepare);
+      c.append(head);
+      c.append(el('p', 'b-headline', d.headline));
+      if (d.firstCommitment) {
+        const fc = el('div', 'ev');
+        fc.append(el('div', 'ev-time', d.leaveBy ? 'Leave ' + d.leaveBy : 'First'), el('div', '', d.firstCommitment));
+        c.append(fc);
+      }
+      if (prep.weather) c.append(el('p', 'muted', prep.weather.emoji + ' ' + prep.weather.conditions + ' · H ' + prep.weather.high + '° L ' + prep.weather.low + '° · ' +
+        (prep.weather.rainChance || 0) + '% rain' + (prep.weather.locations && prep.weather.locations.length ? ' · ' + prep.weather.locations.join(' → ') : '')));
+      list.append(c);
+
+      const o = el('section', 'card wx-outfit');
+      o.append(el('h3', '', 'Lay out tonight'));
+      o.append(el('p', 'b-headline', d.outfit.summary));
+      const ul = el('ul', 'b-list');
+      (d.outfit.items || []).forEach(it => { const li = el('li'); li.append(el('strong', '', it.item)); if (it.note) li.append(el('span', 'muted', ' — ' + it.note)); ul.append(li); });
+      o.append(ul);
+      list.append(o);
+
+      const k = el('section', 'card');
+      checklist(k, '🎒 Pack your bag', d.bag, 'wilma.bag.' + prep.date);
+      checklist(k, 'Tonight', d.tonight, 'wilma.tonight.' + prep.date);
+      if (d.dueTomorrow && d.dueTomorrow.length) {
+        k.append(el('h4', 'b-title', 'Due tomorrow'));
+        const dl = el('ul', 'b-list'); d.dueTomorrow.forEach(t => dl.append(el('li', '', t))); k.append(dl);
+      }
+      if (k.childNodes.length) list.append(k);
+    }
+
+    // Brain dump
+    const bd = el('section', 'card brain');
+    bd.append(el('h3', 'b-title', '🧠 Brain dump'));
+    bd.append(el('p', 'muted', 'Anything on your mind? Type or speak it all. Wilma will sort it into tasks, events and things to remember.'));
+    const ta = el('textarea'); ta.rows = 4; ta.placeholder = 'e.g. call the dentist, Leo needs new cleats before Saturday, book flights for March, Sam\'s birthday is the 15th…';
+    const send = button('Sort it', async () => {
+      const text = ta.value.trim();
+      if (!text) return showStatus('Write something first.', true);
+      send.textContent = 'Sorting…';
+      try {
+        const r = await api('ask', { message: 'BRAIN DUMP: ' + text, history: [] });
+        ta.value = '';
+        brainReply = r.reply;
+        out.textContent = r.reply; out.hidden = false;
+        if (r.changed) { memory = null; events = null; maint = null; load(); }
+      } catch (err) { showStatus(err.message, true); }
+      send.textContent = 'Sort it';
+    }, 'primary');
+    const out = el('p', 'brain-out'); out.hidden = !brainReply; out.textContent = brainReply;
+    bd.append(ta, send, out);
+    list.append(bd);
+
+    // Evening time
+    const st = el('section', 'card');
+    const lab = el('label', 'trip-purpose');
+    lab.append(document.createTextNode('Evening wind-down at '));
+    const sel = el('select');
+    for (let h = 15; h <= 23; h++) { const op = el('option', '', fmtHour(h)); op.value = h; sel.append(op); }
+    sel.value = String(evening.hour || 20);
+    sel.addEventListener('change', async () => {
+      try { const r = await api('eveningHour', { hour: Number(sel.value) }); evening.hour = r.hour; showStatus('Evening wind-down set for ' + fmtHour(r.hour) + '.'); }
+      catch (err) { showStatus(err.message, true); }
+    });
+    lab.append(sel); st.append(lab);
+    list.append(st);
+  }
+
+  // ---------- Decision assistant ----------
+  const decDlg = $('#decisionDialog');
+  let decTask = null;
+  async function openDecision(t) {
+    decTask = t;
+    const body = $('#decisionBody');
+    body.replaceChildren(elx('p', 'muted', 'Loading…'));
+    $('#decisionRegen').hidden = true;
+    if (decDlg.showModal) decDlg.showModal(); else decDlg.setAttribute('open', '');
+    try {
+      let r = await api('decision', { id: t.id });
+      if (!r.brief) {
+        body.replaceChildren(elx('p', 'muted', 'Wilma is reading the details and preparing your options… (up to a minute)'));
+        r = await api('decisionBrief', { id: t.id });
+      }
+      drawDecision(r.brief);
+    } catch (err) { body.replaceChildren(elx('p', 'error', err.message)); }
+  }
+  $('#decisionRegen').addEventListener('click', async () => {
+    if (!decTask) return;
+    $('#decisionBody').replaceChildren(elx('p', 'muted', 'Rebuilding the brief…'));
+    try { drawDecision((await api('decisionBrief', { id: decTask.id })).brief); }
+    catch (err) { $('#decisionBody').replaceChildren(elx('p', 'error', err.message)); }
+  });
+  function drawDecision(b) {
+    const el = elx;
+    const body = $('#decisionBody'); body.replaceChildren();
+    $('#decisionRegen').hidden = false;
+    body.append(el('p', 'b-headline', b.question));
+    body.append(el('p', 'muted', (b.deadline ? '⏳ Decide by ' + fmtDate(b.deadline) + ' · ' : '') + (b.deadlineNote || '')));
+    if (b.recommendation && b.recommendation.option) {
+      const rec = el('div', 'dec-rec');
+      rec.append(el('div', 'b-title', 'Wilma suggests · ' + b.recommendation.confidence + ' confidence'));
+      rec.append(el('div', 'dec-rec-opt', b.recommendation.option));
+      rec.append(el('div', 'muted', b.recommendation.reason));
+      body.append(rec);
+    }
+    (b.options || []).forEach((o, i) => {
+      const card = el('div', 'dec-opt' + (b.recommendation && b.recommendation.option === o.label ? ' recommended' : ''));
+      const top = el('div', 'dec-opt-top');
+      top.append(el('strong', '', o.label));
+      if (o.cost) top.append(badge(o.cost, 'soon'));
+      card.append(top);
+      if (o.summary) card.append(el('p', 'muted', o.summary));
+      const pc = el('div', 'dec-pc');
+      if (o.pros && o.pros.length) { const ul = el('ul', 'b-list good'); o.pros.forEach(x => ul.append(el('li', '', x))); pc.append(ul); }
+      if (o.cons && o.cons.length) { const ul = el('ul', 'b-list cons'); o.cons.forEach(x => ul.append(el('li', '', x))); pc.append(ul); }
+      card.append(pc);
+      if (o.followUps && o.followUps.length) card.append(el('p', 'muted dec-next', 'Then: ' + o.followUps.map(f => f.title).join(' · ')));
+      card.append(button('Choose ' + o.label, async () => {
+        if (!confirm('Go with "' + o.label + '"? Wilma will close this decision and add the follow-up tasks.')) return;
+        try {
+          const r = await api('decide', { id: decTask.id, option: i, note: '' });
+          if (decDlg.close) decDlg.close(); else decDlg.removeAttribute('open');
+          showStatus('Decided: ' + r.chosen + (r.created.length ? '. Added ' + r.created.length + ' follow-up task' + (r.created.length === 1 ? '' : 's') + '.' : '.'));
+          load();
+        } catch (err) { showStatus(err.message, true); }
+      }, 'primary small'));
+      body.append(card);
+    });
+    const sec = (title, items) => {
+      if (!items || !items.length) return;
+      body.append(el('h4', 'b-title', title));
+      const ul = el('ul', 'b-list'); items.forEach(x => ul.append(el('li', '', x))); body.append(ul);
+    };
+    sec('Questions that decide it', b.keyQuestions);
+    if (b.ifNoDecision) { body.append(el('h4', 'b-title', 'If you do nothing')); body.append(el('p', '', b.ifNoDecision)); }
+    sec('Not known yet', b.missingInfo);
+  }
+
+  // ---------- Maintenance ----------
+  const MAINT_CAT = { home: '🏠 Home', car: '🚗 Car', health: '🩺 Health', pets: '🐾 Pets', finance: '💳 Finance', personal: '• Personal' };
+  async function loadMaint() {
+    maint = maint || { loading: true };
+    try { maint = await api('maintenance'); } catch (err) { maint = { items: [], log: [], profile: null, error: err.message }; }
+    if (tab === 'maintenance' || tab === 'home') render();
+  }
+  function maintQuestionnaire(profile) {
+    const el = elx;
+    const p = profile || {};
+    const f = el('form', 'card wx-form maint-form');
+    const feats = ['Central heating / AC (HVAC)', 'Furnace or boiler', 'Water heater', 'Gutters', 'Lawn / garden', 'Sprinklers', 'Pool or hot tub',
+      'Fireplace / chimney', 'Septic system', 'Well water', 'Dryer vent', 'Fridge water filter', 'Generator', 'Snow blower', 'Water softener', 'Solar panels'];
+    f.innerHTML = `
+      <h3 class="b-title">About your home & life</h3>
+      <label>Home<select name="home"><option value="own house">I own a house</option><option value="own condo/apartment">I own a condo / apartment</option><option value="rent">I rent</option></select></label>
+      <div class="b-title">Your home has</div>
+      <div class="maint-feats">${feats.map(x => `<label class="check"><input type="checkbox" name="feat" value="${x}"> ${x}</label>`).join('')}</div>
+      <label>Vehicles<input name="vehicles" placeholder="e.g. 2019 Honda CR-V (gas), Tesla Model 3 (EV)"></label>
+      <label>Pets<input name="pets" placeholder="e.g. dog (Max, 5), cat"></label>
+      <label>Health checkups for<input name="people" placeholder="e.g. me, partner, kids aged 8 and 12"></label>
+      <label>Region / climate<input name="region" placeholder="e.g. Massachusetts — cold, snowy winters"></label>
+      <label>Anything else<input name="other" placeholder="e.g. boat, rental property, bikes"></label>
+      <div class="sheet-actions"><span class="spacer"></span><button class="primary" type="submit">Build my schedule</button></div>`;
+    const e = f.elements;
+    if (p.home) e.home.value = p.home;
+    (p.features || []).forEach(x => { const cb = f.querySelector('input[value="' + x.replace(/"/g, '') + '"]'); if (cb) cb.checked = true; });
+    ['vehicles', 'pets', 'people', 'region', 'other'].forEach(k => { if (p[k]) e[k].value = p[k]; });
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const answers = { home: e.home.value, features: Array.from(f.querySelectorAll('input[name=feat]:checked')).map(x => x.value),
+        vehicles: e.vehicles.value, pets: e.pets.value, people: e.people.value, region: e.region.value, other: e.other.value };
+      const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Building…';
+      try {
+        const r = await api('maintenanceSetup', { answers });
+        showStatus('Added ' + r.created.length + ' maintenance item' + (r.created.length === 1 ? '' : 's') + '.');
+        maint = null; load(); render();
+      } catch (err) { showStatus(err.message, true); btn.disabled = false; btn.textContent = 'Build my schedule'; }
+    });
+    return f;
+  }
+  function renderMaintenance(list) {
+    const el = elx;
+    if (maint === null || maint.loading) { empty(list, 'Loading…'); if (maint === null) loadMaint(); return; }
+    if (!maint.profile) {
+      list.append(el('p', 'muted maint-intro', 'Answer a few questions and Wilma will build a seasonal schedule (filters, gutters, car service, checkups…) as repeating tasks, so you never have to remember them.'));
+      list.append(maintQuestionnaire(null));
+      return;
+    }
+    const bar = el('div', 'mem-bar wd-bar');
+    bar.append(button('Update questionnaire', () => { const q = maintQuestionnaire(maint.profile); bar.after(q); q.scrollIntoView({ behavior: 'smooth' }); }, 'ghost'));
+    bar.append(button('+ Item', () => { go('home'); setTimeout(() => { manualSource = 'maintenance'; $('#moreBtn').click(); const f = $('#manualAdd').elements; f.repeat.value = 'yearly'; f.category.value = 'home'; }, 200); }, 'ghost'));
+    list.append(bar);
+    const byCat = {};
+    maint.items.forEach(i => (byCat[i.category] = byCat[i.category] || []).push(i));
+    if (!maint.items.length) empty(list, 'No maintenance items yet.');
+    Object.keys(MAINT_CAT).concat(Object.keys(byCat).filter(c => !MAINT_CAT[c])).forEach(cat => {
+      const items = byCat[cat]; if (!items || !items.length) return;
+      const card = el('section', 'card mem-card');
+      card.append(el('h3', 'mem-subject', (MAINT_CAT[cat] || cat) + ' · ' + items.length));
+      items.forEach(i => {
+        const row = el('div', 'mem-row wd-row');
+        const text = el('div', 'mem-text');
+        text.append(el('div', 'wd-name', i.title));
+        const chips = el('div', 'badges');
+        const dd = daysBetween(today, i.due);
+        chips.append(badge(dd < 0 ? 'Overdue · ' + fmtDate(i.due) : dd <= 7 ? 'Due ' + fmtDate(i.due) : 'Next ' + fmtDate(i.due), dd < 0 ? 'overdue' : dd <= 7 ? 'soon' : ''));
+        if (i.repeat) chips.append(badge('↻ ' + (i.repeat === 'semiannual' ? 'every 6 months' : i.repeat), 'repeat'));
+        text.append(chips);
+        text.append(el('div', 'muted wd-worn', (i.lastDone ? 'Last done ' + fmtDate(i.lastDone) : 'Not logged yet') + (i.details ? ' · ' + i.details : '')));
+        const tools = el('div', 'wd-tools');
+        tools.append(button('Done', async () => {
+          try {
+            const r = await api('complete', { id: i.id });
+            showStatus('Logged. Next one ' + (r.next ? fmtDate(r.next.due) : 'scheduled') + '.');
+            maint = null; load(); render();
+          } catch (err) { showStatus(err.message, true); }
+        }, 'primary small'));
+        row.append(text, tools); card.append(row);
+      });
+      list.append(card);
+    });
+    if (maint.log && maint.log.length) {
+      const d = el('details', 'past-trips');
+      d.append(el('summary', 'group-title', 'History (' + maint.log.length + ')'));
+      const c = el('section', 'card');
+      maint.log.forEach(l => { const r = el('div', 'ev'); r.append(el('div', 'ev-time', fmtDate(l.date)), el('div', '', l.title)); c.append(r); });
+      d.append(c); list.append(d);
+    }
   }
 
   // ---------- Memory ----------
@@ -1273,7 +1583,7 @@
     if (history.length > 1 && location.hash) history.back();
     else { history.replaceState(null, '', location.pathname); syncFromHash(); }
   });
-  $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; weather = null; wardrobe = null; load(); loadBriefing(); });
+  $('#refreshBtn').addEventListener('click', () => { events = null; memory = null; trips = null; weather = null; wardrobe = null; evening = null; maint = null; load(); loadBriefing(); });
 
   // ---------- Manual add ----------
   $('#moreBtn').addEventListener('click', () => {
@@ -1282,7 +1592,7 @@
     $('#moreBtn').setAttribute('aria-expanded', String(!form.hidden));
     if (!form.hidden) setTimeout(() => form.elements.title.focus(), 50);
   });
-  $('#manualCancel').addEventListener('click', () => { $('#manualAdd').reset(); $('#manualAdd').hidden = true; });
+  $('#manualCancel').addEventListener('click', () => { $('#manualAdd').reset(); $('#manualAdd').hidden = true; manualSource = ''; });
 
   $('#manualAdd').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1292,8 +1602,9 @@
       const data = await api('add', {
         title: f.title.value, details: f.details.value, due: f.due.value,
         category: f.category.value, priority: f.priority.value, waitingOn: f.waitingOn.value,
-        repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked
+        repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked, source: manualSource || undefined
       });
+      if (manualSource) { manualSource = ''; maint = null; }
       tasks.push(data.task);
       form.reset(); form.hidden = true;
       render(); showStatus('Added.');
@@ -1352,7 +1663,7 @@
     try {
       const data = await api('ask', { message, history, attachments: sending });
       chat.push({ role: 'assistant', text: data.reply });
-      if (data.changed) { events = null; memory = null; trips = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
+      if (data.changed) { events = null; memory = null; trips = null; maint = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
     } catch (err) {
       chat.push({ role: 'assistant', text: '⚠ ' + err.message });
       attachments = sending; renderAttachments();

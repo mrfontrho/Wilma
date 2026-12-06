@@ -211,7 +211,9 @@ function outfitForToday_(force) {
     'FEEDBACK HISTORY (most recent last): ' + JSON.stringify(feedback),
     'TODAY\'S LOCATIONS & WEATHER: ' + JSON.stringify(w.locations.filter(l => !l.error).map(l => ({ name: l.name, type: l.type, notes: l.notes, now: l.current, today: l.today }))),
     'WARDROBE: ' + JSON.stringify(safe_(wardrobeForPrompt_, [])),
-    'TODAY\'S CALENDAR: ' + JSON.stringify(events)
+    'TODAY\'S CALENDAR: ' + JSON.stringify(events),
+    'LAST NIGHT\'S SUGGESTION FOR TODAY (they may have laid it out — keep it unless the forecast changed meaningfully, and say so if you change it): ' +
+      JSON.stringify(safe_(() => { const e = JSON.parse(prop_('EVENING_PREP', 'null')); return e && e.date === today_() ? e.data.outfit : null; }, null))
   ].join('\n');
   const outfit = callClaude_(systemPrompt_(), [{ type: 'text', text: prompt }], OUTFIT_SCHEMA, 4000);
   const rec = { date: today_(), locKey: locKey, generatedAt: nowIso_(), outfit: outfit,

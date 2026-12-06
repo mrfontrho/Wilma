@@ -9,7 +9,8 @@ const JOBS = {
   scanCalendar:   { label: 'Calendar scan',    staleMinutes: 26 * 60 },
   dailyBriefing:  { label: 'Morning briefing', staleMinutes: 26 * 60 },
   weeklyReview:   { label: 'Weekly review',    staleMinutes: 8 * 24 * 60 },
-  checkReminders: { label: 'Reminders',        staleMinutes: 30 }
+  checkReminders: { label: 'Reminders',        staleMinutes: 30 },
+  eveningPrep:    { label: 'Evening wind-down', staleMinutes: 26 * 60 }
 };
 
 function healthRecord_(job) {
@@ -96,4 +97,5 @@ function ensureTriggers_() {
   if (!have.dailyBriefing) ScriptApp.newTrigger('dailyBriefing').timeBased().everyDays(1).atHour(hour).create();
   if (!have.weeklyReview) ScriptApp.newTrigger('weeklyReview').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(16).create();
   if (!have.checkReminders) ScriptApp.newTrigger('checkReminders').timeBased().everyMinutes(5).create();
+  if (!have.eveningPrep) ScriptApp.newTrigger('eveningPrep').timeBased().everyDays(1).atHour(Math.min(Math.max(Number(prop_('EVENING_HOUR', '20')), 15), 23)).create();
 }

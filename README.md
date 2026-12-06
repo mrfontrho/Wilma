@@ -25,6 +25,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | Priorities for the week, decisions, a day-by-day plan, follow-ups, what to defer or drop, and last week's wins. |
+| `eveningPrep` | every evening (8pm default) | Prepares tomorrow: outfit to lay out, bag checklist, first commitment and leave time; sends one notification. |
 | `checkReminders` | every 5 min | Sends a push notification before each event (15 minutes by default, `REMINDER_MINUTES`). |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 | Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
@@ -53,6 +54,21 @@ Open the **Weather & wear** tile and set your location (search for your town, or
 **👕 Wardrobe:** every reviewed photo adds new items (name, type, colour, warmth, waterproof, formality) or updates ones Wilma recognises (times worn, last worn). Open the **Wardrobe** tile to see, edit, add or remove items. Outfit advice and **trip packing lists** choose from your own clothes. On the Trips tab, set a trip's **purpose** (personal / work / mixed) so packing follows the right dress code, and anything you don't own shows under "Consider buying".
 
 Cost: about 1–2¢ a day for the outfit and about 2–4¢ per photo review in Claude usage; the weather data is free.
+
+## 🌙 Evening wind-down
+Every evening (8pm by default; change it at the bottom of the **Tomorrow** screen) Wilma prepares tomorrow and sends one notification: "Tomorrow is handled". The Tomorrow screen shows:
+- the shape of the day, your first commitment and roughly when to leave
+- **an outfit to lay out tonight**, from tomorrow's forecast at tomorrow's locations, your dress codes, comfort feedback and wardrobe (the morning advice sticks with it unless the forecast changes meaningfully)
+- a **🎒 bag checklist**, small things to do **tonight**, and what's **due tomorrow**
+- a **🧠 brain dump** box: type everything on your mind and Wilma sorts it into tasks, events and memories
+
+After 5pm the Tomorrow tile moves to the top of the home screen.
+
+## 🧭 Decision assistant
+Tasks marked **Decision** get a **🧭 Decide** button (and a **Decisions** tile appears while any are open). Wilma reads the original email and attachments and prepares a brief: the question, the deadline and where it comes from, 2–4 options with costs and pros/cons, the questions that actually decide it, what happens if you do nothing, and her recommendation with a confidence level. Tap **Choose…** and the decision closes and its follow-up tasks (register, pay, reply…) are created. Briefs are also prepared automatically, with a notification, when a decision is due within 5 days. About 3–5¢ per brief.
+
+## 🔧 Maintenance autopilot
+Open the **Maintenance** tile and answer a short questionnaire (home features, vehicles, pets, who needs checkups, region). Wilma builds a seasonally timed schedule of repeating tasks (filters, gutters, smoke alarms, car service, dental cleanings, vet visits…), spread out so it isn't overwhelming. The Maintenance screen shows what's next and **when you last did each item**; tap **Done** to log it and schedule the next. Ask Wilma "when did I last change the HVAC filter?" Far-off maintenance items stay off your Upcoming list until they're within two weeks.
 
 ## Memory
 Wilma keeps a private memory in the "Memory" tab of her data sheet. Add to it by telling Wilma ("remember Leo's shoe size is 5", "Sam's birthday is Dec 15, he wants a smoker"), with **+ Remember** on the board's **Memory** tab, or by forwarding an email with "remember this". Ask later ("what's Leo's shoe size?").

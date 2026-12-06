@@ -70,7 +70,7 @@
           <label>Category
             <select name="category">
               <option>work</option><option>personal</option><option>family</option><option>health</option>
-              <option>finance</option><option>home</option><option>travel</option><option>errands</option>
+              <option>finance</option><option>home</option><option>car</option><option>pets</option><option>travel</option><option>errands</option>
               <option>learning</option><option selected>other</option>
             </select>
           </label>
@@ -83,7 +83,7 @@
             <select name="repeat">
               <option value="">never</option><option value="daily">daily</option><option value="weekdays">weekdays</option>
               <option value="weekly">weekly</option><option value="biweekly">every 2 weeks</option>
-              <option value="monthly">monthly</option><option value="quarterly">every 3 months</option><option value="yearly">yearly</option>
+              <option value="monthly">monthly</option><option value="quarterly">every 3 months</option><option value="semiannual">every 6 months</option><option value="yearly">yearly</option>
             </select>
           </label>
           <label class="span2">Waiting on (optional)<input name="waitingOn" placeholder="e.g. Dana's reply" maxlength="100"></label>
@@ -170,6 +170,18 @@
     </form>
   </dialog>
   <input type="file" id="contactsFile" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" hidden>
+
+  <dialog id="decisionDialog" class="sheet decision-sheet">
+    <form method="dialog">
+      <h3>Decision</h3>
+      <div id="decisionBody"></div>
+      <div class="sheet-actions">
+        <button type="button" id="decisionRegen" class="ghost small" hidden>Rebuild brief</button>
+        <span class="spacer"></span>
+        <button type="submit" class="ghost">Close</button>
+      </div>
+    </form>
+  </dialog>
 
   <template id="taskTpl">
     <article class="task card">
