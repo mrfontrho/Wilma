@@ -2475,6 +2475,8 @@
 
   // ---------- People (contacts) ----------
   let peopleQuery = '';
+  /** "Paul Racone (Teacher Paul)" when other names are saved. */
+  const nameWithAka = (p) => p.aliases && String(p.aliases).trim() ? p.name + ' (' + String(p.aliases).trim() + ')' : p.name;
   function filterPeople(q) {
     return ((memory && memory.people) || []).filter(p => !q || [p.name, p.aliases, p.relationship, p.phone, p.email, p.address]
       .concat(p.facts.map(f => f.text)).join(' ').toLowerCase().includes(q));
@@ -2488,7 +2490,7 @@
       const row = mk('button', 'person-row'); row.type = 'button';
       row.append(mk('span', 'person-avatar', initials(p.name)));
       const info = mk('span', 'person-info');
-      info.append(mk('span', 'person-name', p.name));
+      info.append(mk('span', 'person-name', nameWithAka(p)));
       const bits = [p.relationship, p.birthday ? 'Birthday ' + fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.inDays <= 30 ? ' (' + (p.birthday.inDays === 0 ? 'today' : 'in ' + p.birthday.inDays + 'd') + ')' : '') : '',
         p.facts.length ? p.facts.length + ' fact' + (p.facts.length === 1 ? '' : 's') : ''].filter(Boolean);
       info.append(mk('span', 'muted small', bits.join(' · ') || 'No details yet'));
@@ -2520,7 +2522,7 @@
       soon.slice(0, 5).forEach(p => {
         const row = mk('div', 'ev mem-edit');
         row.append(mk('div', 'ev-time', p.birthday.inDays === 0 ? 'Today' : p.birthday.inDays === 1 ? 'Tomorrow' : 'In ' + p.birthday.inDays + 'd'));
-        const body = mk('div'); body.append(mk('div', '', p.name), mk('div', 'muted', fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.turning ? ' · turning ' + p.birthday.turning : '')));
+        const body = mk('div'); body.append(mk('div', '', nameWithAka(p)), mk('div', 'muted', fmtMemDate({ date: '0000' + p.birthday.date.slice(4) }) + (p.birthday.turning ? ' · turning ' + p.birthday.turning : '')));
         row.append(body); row.addEventListener('click', () => openPerson(p.id));
         sc.append(row);
       });
