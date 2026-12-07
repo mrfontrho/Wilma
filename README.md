@@ -191,6 +191,7 @@ At console.anthropic.com, add a little credit, set a monthly spend limit, then g
 | `BRIEFING_HOUR` | | hour of the morning briefing, default `6` |
 | `EXTRA_CALENDAR_IDS` | | other calendars to read for conflicts, comma-separated |
 | `AUTO_ADD_EVENTS` | | `true` (default) or `false` to get "add to calendar" tasks instead |
+| `GOOGLE_MAPS_KEY`, `HOME_ADDRESS` | | for drive times; enter them in the app under **Settings → Google Maps** (the editor can't edit properties once there are more than 50) |
 
 5. Run **`setup`** and approve Google's permission screen. (It will say the app is unverified, because it's your own script: Advanced → Go to project.) Then run **`testClaude`**, then **`processInbox`**.
 

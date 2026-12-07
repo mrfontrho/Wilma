@@ -1192,6 +1192,10 @@ function handle_(p) {
         return json_(Object.assign({ ok: true }, settings_()));
       case 'settingsSave':
         return json_(Object.assign({ ok: true }, saveSettings_(p)));
+      case 'mapsSave':
+        return json_({ ok: true, maps: mapsSave_(p) });
+      case 'mapsTest':
+        return json_(Object.assign({ ok: true }, mapsTest_(p)));
       case 'ask':
         return json_(Object.assign({ ok: true }, ask_(p)));
       case 'memory':

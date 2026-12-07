@@ -2259,6 +2259,7 @@
     ['alerts', '🔔', 'Notifications & automations', 'Push notifications on this phone, test, automatic tasks and alerts'],
     ['schedule', '🕘', 'Schedule & routines', 'Work hours, briefing, wind-down, quiet hours, reminders'],
     ['email', '✉️', 'Email', 'Your addresses, senders, recent emails'],
+    ['maps', '🗺️', 'Google Maps', 'Maps key, home address, drive-time test'],
     ['models', '🧠', 'AI models', 'Quality vs cost per feature'],
     ['security', '🔒', 'Devices & security', 'Signed-in devices, lock'],
     ['status', '🩺', 'System status', 'Health, backups, Skylight'],
@@ -2273,6 +2274,7 @@
       case 'schedule': { const ws = sd.workSchedule || {}; return (ws.set ? workSummary(ws) : 'Work schedule not set') + ' · brief ' + fmtHour(pr.briefingHour || 6); }
       case 'email': { const em = sd.email || { reportTo: [], mine: [] }; const n = (em.reportTo || []).length + (em.mine || []).length; return n + ' address' + (n === 1 ? '' : 'es') + ' of yours' + (pr.emailFromMeOnly ? ' · only email involving you' : ''); }
       case 'models': { const v = Object.values(sd.models || {}); const same = v.every(x => x === v[0]); return same && v[0] ? MODEL_LABEL[v[0]].split(' ·')[0] + ' everywhere' : 'Mixed'; }
+      case 'maps': { const mp = sd.maps || {}; return mp.configured ? 'Connected' + (mp.home ? ' · home set' : ' · add home address') : 'Not set up'; }
       case 'security': return devices ? devices.length + ' signed-in device' + (devices.length === 1 ? '' : 's') : 'Signed-in devices, lock this device';
       case 'status': { const h = sd.health || { ok: true, issues: [] }; const bk = sd.backup || {}; return (h.ok ? 'All systems normal' : (h.issues || []).filter(i => !i.minor).length + ' issue(s)') + (bk.last ? ' · backup ' + fmtDate(bk.last) : ''); }
       case 'display': return 'Text size ' + ({ '1': 'normal', '1.12': 'large', '1.25': 'extra large' }[store.get('textScale') || '1'] || 'normal');
@@ -2290,6 +2292,7 @@
   }
   function settingsPill(key) {
     if (key === 'status') { const h = settingsData.health || { ok: true }; return h.ok ? ['ALL GOOD', 'ok'] : ['ATTENTION', 'warn']; }
+    if (key === 'maps') { const mp = settingsData.maps || {}; return mp.configured && mp.lastError ? ['CHECK', 'warn'] : null; }
     if (key === 'security') { const weak = (settingsData.health && settingsData.health.issues || []).some(i => /access code/i.test(i.message || '')); return weak ? ['CHECK', 'warn'] : null; }
     if (key === 'spend') { const sp = settingsData.spend || {}; return sp.alertAt && sp.today >= sp.alertAt ? ['HIGH TODAY', 'warn'] : null; }
     return null;
@@ -2469,6 +2472,8 @@
     sc.append(settingRow('Suggest texts to send', tsug, 'Birthday wishes, thank-yous, check-ins… drafted and sent to you as a notification at the right time.'));
     list.append(sc);
 
+    } else if (key === 'maps') {
+      list.append(mapsCard());
     } else if (key === 'email') {
       if (!forSearch) list.append(emailCard());
     } else if (key === 'security') {
@@ -2558,6 +2563,57 @@
       }
     })();
     c.append(el('p', 'muted set-hint', 'Each task and event has its own Notify choice (tap a task → When…, or edit an event). If a notification ever reaches no phone, System status says so.'));
+    return c;
+  }
+
+  // Google Maps: the key is sent once and stored in Script Properties; it is never shown or sent back
+  function mapsCard() {
+    const el = elx;
+    const mp = settingsData.maps || {};
+    const c = el('section', 'card');
+    c.append(el('h3', 'b-title', 'Google Maps'));
+    const st = el('p', mp.configured && !mp.lastError ? 'ok-text' : 'muted',
+      mp.configured ? (mp.lastError ? '⚠ ' + mp.lastError : '● Key saved' + (mp.lastOk ? ' · last worked ' + fmtDate(mp.lastOk) : ' · not tested yet')) : 'No key saved yet.');
+    c.append(st);
+
+    const key = el('input'); key.type = 'password'; key.autocomplete = 'off'; key.spellcheck = false;
+    key.placeholder = mp.configured ? 'Paste a new key to replace it' : 'Paste your API key';
+    key.setAttribute('aria-label', 'Google Maps API key');
+    const home = el('input'); home.type = 'text'; home.autocomplete = 'street-address'; home.value = mp.home || '';
+    home.placeholder = 'Street, town, state'; home.setAttribute('aria-label', 'Home address');
+    const keyRow = settingRow('API key', key, 'From Google Cloud → Keys & Credentials → Show key. Saved privately in Wilma; never shown again.'); keyRow.classList.add('stack');
+    const homeRow = settingRow('Home address', home, 'Where drives start from.'); homeRow.classList.add('stack');
+    c.append(keyRow, homeRow);
+    const save = button('Save', async () => {
+      const patch = { home: home.value };
+      if (key.value.trim()) patch.key = key.value.trim();
+      save.disabled = true;
+      try { const r = await api('mapsSave', patch); key.value = ''; settingsData.maps = r.maps; showStatus('Google Maps settings saved.'); render(); }
+      catch (err) { showStatus(err.message, true); }
+      finally { save.disabled = false; }
+    }, 'primary small');
+    const sp = el('div', 'set-pair'); sp.append(save); c.append(sp);
+
+    if (mp.configured) {
+      c.append(el('div', 'set-sub', 'Test a drive'));
+      const to = el('input'); to.type = 'text'; to.placeholder = 'e.g. the nearest airport, or an address';
+      to.setAttribute('aria-label', 'Test destination');
+      const out = el('p', 'muted');
+      const test = button('Test', async () => {
+        if (!to.value.trim()) { showStatus('Type a place to drive to.', true); return; }
+        test.disabled = true; out.className = 'muted'; out.textContent = 'Asking Google Maps…';
+        try {
+          const r = await api('mapsTest', { to: to.value.trim() });
+          const rt = r.route; settingsData.maps = r.maps;
+          out.className = 'ok-text';
+          out.textContent = '✓ ' + rt.minutes + ' min (' + rt.miles + ' mi) from home right now' + (rt.typicalMinutes && rt.typicalMinutes !== rt.minutes ? ', usually ' + rt.typicalMinutes + ' min' : '') + '. Maps is working.';
+        } catch (err) { out.className = 'warn-text'; out.textContent = err.message; }
+        finally { test.disabled = false; }
+      }, 'ghost small');
+      const tr = settingRow('Drive to', to); tr.classList.add('stack');
+      const tp = el('div', 'set-pair'); tp.append(test); c.append(tr, tp, out);
+      c.append(el('p', 'muted set-hint', (mp.callsToday || 0) + ' of ' + (mp.cap || 200) + ' Maps lookups used today (Wilma\'s own daily cap).'));
+    }
     return c;
   }
 

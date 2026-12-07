@@ -48,6 +48,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 ## Configuration (Script Properties)
 - **Required:** `ANTHROPIC_API_KEY`, `ACCESS_CODE`, `CALENDAR_ID`, `REPORT_TO` (or `REPORT_RECIPIENTS`).
 - **Optional (all editable in Settings):** `TRUSTED_SENDERS`, `ALLOWED_SENDERS` (addresses or @domains), `EMAIL_FROM_ME_ONLY`, `SPEND_ALERT` (auto/off/dollars), `ABOUT_ME`, `BOARD_URL`, `EXTRA_CALENDAR_IDS`, `BRIEFING_HOUR`, `EVENING_HOUR`, quiet hours, reminder lead times, `MODEL_<group>`, toggles.
+- **Google Maps (entered in Settings → Google Maps, never in chat):** `GOOGLE_MAPS_KEY` (Routes API only), `HOME_ADDRESS`. State: `MAPS_DAY` (daily call count, cap 200), `MAPS_LAST`. The editor can't edit Script Properties once there are more than 50, so new keys are saved from the app.
 - **Set by Wilma herself:** VAPID keys, `DEVICE_SECRET`, usage totals, health records, and similar state.
 - **Deploy secrets (GitHub):** `CLASPRC_JSON`, `SCRIPT_ID`.
 
@@ -88,6 +89,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Recent updates (newest first)
 
+- **Google Maps setup (Maps.gs):** Settings → Google Maps saves the Routes API key (never returned to the app) and home address, shows status and today's call count, and has a drive-time test. `mapsRoute_()` / `driveTime_()` call Routes API computeRoutes with live traffic through UrlFetchApp (no new scope), cache 15 minutes, cap 200 calls a day, and record failures for Settings. Next: leave-by alerts and travel times on events.
 - **Upcoming + task editor:** Upcoming starts with Past due and Today (the home icon counts them and turns amber when something is overdue). `editTask()` dialog on every task (open or done) edits title, details, date, time, notify, category, priority, repeat and waiting on through `update`. Task rows show the notification time (`notifyLabel()`).
 
 - **Cleaner notifications:** status-bar icon `icons/badge-96.png` (white W on transparent; Android masks the badge, the old colour favicon showed as a blank/Chrome icon). Push rows are one per phone: `pushSubscribe_(endpoint, device, deviceId, oldEndpoint)` (new `deviceId` column = signed-in device) removes duplicate rows for the endpoint and older rows of the same device, under a lock; `notify_` sends one wake-up per endpoint; `pushPending_` returns messages for every token sharing the caller's endpoint. A duplicate row caused a second wake-up that found nothing and showed the generic "Wilma — You have an update" card. The service worker now re-shows the newest Wilma notification silently instead of adding that card. The board's re-registration key is `pushHeal2` so it runs once on the next open.

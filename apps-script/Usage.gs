@@ -226,6 +226,7 @@ function settings_() {
       reportTo: addressesIn_(reportTo_()), mine: addressesIn_(prop_('TRUSTED_SENDERS', '')),
       allowed: allowedSenders_(), recent: recentSenders_()
     },
+    maps: safe_(mapsStatus_, null),
     health: healthSummary_()
   };
 }
