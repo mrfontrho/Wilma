@@ -88,6 +88,8 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Recent updates (newest first)
 
+- **Upcoming + task editor:** Upcoming starts with Past due and Today (the home icon counts them and turns amber when something is overdue). `editTask()` dialog on every task (open or done) edits title, details, date, time, notify, category, priority, repeat and waiting on through `update`. Task rows show the notification time (`notifyLabel()`).
+
 - **Cleaner notifications:** status-bar icon `icons/badge-96.png` (white W on transparent; Android masks the badge, the old colour favicon showed as a blank/Chrome icon). Push rows are one per phone: `pushSubscribe_(endpoint, device, deviceId, oldEndpoint)` (new `deviceId` column = signed-in device) removes duplicate rows for the endpoint and older rows of the same device, under a lock; `notify_` sends one wake-up per endpoint; `pushPending_` returns messages for every token sharing the caller's endpoint. A duplicate row caused a second wake-up that found nothing and showed the generic "Wilma — You have an update" card. The service worker now re-shows the newest Wilma notification silently instead of adding that card. The board's re-registration key is `pushHeal2` so it runs once on the next open.
 
 - **Notifications per item + delivery check:**

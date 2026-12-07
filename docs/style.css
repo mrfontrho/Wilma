@@ -1188,3 +1188,6 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .task-actions .kid-pick { flex-basis: 100%; margin: 0 0 2px; order: -1; }
 
 .ok-text { color: var(--ok); }
+.edit-dlg .ground-box { max-height: 86vh; overflow-y: auto; }
+.edit-dlg textarea { width: 100%; resize: vertical; }
+.m-notify { white-space: nowrap; }

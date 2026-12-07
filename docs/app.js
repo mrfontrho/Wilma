@@ -455,7 +455,79 @@
     const opts = (withDefault ? [['', withDefault]] : []).concat(timed ? TIMED_NOTIFY : DAY_NOTIFY).filter((o, i, a) => a.findIndex(x => x[0] === o[0]) === i);
     sel.replaceChildren(...opts.map(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; return o; }));
     sel.value = opts.some(o => o[0] === String(value)) ? String(value) : opts[0][0];
+  }  /** When a task will notify, for its row: "8:45 AM", "8 AM", "6 PM day before", "off", or '' for none. */
+  function notifyLabel(t) {
+    if (!t.due && !t.dueTime) return '';
+    if (t.remind === 'off') return t.dueTime ? 'off' : '';
+    if (t.remind === 'eve') return '6 PM day before';
+    if (!t.dueTime) return t.remind === 'morning' ? '8 AM' : '';
+    const lead = +t.remind || 0;
+    const [h, m] = t.dueTime.split(':').map(Number);
+    let mins = h * 60 + m - lead;
+    const dayBefore = mins < 0; if (dayBefore) mins += 1440;
+    return fmtClock(('0' + Math.floor(mins / 60)).slice(-2) + ':' + ('0' + (mins % 60)).slice(-2)) + (dayBefore ? ' day before' : '');
   }
+
+  /** Full task editor: title, details, date, time, notification, category, priority, repeat, waiting on. */
+  function editTask(t) {
+    return new Promise((resolve) => {
+      const dlg = document.createElement('dialog'); dlg.className = 'ground-dlg when-dlg edit-dlg';
+      const box = elx('form', 'ground-box');
+      box.append(elx('h3', 'b-title', 'Edit task'));
+      const lab = (txt, input) => { const l = elx('label', '', txt); l.append(input); return l; };
+      const inp = (type, value, attrs) => { const i = document.createElement(type === 'textarea' ? 'textarea' : 'input'); if (type !== 'textarea') i.type = type; i.value = value || ''; Object.assign(i, attrs || {}); return i; };
+      const copySelect = (name, value) => {
+        const src = $('#manualAdd select[name=' + name + ']');
+        const sel = document.createElement('select');
+        Array.from(src.options).forEach(o => { const c = document.createElement('option'); c.value = o.value; c.textContent = o.textContent; sel.append(c); });
+        sel.value = value || ''; if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+        return sel;
+      };
+      const ti = inp('text', t.title, { maxLength: 200, required: true });
+      const de = inp('textarea', t.details, { maxLength: 2000, rows: 4 });
+      const d = inp('date', t.due); const tm = inp('time', t.dueTime);
+      const r = document.createElement('select');
+      let wasTimed = null;
+      const sync = () => {
+        const timed = !!tm.value;
+        if (timed === wasTimed) return;
+        const cur = wasTimed === null ? (t.remind === undefined ? '' : String(t.remind)) : r.value;
+        fillNotify(r, timed, timed ? (cur === '' || cur === 'morning' ? '0' : cur) : (/^\d+$/.test(cur) ? '' : cur));
+        wasTimed = timed;
+      };
+      tm.addEventListener('input', sync); sync();
+      const cat = copySelect('category', t.category), pri = copySelect('priority', t.priority || 'normal'), rep = copySelect('repeat', t.repeat);
+      const wo = inp('text', t.waitingOn, { maxLength: 100, placeholder: 'Who or what (leave empty if not waiting)' });
+      const g1 = elx('div', 'row2'); g1.append(lab('Date', d), lab('Time', tm));
+      const g2 = elx('div', 'row2'); g2.append(lab('Category', cat), lab('Priority', pri));
+      box.append(lab('Title', ti), lab('Details', de), g1, lab('Notify', r), g2, lab('Repeat', rep), lab('Waiting on', wo));
+      const bar = elx('div', 'sheet-actions');
+      const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      const cancel = elx('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => close(null));
+      const save = elx('button', 'primary', 'Save'); save.type = 'submit';
+      bar.append(elx('span', 'spacer'), cancel, save); box.append(bar);
+      box.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const ch = {};
+        const put = (k, v) => { if (String(v === undefined ? '' : v) !== String(t[k] === undefined ? '' : t[k])) ch[k] = v; };
+        put('title', ti.value.trim() || t.title); put('details', de.value); put('due', d.value || (tm.value ? (t.due || today) : ''));
+        put('dueTime', tm.value); put('category', cat.value); put('priority', pri.value); put('repeat', rep.value);
+        const remind = r.value === '' || isNaN(+r.value) ? r.value : +r.value;
+        if (String(remind) !== String(t.remind === undefined ? '' : t.remind) || ch.dueTime !== undefined) ch.remind = remind;
+        const w = wo.value.trim();
+        if (w !== (t.waitingOn || '')) {
+          ch.waitingOn = w;
+          if (t.status !== 'done') ch.status = w ? 'waiting' : 'open';
+        }
+        close(Object.keys(ch).length ? ch : null);
+      });
+      dlg.append(box); document.body.append(dlg);
+      dlg.addEventListener('cancel', () => { dlg.remove(); resolve(null); });
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+      setTimeout(() => ti.focus(), 50);
+    });
+  }
+
   const sortTasks = (a, b) =>
     (b.focus - a.focus) || (b.needsDecision - a.needsDecision) ||
     ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) ||
@@ -524,7 +596,8 @@
         const at = t.dueTime ? ' · ' + fmtClock(t.dueTime) : '';
         const late = dd < 0 || (dd === 0 && t.dueTime && t.dueTime < nowHM());
         bits.push(dd < 0 ? ['Overdue · ' + fmtDate(t.due) + at, 'm-over'] : dd === 0 ? ['Today' + at, late ? 'm-over' : 'm-soon'] : dd === 1 ? ['Tomorrow' + at, 'm-soon'] : [fmtDate(t.due) + at, '']);
-        if ((t.dueTime && t.remind !== 'off') || t.remind === 'morning' || t.remind === 'eve') { const bell = svgEl('bell', 12); bell.classList.add('mk-bell'); const lab = 'Reminder ' + remindText(t.remind); bell.setAttribute('aria-label', lab); bits.push([bell, 'm-bell', lab]); }
+        const nl = notifyLabel(t);
+        if (nl) { const s2 = elx('span', 'm-notify'); const bell = svgEl('bell', 12); bell.classList.add('mk-bell'); s2.append(bell, document.createTextNode(' ' + nl)); bits.push([s2, 'm-bell', 'Notification ' + nl]); }
       }
       if (snoozed(t)) bits.push('Snoozed to ' + fmtDate(t.snoozeUntil));
       if (!bits.length && t.source && !/^added/.test(t.source)) bits.push(String(t.source).replace(/^email: /, '✉ '));
@@ -532,7 +605,7 @@
     if (!done) taskTags(t).forEach(k => badges.append(elx('span', 'kid-pill kc-' + tagColor(k.id), tagLabel(k))));
     bits.forEach((b, i) => {
       const [txt, cls, tip] = Array.isArray(b) ? b : [b, ''];
-      if (i) badges.append(document.createTextNode(cls === 'm-bell' ? ' ' : ' · '));
+      if (i) badges.append(document.createTextNode(' · '));
       if (typeof txt === 'string') badges.append(elx('span', cls, txt));
       else { const s = elx('span', cls); s.append(txt); if (tip) s.title = tip; badges.append(s); }
     });
@@ -558,6 +631,7 @@
     if (quick.childNodes.length) $('.task-main', el).insertBefore(quick, $('.t-details', el));
 
     const actions = $('.task-actions', el);
+    actions.append(iconButton('edit', 'Edit', async () => { const ch = await editTask(t); if (ch) return act('update', t.id, ch, 'Saved.'); }, 'primary small'));
     if (!done) {
       actions.append(iconButton('star', t.focus ? 'Unfocus' : 'Focus', () =>
         act('update', t.id, { focus: !t.focus }, t.focus ? 'Removed from Today.' : 'Added to Today.')));
@@ -735,7 +809,12 @@
       group('Today', todayList.filter(t => !(t.due && t.due < today)), list);
       group('Follow up today', chase, list);
     } else if (tab === 'upcoming') {
-      if (!upcoming.length) return empty(list, 'Nothing else on the list.');
+      // Everything still open: past due first, then today, then forward
+      const pastDue = todayList.filter(t => t.due && t.due < today);
+      const dueToday = todayList.filter(t => !(t.due && t.due < today));
+      if (!upcoming.length && !todayList.length) return empty(list, 'Nothing on the list.');
+      group('Past due', pastDue, list);
+      group('Today', dueToday, list);
       group('Decisions', upcoming.filter(t => t.needsDecision), list);
       const rest = upcoming.filter(t => !t.needsDecision);
       group('This week', rest.filter(t => t.due && daysBetween(today, t.due) <= 7), list);
@@ -801,6 +880,7 @@
 
   // ---------- Home tiles ----------
   const ICONS = {
+    edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M14.5 7.5l2 2"/>',
     today: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     upcoming: '<path d="M4 6h11M4 12h11M4 18h7"/><path d="M17 15l3 3-3 3M20 18h-6"/>',
     waiting: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
@@ -1165,7 +1245,7 @@
     const ppl = memory && memory.people || [];
     const cells = [
       ['today', 'Today', d.todayList.length, overdue.length > 0],
-      ['upcoming', 'Upcoming', d.upcoming.length],
+      ['upcoming', 'Upcoming', d.upcoming.length + d.todayList.length, overdue.length > 0],
       ['calendar', 'Calendar', events ? events.filter(e => e.date === today).length : ''],
       ['trips', 'Trips', nextTrip && tripIn <= 30 ? (tripIn > 0 ? tripIn + 'd' : '•') : ''],
       ['people', 'People', ''],
