@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=60">
-  <script src="config.js?v=60"></script>
+  <link rel="stylesheet" href="style.css?v=63">
+  <script src="config.js?v=63"></script>
 </head>
 <body>
   <!-- Sign-in -->
@@ -98,6 +98,7 @@
       <div class="ask-input">
         <textarea name="message" rows="1" placeholder="› Ask or tell Wilma…" maxlength="4000" autocomplete="off" aria-label="Ask or tell Wilma"></textarea>
         <button type="button" id="micBtn" class="mic" title="Speak" aria-label="Speak" hidden>🎙</button>
+        <button type="button" id="clipBtn" class="mic clip" title="Add a photo or PDF (fliers, notices, invitations)" aria-label="Add a photo or PDF">📎</button>
         <div class="ask-bar" hidden>
           <span class="ask-count muted small"></span>
           <button type="button" class="ghost small ask-cancel">Close</button>
@@ -139,6 +140,7 @@
             </select>
           </label>
         </div>
+        <div class="kid-pick" id="manualKids" hidden></div>
         <div class="row">
           <label class="span2">Waiting on (optional)<input name="waitingOn" placeholder="e.g. Dana's reply" maxlength="100"></label>
         </div>
@@ -223,6 +225,7 @@
       </div>
     </form>
   </dialog>
+  <input type="file" id="flierFile" accept="image/*,application/pdf" multiple hidden>
   <input type="file" id="contactsFile" accept=".vcf,.vcard,.csv,text/vcard,text/x-vcard,text/csv" hidden>
 
   <dialog id="decisionDialog" class="sheet decision-sheet">
@@ -282,6 +285,6 @@
     </article>
   </template>
 
-  <script src="app.js?v=60"></script>
+  <script src="app.js?v=63"></script>
 </body>
 </html>

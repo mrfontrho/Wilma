@@ -948,6 +948,9 @@ body.wl-open { overflow: hidden; }
 }
 .ask-input.open .ask-bar .ask-count { flex: 1; }
 .ask-input.open .mic { top: 8px; transform: none; }
+.mic.clip { right: 4px; }
+.ask-input.has-mic .mic.clip { right: 40px; }
+.ask-input.has-mic textarea { padding-right: 84px; }
 .quick:has(.ask-input.open) { grid-template-columns: 1fr; }
 .quick:has(.ask-input.open) #moreBtn { display: none; }
 @media (prefers-reduced-motion: reduce) { .ask-input textarea { transition: none; } }
@@ -1170,3 +1173,16 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .cl-btn { min-height: 34px; min-width: 34px; padding: 0 6px; flex: 0 0 auto; color: var(--muted); border-color: transparent; background: transparent; box-shadow: none; text-transform: none; letter-spacing: 0; font-size: 1rem; }
 .cl-btn:hover { color: var(--accent); box-shadow: none; }
 .cl-empty { margin: 4px 0 !important; }
+
+/* Kids: tags on tasks */
+.kid-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.kp-label { font: 600 .7rem var(--font-ui); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.kid-chip { min-height: 32px; padding: 3px 12px; border-radius: 999px; font: 600 .82rem var(--font-ui); letter-spacing: .04em; text-transform: none;
+  background: transparent; border: 1px solid currentColor; box-shadow: none; opacity: .75; }
+.kid-chip.on { opacity: 1; background: color-mix(in srgb, currentColor 22%, transparent); }
+.kid-chip.kid-add { color: var(--muted); border-style: dashed; }
+.kid-pill { display: inline-block; font: 600 .7rem var(--font-ui); letter-spacing: .04em; padding: 0 7px; border-radius: 999px; margin-right: 6px;
+  border: 1px solid currentColor; line-height: 1.5; }
+.kc-0 { color: var(--pink); } .kc-1 { color: var(--ok); } .kc-2 { color: var(--gold); } .kc-3 { color: var(--violet); } .kc-4 { color: var(--blue); } .kc-5 { color: var(--warn); }
+#manualKids { margin: 4px 0 8px; }
+.task-actions .kid-pick { flex-basis: 100%; margin: 0 0 2px; order: -1; }

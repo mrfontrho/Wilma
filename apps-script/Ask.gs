@@ -15,6 +15,7 @@ function askTools_() { return [
         details: { type: 'string' },
         due: { type: 'string', description: 'YYYY-MM-DD, or omit.' },
         dueTime: { type: 'string', description: 'HH:MM 24-hour when tied to a clock time ("call parents at 3pm" -> "15:00"). Wilma pushes a reminder at that time. Omit otherwise.' },
+        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the task is for, if it is for a particular person: "me" for the user, or names from PEOPLE (kids, partner, others).' },
         remind: { type: 'integer', enum: [0, 5, 10, 15, 30, 60, 120], description: 'Minutes before dueTime to send the reminder; default 0 (at the time). Only if the user asks for an earlier heads-up.' },
         category: { type: 'string', enum: CATEGORIES },
         priority: { type: 'string', enum: ['high', 'normal', 'low'] },
@@ -36,6 +37,7 @@ function askTools_() { return [
         id: { type: 'string' },
         title: { type: 'string' }, details: { type: 'string' }, due: { type: 'string' },
         dueTime: { type: 'string', description: 'HH:MM 24-hour, or "" to remove the time.' },
+        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the task is for: "me" or names from PEOPLE (replaces the current tags; [] removes them).' },
         remind: { type: 'integer', enum: [0, 5, 10, 15, 30, 60, 120], description: 'Minutes before dueTime to remind.' },
         category: { type: 'string', enum: CATEGORIES }, priority: { type: 'string', enum: ['high', 'normal', 'low'] },
         focus: { type: 'boolean' }, needsDecision: { type: 'boolean' },
@@ -75,7 +77,8 @@ function askTools_() { return [
         allDay: { type: 'boolean' },
         startTime: { type: 'string', description: 'HH:MM 24h (omit for all-day)' },
         endTime: { type: 'string', description: 'HH:MM 24h; defaults to one hour after start' },
-        location: { type: 'string' }, notes: { type: 'string' }
+        location: { type: 'string' }, notes: { type: 'string' },
+        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (Wilma puts other people\'s names in front of the title).' }
       },
       required: ['title', 'date']
     }
@@ -187,7 +190,7 @@ function askTool_(name, input) {
   input = input || {};
   switch (name) {
     case 'add_task': {
-      const r = mutate_(Object.assign({}, input, { action: 'add', source: 'Ask Wilma' }));
+      const r = mutate_(Object.assign({}, input, { action: 'add', source: askSource_ }));
       if (!r.ok) throw new Error(r.error);
       return { result: { ok: true, id: r.task.id }, changed: true };
     }
@@ -208,7 +211,7 @@ function askTool_(name, input) {
       return { result: upcomingEvents_(days, start).map(eventForAsk_), changed: false };
     }
     case 'add_event':
-      return { result: { ok: true, id: addEvent_(input) }, changed: true };
+      return { result: { ok: true, id: addEvent_(Object.assign({}, input, { title: personPrefix_(forNames_(input)) + input.title })) }, changed: true };
     case 'update_event': {
       const ev = findEvent_(input.id, input.start);
       const allDay = ev.isAllDayEvent();
@@ -296,7 +299,8 @@ function askContext_() {
   const now = new Date();
   const tasks = readTasks_().filter(t => t.status !== 'done').slice(0, 150).map(t => ({
     id: t.id, title: t.title, due: t.due, dueTime: t.dueTime || undefined, remind: t.dueTime ? t.remind : undefined, status: t.status, focus: t.focus, priority: t.priority,
-    waitingOn: t.waitingOn, snoozeUntil: t.snoozeUntil, repeat: t.repeat, category: t.category
+    waitingOn: t.waitingOn, snoozeUntil: t.snoozeUntil, repeat: t.repeat, category: t.category,
+    forPeople: t.people ? peopleNames_(t.people) : undefined
   }));
   return [
     'Now: ' + fmt_(now, "EEEE, MMMM d, yyyy h:mm a") + ' (' + tz_() + '). Today is ' + today_() + '.',
@@ -318,9 +322,11 @@ function askContext_() {
 /**
  * p: { message, history: [{role:'user'|'assistant', text}], attachments: [{kind:'image'|'pdf', mediaType, data(base64), name}] }
  */
+let askSource_ = 'Ask Wilma';   // 'flier: …' while handling shared files
+
 function ask_(p) {
   const message = String(p.message || '').trim().slice(0, 4000);
-  const attachments = Array.isArray(p.attachments) ? p.attachments.slice(0, 4) : [];
+  const attachments = Array.isArray(p.attachments) ? p.attachments.slice(0, MAX_IMAGES) : [];
   if (!message && !attachments.length) throw new Error('Type a request first');
 
   // Prior conversation as plain text, alternating and starting with the user
@@ -342,7 +348,11 @@ function ask_(p) {
       content.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType, data: a.data } });
     }
   });
-  content.push({ type: 'text', text: askContext_() + '\n\nUSER: ' + (message || 'I shared this with you — handle it.') });
+  const files = content.length;
+  if (files) askSource_ = 'flier: ' + (String(attachments[0].name || '').replace(/\.\w+$/, '').slice(0, 60) || 'shared');
+  content.push({ type: 'text', text: askContext_() + (files ? '\n\n' + flierPrompt_(files, 'The user shared').replace('attached image', 'attached file') +
+    '\nUse add_event for the events and add_task (with forPeople) for the tasks. Then reply with a short list of what you added.' : '') +
+    '\n\nUSER: ' + (message || 'I shared this with you — handle it.') });
 
   const messages = history.concat([{ role: 'user', content: content }]);
   let changed = false;

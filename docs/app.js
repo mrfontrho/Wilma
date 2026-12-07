@@ -157,7 +157,7 @@
   async function load() {
     try {
       const data = await api('list');
-      tasks = data.tasks; today = data.today || today; if (data.groundTasks) groundTasks = data.groundTasks;
+      tasks = data.tasks; today = data.today || today; if (data.groundTasks) groundTasks = data.groundTasks; if (data.tags) tags = data.tags;
       if (data.health) { health = data.health; renderHealth(); }
       bgRender();
     } catch (err) {
@@ -259,6 +259,7 @@
 
   // ---------- "How are you getting to the airport?" when the trip's parking / ride task is checked off ----------
   let groundTasks = {};   // task id → trip id
+  let tags = [{ id: 'me', name: 'Me' }];   // who tasks can be tagged for: me, partner, kids, others [{id, name, kid?}]
   function askGroundChoice(task) {
     return new Promise((resolve) => {
       const dlg = document.createElement('dialog'); dlg.className = 'ground-dlg';
@@ -502,6 +503,7 @@
       if (snoozed(t)) bits.push('Snoozed to ' + fmtDate(t.snoozeUntil));
       if (!bits.length && t.source && !/^added/.test(t.source)) bits.push(String(t.source).replace(/^email: /, '✉ '));
     }
+    if (!done) taskTags(t).forEach(k => badges.append(elx('span', 'kid-pill kc-' + tagColor(k.id), tagLabel(k))));
     bits.forEach((b, i) => {
       const [txt, cls, tip] = Array.isArray(b) ? b : [b, ''];
       if (i) badges.append(document.createTextNode(cls === 'm-bell' ? ' ' : ' · '));
@@ -525,6 +527,8 @@
     if (!done && t.needsDecision) quick.append(iconButton('compass', 'Decide', () => openDecision(t), 'primary small'));
     const draftFor = !done && texts.find(x => x.taskId === t.id);
     if (draftFor) quick.append(iconButton('chat', 'Text ' + draftFor.person, () => openText(draftFor), 'primary small'));
+    const askWho = !done && !t.people && /^flier: /.test(t.source || '');
+    if (askWho) quick.append(tagPicker(t, 'Who\'s this for?'));
     if (quick.childNodes.length) $('.task-main', el).insertBefore(quick, $('.t-details', el));
 
     const actions = $('.task-actions', el);
@@ -543,6 +547,7 @@
           if (who) return act('update', t.id, { status: 'waiting', waitingOn: who }, 'Moved to Waiting.');
         }));
       }
+      if (!askWho) actions.append(tagPicker(t, 'For'));
       actions.append(button('When…', async () => {
         const w = await askWhen(t);
         if (w) return act('update', t.id, w, w.dueTime ? 'Wilma will remind you ' + remindText(w.remind) + ' (' + fmtClock(w.dueTime) + ').' : 'Due date updated.');
@@ -557,6 +562,43 @@
       el.classList.toggle('open');
     });
     return el;
+  }
+
+  // ----- Tags: who a task is for (me, partner, kids, anyone in People) -----
+  function tagColor(id) { const i = tags.findIndex(k => k.id === id); return i < 0 ? 0 : i % 6; }
+  function tagLabel(k) { return k.id === 'me' ? 'Me' : k.name.split(' ')[0]; }
+  function taskTags(t) { return String(t.people || '').split(',').map(id => tags.find(k => k.id === id)).filter(Boolean); }
+  function tagChips(box, cur, onToggle) {
+    tags.forEach(k => {
+      const on = cur.indexOf(k.id) >= 0;
+      const b = elx('button', 'kid-chip kc-' + tagColor(k.id) + (on ? ' on' : ''), tagLabel(k)); b.type = 'button';
+      b.setAttribute('aria-pressed', String(on)); b.title = (on ? 'Untag ' : 'Tag ') + (k.id === 'me' ? 'yourself' : k.name);
+      b.addEventListener('click', () => onToggle(on ? cur.filter(x => x !== k.id) : cur.concat(k.id)));
+      box.append(b);
+    });
+    const add = elx('button', 'kid-chip kid-add', '+'); add.type = 'button'; add.title = 'Add someone';
+    add.setAttribute('aria-label', 'Add someone to tag');
+    add.addEventListener('click', async () => {
+      const name = (prompt('Who? Type a name (e.g. Alex). Wilma finds them in People or adds them.') || '').trim();
+      if (!name) return;
+      const known = tags.some(k => k.name.toLowerCase() === name.toLowerCase() || k.name.toLowerCase().split(' ')[0] === name.toLowerCase());
+      const kid = !known && !/^(me|myself)$/i.test(name) && confirm('Is ' + name + ' one of your kids?');
+      try {
+        const r = await api('tagAdd', { name, kid });
+        tags = r.tags || tags; memory = null;
+        const p = tags.find(k => k.name.toLowerCase() === name.toLowerCase()) || tags.find(k => k.name.toLowerCase().split(' ')[0] === name.toLowerCase().split(' ')[0]);
+        if (p && cur.indexOf(p.id) < 0) onToggle(cur.concat(p.id)); else render();
+      } catch (err) { showStatus(err.message, true); }
+    });
+    box.append(add);
+  }
+  function tagPicker(t, label) {
+    const box = elx('div', 'kid-pick');
+    box.append(elx('span', 'kp-label', label));
+    const cur = String(t.people || '').split(',').filter(Boolean);
+    tagChips(box, cur, next => act('update', t.id, { people: next.join(',') },
+      next.length ? 'For ' + next.map(id => { const k = tags.find(x => x.id === id); return k ? (k.id === 'me' ? 'you' : k.name) : ''; }).filter(Boolean).join(' & ') + '.' : 'Untagged.'));
+    return box;
   }
 
   function group(title, list, container) {
@@ -3664,8 +3706,16 @@
     const form = $('#manualAdd');
     form.hidden = !form.hidden;
     $('#moreBtn').setAttribute('aria-expanded', String(!form.hidden));
-    if (!form.hidden) setTimeout(() => form.elements.title.focus(), 50);
+    if (!form.hidden) { manualKids = []; drawManualKids(); setTimeout(() => form.elements.title.focus(), 50); }
   });
+  let manualKids = [];
+  function drawManualKids() {
+    const box = $('#manualKids');
+    box.replaceChildren();
+    box.hidden = false;
+    box.append(elx('span', 'kp-label', 'For'));
+    tagChips(box, manualKids, next => { manualKids = next; drawManualKids(); });
+  }
   $('#manualCancel').addEventListener('click', () => { $('#manualAdd').reset(); $('#manualAdd').hidden = true; manualSource = ''; });
 
   $('#manualAdd').addEventListener('submit', async (e) => {
@@ -3676,8 +3726,10 @@
       const data = await api('add', {
         title: f.title.value, details: f.details.value, due: f.due.value, dueTime: f.dueTime.value, remind: f.remind.value,
         category: f.category.value, priority: f.priority.value, waitingOn: f.waitingOn.value,
-        repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked, source: manualSource || undefined
+        repeat: f.repeat.value, focus: f.focus.checked, needsDecision: f.needsDecision.checked, source: manualSource || undefined,
+        people: manualKids.join(',')
       });
+      manualKids = [];
       if (manualSource) { manualSource = ''; maint = null; }
       tasks.push(data.task);
       form.reset(); form.hidden = true;
@@ -3814,6 +3866,7 @@
   if (Speech) {
     const mic = $('#micBtn');
     mic.hidden = false;
+    askBox.classList.add('has-mic');
     let rec = null;
     mic.addEventListener('click', () => {
       if (rec) { rec.stop(); return; }
@@ -3859,8 +3912,26 @@
     }
     if (!/^image\//.test(file.type)) throw new Error('Only images and PDFs can be shared');
     const small = await shrinkImage(file);
+    if (!/^image\/(jpeg|png|gif|webp)$/.test(small.type || '')) throw new Error('This photo format can\'t be read. Save it as JPG or take a screenshot of it and try again.');
     return { kind: 'image', mediaType: small.type || 'image/jpeg', name: file.name || 'image', data: await blobToBase64(small) };
   }
+  // 📎 in the Ask box: photos of fliers (or PDFs) from the camera or gallery
+  $('#clipBtn').addEventListener('click', () => $('#flierFile').click());
+  $('#flierFile').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    let added = 0;
+    for (const f of files) {
+      if (attachments.length >= 8) { showStatus('Up to 8 files at a time.', true); break; }
+      try { attachments.push(await toAttachment(f)); added++; } catch (err) { showStatus((f.name || 'File') + ': ' + err.message, true); }
+    }
+    if (!added) return;
+    renderAttachments(); expandAsk(); fitAsk();
+    showStatus('Add a note if you like (e.g. "this is for Sam"), then send.');
+    askInput.focus();
+  });
+
   async function loadShared() {
     try {
       const cache = await caches.open('wilma-share');
@@ -3979,7 +4050,7 @@
   // ---------- Home data: one request, shown instantly from the last copy ----------
   function applyHome(h) {
     if (!h) return;
-    tasks = h.tasks || tasks; today = h.today || today; if (h.groundTasks) groundTasks = h.groundTasks;
+    tasks = h.tasks || tasks; today = h.today || today; if (h.groundTasks) groundTasks = h.groundTasks; if (h.tags) tags = h.tags;
     if (h.health) { health = h.health; renderHealth(); }
     briefing = h.briefing || null;
     events = h.events || events;

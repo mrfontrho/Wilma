@@ -44,7 +44,7 @@ const PROCESSED_LABEL = 'wilma/processed';
 const TASK_COLUMNS = [
   'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'focus',
   'snoozeUntil', 'waitingOn', 'needsDecision', 'source', 'sourceRef',
-  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat', 'dueTime', 'remind'
+  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat', 'dueTime', 'remind', 'people'
 ];
 const REMIND_OPTIONS = [0, 5, 10, 15, 30, 60, 120]; // minutes before a timed task's time
 
@@ -259,7 +259,8 @@ function addTask_(t, actor) {
     fingerprint: fp,
     repeat: REPEAT_OPTIONS.indexOf(t.repeat) > 0 ? t.repeat : '',
     dueTime: clockTime_(t.dueTime),
-    remind: ''
+    remind: '',
+    people: peopleIds_(t.people, forNames_(t))
   };
   if (task.dueTime) {
     task.remind = remindMins_(t.remind);
@@ -301,7 +302,7 @@ function nextDue_(due, repeat) {
 function openTaskSummary_() {
   return readTasks_()
     .filter(t => t.status !== 'done')
-    .map(t => `- ${t.title}${t.due ? ' (due ' + t.due + (t.dueTime ? ' at ' + t.dueTime : '') + ')' : ''}${t.status === 'waiting' ? ' [waiting on ' + (t.waitingOn || '?') + ']' : ''}`)
+    .map(t => `- ${t.title}${t.people ? ' [for ' + peopleNames_(t.people).join(', ') + ']' : ''}${t.due ? ' (due ' + t.due + (t.dueTime ? ' at ' + t.dueTime : '') + ')' : ''}${t.status === 'waiting' ? ' [waiting on ' + (t.waitingOn || '?') + ']' : ''}`)
     .join('\n') || '(none)';
 }
 
@@ -357,7 +358,7 @@ function callClaudeRaw_(req, source) {
 const TASK_ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'details', 'due', 'dueTime', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat'],
+  required: ['title', 'details', 'due', 'dueTime', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat', 'forPeople'],
   properties: {
     title: { type: 'string', description: 'Short imperative, e.g. "Send Q1 budget to Dana"' },
     details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act.' },
@@ -367,7 +368,8 @@ const TASK_ITEM_SCHEMA = {
     priority: { type: 'string', enum: ['high', 'normal', 'low'] },
     needsDecision: { type: 'boolean', description: 'True if the user must choose or approve something, not just do it.' },
     waitingOn: { type: 'string', description: 'If the user is waiting on someone else (a reply, delivery, approval), who/what. Otherwise empty.' },
-    repeat: { type: 'string', enum: REPEAT_OPTIONS, description: 'Only for genuinely recurring obligations (e.g. a monthly bill). Usually empty.' }
+    repeat: { type: 'string', enum: REPEAT_OPTIONS, description: 'Only for genuinely recurring obligations (e.g. a monthly bill). Usually empty.' },
+    forPeople: { type: 'array', items: { type: 'string' }, description: 'Who this is for, when clear: "me" for the user, or names from PEOPLE (kids, partner, others). Usually empty.' }
   }
 };
 
@@ -386,9 +388,10 @@ function extractionSchema_() { return {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'date', 'startTime', 'endTime', 'location', 'notes'],
+        required: ['title', 'date', 'startTime', 'endTime', 'location', 'notes', 'forPeople'],
         properties: {
-          title: { type: 'string' },
+          title: { type: 'string', description: 'Without the person\'s name: Wilma adds it from forPeople.' },
+          forPeople: { type: 'array', items: { type: 'string' }, description: 'Who this is for, when clear: "me" or names from PEOPLE. Usually empty.' },
           date: { type: 'string', description: 'YYYY-MM-DD' },
           startTime: { type: 'string', description: 'HH:MM 24h, or empty for all-day' },
           endTime: { type: 'string', description: 'HH:MM 24h, or empty' },
@@ -605,6 +608,8 @@ function processThread_(thread, msg) {
   if (body.length > MAX_EMAIL_CHARS) body = body.slice(0, MAX_EMAIL_CHARS) + '\n[...email trimmed...]';
 
   const content = [];
+  const images = emailImages_(msg);
+  images.blocks.forEach(b => content.push(b));
   msg.getAttachments({ includeInlineImages: false }).forEach(att => {
     if (att.getContentType() === 'application/pdf' && att.getSize() <= MAX_PDF_BYTES) {
       content.push({
@@ -632,6 +637,8 @@ function processThread_(thread, msg) {
       'from them, so do not duplicate them as events or tasks. ' + (auto_('travelPrepTasks') ? 'You may add other genuine prep tasks the booking implies (e.g. "check' : 'Do NOT add any trip prep tasks for bookings (the user turned them off); a booking alone needs no tasks.'),
       (auto_('travelPrepTasks') ? 'passport expiry" for an international trip, "arrange pet care") with sensible due dates. ' : '') + 'If the email names a place you',
       'will go on the trip (an office, plant, client site, venue) with an address, add it to "travel" as type "other" with that address.',
+      images.count ? flierPrompt_(images.count) : 'If a task or event is clearly for a particular person (one of the user\'s kids, their partner, someone in PEOPLE), put their name in forPeople; leave it empty for the user\'s general to-dos.',
+      'PEOPLE: ' + JSON.stringify(safe_(peopleForPrompt_, []).slice(0, 60)),
       '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
       'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
       'Date: ' + msg.getDate(), 'Subject: ' + msg.getSubject(), '',
@@ -644,7 +651,11 @@ function processThread_(thread, msg) {
   if (!result.relevant) { log_('wilma', 'email', thread.getId(), msg.getSubject() + ' ⟶ nothing to act on' + (result.summary ? ': ' + result.summary : '')); return; }
 
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
-  const src = 'email: ' + msg.getSubject();
+  const src = (images.count ? 'flier: ' : 'email: ') + msg.getSubject();
+  if (images.skipped.length) {
+    log_('wilma', 'error', thread.getId(), 'Images not read from "' + msg.getSubject() + '": ' + images.skipped.join('; '));
+    inboxNotes_.push('⚠️ Couldn\'t read ' + images.skipped.length + ' image' + (images.skipped.length === 1 ? '' : 's') + ': ' + images.skipped[0]);
+  }
   const added = result.tasks.map(t => addTask_(Object.assign({}, t, { source: src, sourceRef: ref }))).filter(Boolean);
   const trips = [];
   (result.travel || []).forEach(seg => {
@@ -653,9 +664,11 @@ function processThread_(thread, msg) {
   });
   (result.memories || []).forEach(m => { try { remember_(m, 'email'); } catch (e) { /* incomplete fact */ } });
   // collected and sent as one notification at the end of the run
-  inboxNotes_ = inboxNotes_.concat(added.map(t => t.title), result.events.map(e => '📅 ' + e.title + ' (' + e.date + ')'), trips);
+  inboxNotes_ = inboxNotes_.concat(added.map(t => t.title), result.events.map(e => '📅 ' + personPrefix_(forNames_(e)) + e.title + ' (' + e.date + ')'), trips);
+  if (images.count && added.some(t => !t.people)) inboxNotes_.push('🏷 Tap to tag who ' + (added.filter(t => !t.people).length === 1 ? 'a flier task is' : 'flier tasks are') + ' for');
   const bits = [];
   if (added.length) bits.push(added.length + ' task' + (added.length === 1 ? '' : 's'));
+  if (images.count) bits.push(images.count + ' image' + (images.count === 1 ? '' : 's') + ' read');
   if (result.events.length) bits.push(result.events.length + ' event' + (result.events.length === 1 ? '' : 's'));
   if ((result.travel || []).length) bits.push((result.travel || []).length + ' booking' + ((result.travel || []).length === 1 ? '' : 's') + (trips.length < (result.travel || []).length ? ' (' + ((result.travel || []).length - trips.length) + ' already saved)' : ''));
   if ((result.memories || []).length) bits.push((result.memories || []).length + ' to remember');
@@ -667,7 +680,7 @@ function processThread_(thread, msg) {
     result.events.forEach(ev => addTask_({
       title: 'Add to calendar: ' + ev.title + ' (' + ev.date + ')',
       details: [ev.startTime, ev.location, ev.notes].filter(Boolean).join(' · '),
-      due: ev.date, category: 'other', priority: 'normal', needsDecision: false, waitingOn: '',
+      due: ev.date, category: 'other', priority: 'normal', needsDecision: false, waitingOn: '', forPeople: forNames_(ev),
       source: src, sourceRef: ref
     }));
   }
@@ -683,6 +696,7 @@ function allDayYmd_(cal, e) { return fmt_(e.getAllDayStartDate ? e.getAllDayStar
 
 function addCalendarEvent_(ev, subject, ref) {
   calendarChanged_();
+  if (forNames_(ev).length) ev = Object.assign({}, ev, { title: personPrefix_(forNames_(ev)) + ev.title });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date)) return;
   const cal = CalendarApp.getCalendarById(prop_('CALENDAR_ID'));
   const [y, m, d] = ev.date.split('-').map(Number);
@@ -875,7 +889,8 @@ function taskForPrompt_(t) {
   return {
     title: t.title, due: t.due, time: t.dueTime || undefined, priority: t.priority, status: t.status, focus: t.focus,
     waitingOn: t.waitingOn, needsDecision: t.needsDecision, category: t.category,
-    snoozedUntil: t.snoozeUntil, details: String(t.details || '').slice(0, 300)
+    snoozedUntil: t.snoozeUntil, details: String(t.details || '').slice(0, 300),
+    forPeople: t.people ? peopleNames_(t.people) : undefined
   };
 }
 
@@ -1099,9 +1114,11 @@ function handle_(p) {
         return json_({ ok: true, count: revokeDevices_({ id: p.id }) });
       }
       case 'list':
-        return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(), groundTasks: safe_(groundTaskIds_, {}) });
+        return json_({ ok: true, tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(), groundTasks: safe_(groundTaskIds_, {}), tags: tagPeople_(readTasks_()) });
       case 'home':
         return json_(Object.assign({ ok: true }, homeData_()));
+      case 'tagAdd':
+        return json_({ ok: true, tags: addTagPerson_(p.name, p.kid) });
       case 'weekly': {
         const w = latestWeeklyReview_(); if (w) delete w._row;
         return json_({ ok: true, review: w });
@@ -1306,7 +1323,7 @@ function homeData_() {
     weather.fromHome = true;
   } catch (e) { weather = { error: friendlyError_(e.message) }; }
   return {
-    tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(), groundTasks: safe_(groundTaskIds_, {}),
+    tasks: readTasks_().map(clean_), today: today_(), health: healthSummary_(), groundTasks: safe_(groundTaskIds_, {}), tags: tagPeople_(readTasks_()),
     briefing: latestBriefing_(),
     events: homeEvents,
     weather: weather,
@@ -1337,8 +1354,8 @@ function mutate_(p) {
         due: p.due || '', category: p.category || 'other', priority: p.priority || 'normal',
         focus: bool_(p.focus), needsDecision: bool_(p.needsDecision),
         waitingOn: String(p.waitingOn || '').slice(0, 100), repeat: p.repeat || '',
-        dueTime: p.dueTime || '', remind: p.remind,
-        source: ['Ask Wilma', 'maintenance'].indexOf(p.source) >= 0 ? p.source : 'added on board'
+        dueTime: p.dueTime || '', remind: p.remind, people: p.people || '', forPeople: forNames_(p),
+        source: (['Ask Wilma', 'maintenance'].indexOf(p.source) >= 0 || /^flier: [^\n]{1,80}$/.test(String(p.source || ''))) ? p.source : 'added on board'
       }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
     }
@@ -1369,7 +1386,7 @@ function mutate_(p) {
             title: task.title, details: task.details, due: nextDue_(task.due, task.repeat),
             category: task.category, priority: task.priority, needsDecision: task.needsDecision,
             repeat: task.repeat, source: task.source, sourceRef: task.sourceRef,
-            dueTime: task.dueTime, remind: task.remind
+            dueTime: task.dueTime, remind: task.remind, people: task.people
           }, 'wilma');
         }
         break;
@@ -1388,6 +1405,7 @@ function mutate_(p) {
           else if (task.remind === '' && p.remind === undefined) task.remind = 0;
         }
         if (p.remind !== undefined && task.dueTime) task.remind = remindMins_(p.remind);
+        if (p.people !== undefined || p.forPeople !== undefined || p.forKids !== undefined) task.people = peopleIds_(p.people, forNames_(p));
         if (p.focus !== undefined) task.focus = bool_(p.focus);
         if (p.needsDecision !== undefined) task.needsDecision = bool_(p.needsDecision);
         if (p.status === 'waiting' || p.status === 'open') task.status = p.status;

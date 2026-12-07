@@ -21,7 +21,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 
 | Job | When | What happens |
 |---|---|---|
-| `processInbox` | every 30 min | Reads new mail in Wilma's inbox, including PDF attachments. It creates tasks, "waiting on" follow-ups, and calendar events. A note you add when forwarding ("remind me Friday", "waiting on this") is treated as an instruction. |
+| `processInbox` | every 30 min | Reads new mail in Wilma's inbox, including PDF attachments and photos of fliers. It creates tasks, "waiting on" follow-ups, and calendar events. A note you add when forwarding ("remind me Friday", "waiting on this") is treated as an instruction. |
 | `scanCalendar` | daily, before the briefing | Looks 3 weeks ahead and adds prep tasks: meeting prep, packing, gifts, bookings, RSVPs. |
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | **Week ahead** in the app (tile + notification): priorities, decisions, a day-by-day plan with how busy each day is, follow-ups, last week's wins, and stale tasks with one-tap **Keep / Defer / Drop** (Undo available). Optional email copy in Settings. Also runs the weekly tidy-up and backup. |
@@ -64,7 +64,7 @@ When you start Wilma fresh (from the app icon, after it was closed) an animated 
 - **Pull down** at the top of any screen to refresh.
 - **Tasks are minimal:** a circle, the title, and one detail line. **Tap a task** to see details and actions; swipe right to complete, left to snooze.
 - **＋** opens the manual task form, which also has a **Repeat** option.
-- **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send.
+- **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send. A shared flier photo is read the same way as an emailed one, including the tags.
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
 - **Emails Wilma can't process** after 3 attempts get the Gmail label `wilma/skipped` (and a Log entry) instead of being retried forever. New replies in a conversation Wilma already handled are picked up.
 - **Tidy-up:** every Sunday, finished tasks older than 120 days move to the sheet's `Archive` tab (maintenance history stays) and Log entries older than 180 days are removed, so Wilma stays fast.
@@ -133,6 +133,21 @@ Forward flight, hotel, rental car or train confirmations to Wilma, or tell her (
 - **Email her directly**, e.g. subject "Dentist Tuesday 3pm" or "Remind me to renew passport in March".
 - **Auto-forward** with filters in your main Gmail (Settings → Forwarding, then a filter such as `from:(@school.org)` → forward).
 - **Add tasks** straight on the board.
+- **Fliers, any kind:** school notices, sports schedules, invitations, event posters, appointment cards, work or community notices. Two ways:
+  - **Email** one or more photos (JPG or PNG attachments) to Wilma, with or without a note.
+  - **Upload on the board:** tap 📎 in the Ask box, take a photo or pick from your gallery (images or PDFs, several at once), add a note if you like ("this is for Sam") and send. Share to Wilma from another app works the same way.
+
+  Wilma reads every image, adds dated happenings to the calendar and turns anything you need to do (sign, pay, RSVP, register, book) into a task with its deadline. Repeating schedules ("every Tuesday until March") become up to 10 events. Notes:
+  - iPhone HEIC photos can't be read by email: send JPG (Mail usually converts; if not, Camera → Formats → Most Compatible). Wilma tells you on the board if she skipped one. Uploads on the board are converted on the phone where it can.
+  - Small inline images (under 40 KB, such as email signatures and logos) are ignored. Very large photos are converted automatically.
+  - Up to 8 images per email or upload.
+
+### Tagging who a task is for
+- Any task can be tagged with who it's for: **Me**, your partner, your kids, or anyone in People. The chips show Me, then anyone whose People relationship is wife/husband/partner, then your kids (son/daughter/child), then people you added with **+** or tagged before.
+- When a flier or email clearly names someone, Wilma tags it herself. Calendar events get the other person's name in front ("Sam: Picture day", "Sam & Alex: Dinner"); tagging yourself leaves the title as it is.
+- An untagged task from a flier shows **Who's this for?**. Every task's actions have a **For** row, and the manual add form has the same chips.
+- Tap **+** to tag someone new: type a name. Wilma finds them in People or adds them, asks whether a new person is one of your kids, and keeps them in the chips.
+- Tagged tasks show a coloured pill with the name. Ask Wilma also understands "this is for Alex".
 
 ## Calendar and Skylight
 Wilma reads and writes one Google Calendar (`CALENDAR_ID`). Skylight syncs Google Calendars, so Wilma's events show on the frame. To check for conflicts, Wilma can also *read* other calendars (`EXTRA_CALENDAR_IDS`), such as a work calendar shared with Wilma's account.

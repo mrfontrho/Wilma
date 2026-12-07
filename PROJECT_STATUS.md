@@ -52,7 +52,7 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 - **Deploy secrets (GitHub):** `CLASPRC_JSON`, `SCRIPT_ID`.
 
 ## Feature inventory
-- **Inbox:** tasks, events, follow-ups, travel bookings and memories from emails and PDFs. Forwarding notes are treated as instructions, replies in old threads are tracked, and one notification goes out per run.
+- **Inbox:** tasks, events, follow-ups, travel bookings and memories from emails, PDFs and flier photos (emailed or uploaded), tagged with who they're for. Forwarding notes are treated as instructions, replies in old threads are tracked, and one notification goes out per run.
 - **Tasks:** focus, snooze, waiting-on, repeating (daily to yearly, including every 6 months), swipe gestures, undo, offline queue, decision briefs, archive after 120 days.
 - **Briefings:** morning (in the app, with Refresh), evening wind-down ("Tomorrow is handled", what to wear, bag checklist, brain dump), Sunday week ahead with keep/defer/drop triage.
 - **Calendar:** list and month views, add/edit/delete events (recurring events are read-only), reminders.
@@ -87,6 +87,13 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
   - Costs are estimates; the Anthropic Console is authoritative.
 
 ## Recent updates (newest first)
+
+- **Fliers and people tags:**
+  - **Fliers.gs:** `emailImages_(msg)` turns attachments and inline images into Claude image blocks (JPEG/PNG/GIF/WebP up to 3.6 MB; larger JPEG/PNG/GIF/BMP converted with `Blob.getAs('application/pdf')` into a document block; HEIC and others skipped with a board note; inline images under 40 KB ignored; max 8). `flierPrompt_()` covers any kind of flier and lists who can be tagged. No new scopes.
+  - **Tags:** Tasks column `people` = comma-separated ids, max 6; `me` = the user, other ids are People profiles. `tagPeople_()` = Me, partner (wife/husband/partner…), kids (son/daughter/child…), pinned (`TAG_PEOPLE` Script Property, max 12 ids) and anyone tagged on an open task. Action `tagAdd {name, kid}` finds or creates the person (relationship "child" if kid) and pins them. `list` and the home payload include `tags`.
+  - **Schemas:** tasks and events take `forPeople` ("me" or names; `forKids` still accepted). `update` accepts `people` or `forPeople`; repeats carry it. Event titles get "Sam: " / "Sam & Alex: " (`personPrefix_`, the user left out). Flier tasks have source `flier: <subject or file name>`; `add` accepts `flier: …` sources.
+  - **Ask:** add_task/update_task/add_event take `forPeople`; shared or uploaded files (up to 8) get the flier prompt and their tasks get a `flier:` source.
+  - **Board:** 📎 in the Ask box (camera/gallery, images and PDFs, shrunk to 1600 px JPEG on the phone; unreadable formats refused with a message). Tag pills on task rows, "Who's this for?" on untagged flier tasks, For row on every task, chips in the manual add form, + to tag someone new.
 
 - **Day wear replaces outfit advice:**
   - **DayWear.gs:** `wear_()` (5 past days + 16-day forecast from one keyless Open-Meteo call, cached 30 min), `wearRate_()`, `fitWearModel_()`, `wearForDate_()`, `tripWear_()`. Actions `wear` and `wearRate`; the `weather` action and home payload include wear; trips include `wear`.
