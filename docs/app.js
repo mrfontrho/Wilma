@@ -2575,8 +2575,11 @@
     const st = el('p', mp.configured && !mp.lastError ? 'ok-text' : 'muted',
       mp.configured ? (mp.lastError ? '⚠ ' + mp.lastError : '● Key saved' + (mp.lastOk ? ' · last worked ' + fmtDate(mp.lastOk) : ' · not tested yet')) : 'No key saved yet.');
     c.append(st);
+    if (mp.keyHint) c.append(el('p', mp.keyLooksWrong ? 'warn-text' : 'muted set-hint', 'Saved key ends in ' + mp.keyHint + (mp.keyLooksWrong ? ': that isn\'t a Google API key (they start with AIza and are 39 characters). Paste the right one below.' : '. A Google key is 39 characters.')));
 
-    const key = el('input'); key.type = 'password'; key.autocomplete = 'off'; key.spellcheck = false;
+    // plain text with no autofill: a password box invites the browser to drop a saved password in here
+    const key = el('input'); key.type = 'text'; key.autocomplete = 'off'; key.spellcheck = false;
+    key.setAttribute('autocapitalize', 'off'); key.setAttribute('autocorrect', 'off'); key.setAttribute('data-lpignore', 'true');
     key.placeholder = mp.configured ? 'Paste a new key to replace it' : 'Paste your API key';
     key.setAttribute('aria-label', 'Google Maps API key');
     const home = el('input'); home.type = 'text'; home.autocomplete = 'street-address'; home.value = mp.home || '';

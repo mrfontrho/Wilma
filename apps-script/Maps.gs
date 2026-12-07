@@ -13,6 +13,8 @@ const MAPS_DAILY_CAP = 200;
 const MAPS_ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 
 function mapsKey_() { return String(prop_('GOOGLE_MAPS_KEY', '')).trim(); }
+const MAPS_KEY_RE = /^AIza[0-9A-Za-z_-]{35}$/;   // every Google API key: "AIza" + 35 characters = 39
+const MAPS_KEY_HELP = 'A Google API key starts with "AIza" and is 39 characters. In Google Cloud open APIs & Services → Credentials → your key → Show key, and use its Copy button (not the Key ID).';
 function homeAddress_() { return String(prop_('HOME_ADDRESS', '')).trim(); }
 
 /** What Settings shows. Never includes the key itself. */
@@ -23,6 +25,9 @@ function mapsStatus_() {
   const today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
   return {
     configured: !!mapsKey_(),
+    // only the last 4 characters (as Google's own console shows), so the saved key can be compared
+    keyHint: mapsKey_() ? '…' + mapsKey_().slice(-4) + ' (' + mapsKey_().length + ' characters)' : '',
+    keyLooksWrong: !!mapsKey_() && !MAPS_KEY_RE.test(mapsKey_()),
     home: homeAddress_(),
     callsToday: day[0] === today ? Number(day[1]) || 0 : 0,
     cap: MAPS_DAILY_CAP,
@@ -36,7 +41,7 @@ function mapsSave_(p) {
   if (p.clearKey) props.deleteProperty('GOOGLE_MAPS_KEY');
   else if (p.key !== undefined && String(p.key).trim()) {
     const k = String(p.key).trim();
-    if (!/^[A-Za-z0-9_-]{30,60}$/.test(k)) throw new Error('That doesn\'t look like a Google API key. Copy it again from Google Cloud → Keys & Credentials → Show key.');
+    if (!MAPS_KEY_RE.test(k)) throw new Error('That isn\'t a Google API key (' + k.length + ' characters' + (/^AIza/.test(k) ? '' : ', doesn\'t start with AIza') + '). ' + MAPS_KEY_HELP);
     props.setProperty('GOOGLE_MAPS_KEY', k);
     props.deleteProperty('MAPS_LAST');
     log_('me', 'maps-key', '', 'saved');
@@ -81,6 +86,7 @@ function mapsMinutes_(d) { return Math.max(1, Math.round((parseFloat(String(d ||
 function mapsRoute_(origin, destination, departAt) {
   const key = mapsKey_();
   if (!key) throw new Error('Add your Google Maps key in Settings → Google Maps');
+  if (!MAPS_KEY_RE.test(key)) throw new Error('The saved key isn\'t a Google API key. ' + MAPS_KEY_HELP);
   const from = String(origin || '').trim(), to = String(destination || '').trim();
   if (!from || !to) throw new Error('Need a start and a destination');
   let when = departAt instanceof Date ? departAt : new Date();
@@ -105,7 +111,8 @@ function mapsRoute_(origin, destination, departAt) {
   try { data = JSON.parse(res.getContentText() || '{}'); } catch (e) { data = {}; }
   if (code !== 200) {
     const msg = (data.error && data.error.message) || ('HTTP ' + code);
-    const friendly = code === 403 ? 'Google refused the key: ' + msg + ' (check the Routes API is enabled, the key is restricted to it, and billing or the free trial is active)'
+    const friendly = /API key not valid/i.test(msg) ? 'Google doesn\'t recognise the saved key (ends ' + key.slice(-4) + '). Check it matches the key in Google Cloud, paste it again and Save. If you just created it, wait 5 minutes.'
+      : code === 403 ? 'Google refused the key: ' + msg + ' (check the Routes API is enabled, the key is restricted to it, and billing or the free trial is active)'
       : code === 400 ? 'Google couldn\'t use that request: ' + msg
       : code === 429 ? 'Google\'s limit was reached; try again later'
       : 'Google Maps error: ' + msg;
