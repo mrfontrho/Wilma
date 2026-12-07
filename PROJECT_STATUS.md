@@ -88,6 +88,12 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Recent updates (newest first)
 
+- **Notifications per item + delivery check:**
+  - **Tasks:** the `remind` column now holds minutes before (timed), `'eve'` (6 PM the day before), `'morning'` (date-only: morning of, `morningHM_()` = 8:00 or QUIET_END if later), `'off'`, or `''` (date-only default: none). `remindValue_()` normalises; `add`/`update` accept `remind` or `notify`. Extraction schema has a required `notify` ('' / morning / eve) for "remind me Friday"; Ask add_task/update_task take `notify`.
+  - **Events:** a private event tag `wilmaNotify` ('' default, minutes, morning, eve, off) set by addEvent/updateEvent (`notify`) and Ask add_event/update_event; read in `upcomingEvents_` (main calendar only). `checkReminders_` handles all-day events with a setting; cache key REMINDER_EVENTS2 (3 days).
+  - **Delivery check:** `notify_` records `PUSH_LAST` {at, title, sent, devices, err}; `pushHealth_()` adds a Notifications issue (amber light) when the last notification reached no device within 2 days. Reminders are written to the Log (`push`). The board re-registers this phone's subscription (`healPush`, at most every 6 h) when notification permission is granted, which repairs a subscription the server dropped.
+  - **Why the 9:00 AM PTO reminder may not have arrived:** the reminder code fires for that case (tested); the likely cause is a push subscription the server no longer had (removed after an expired-subscription response) while the phone still showed notifications as on, which failed silently. Now repaired on app open and reported if it happens again.
+
 - **Original wording from fliers and documents:** `sourceTextRule_()` (Fliers.gs) tells Claude to copy the printed wording into task details and event notes (what, when, where, cost, what to bring, deadlines, contacts, links/codes; about 800 characters; full text on the first event of a series). Used for flier images, uploads/shares in Ask and emailed PDFs. Email extraction and Ask allow 16000 output tokens when files are attached. Board event notes now load up to 4000 characters (they were cut at 500, and saving an edit would have kept only those 500).
 
 - **Fliers and people tags:**

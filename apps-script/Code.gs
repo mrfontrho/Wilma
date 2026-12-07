@@ -59,6 +59,16 @@ function clockTime_(v) {
 }
 /** Minutes-before for a timed task's reminder (default: at the time). */
 function remindMins_(v) { const n = Number(v); return REMIND_OPTIONS.indexOf(n) >= 0 ? n : 0; }
+/**
+ * A task's notification setting (the "remind" column). Timed tasks: minutes before (default 0 = at the time),
+ * 'eve' (6 PM the day before) or 'off'. Date-only tasks: '' (no notification, the default), 'morning' (the morning of the due date), 'eve'
+ * (6 PM the day before) or 'off'.
+ */
+function remindValue_(v, hasTime) {
+  if (v === 'off' || v === 'eve') return v;
+  if (hasTime) return remindMins_(v);
+  return v === 'morning' || v === 'eve' ? v : '';
+}
 const REPEAT_OPTIONS = ['', 'daily', 'weekdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'semiannual', 'yearly'];
 const LOG_COLUMNS = ['time', 'actor', 'action', 'taskId', 'note'];
 const CATEGORIES = ['work', 'personal', 'family', 'health', 'finance', 'home', 'car', 'pets', 'travel', 'errands', 'learning', 'other'];
@@ -263,10 +273,10 @@ function addTask_(t, actor) {
     people: peopleIds_(t.people, forNames_(t))
   };
   if (task.dueTime) {
-    task.remind = remindMins_(t.remind);
     // a time with no date means the next time that clock time comes round (today, or tomorrow if it has passed)
     if (!task.due) task.due = fmt_(new Date()) + 'T' + task.dueTime > fmt_(new Date(), "yyyy-MM-dd'T'HH:mm") ? today_() : fmt_(new Date(Date.now() + 864e5));
   }
+  task.remind = remindValue_(t.notify !== undefined && t.notify !== '' ? t.notify : t.remind, !!task.dueTime);
   if (task.repeat && !task.due) task.due = today_();
   writeTask_(task);
   log_(actor || 'wilma', 'create', task.id, task.title);
@@ -358,12 +368,13 @@ function callClaudeRaw_(req, source) {
 const TASK_ITEM_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['title', 'details', 'due', 'dueTime', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat', 'forPeople'],
+  required: ['title', 'details', 'due', 'dueTime', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat', 'forPeople', 'notify'],
   properties: {
     title: { type: 'string', description: 'Short imperative, e.g. "Send Q1 budget to Dana"' },
     details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act. From a flier or document: its own wording, as instructed.' },
     due: { type: 'string', description: 'YYYY-MM-DD or empty string if none.' },
     dueTime: { type: 'string', description: 'HH:MM (24-hour) when the task is tied to a specific clock time, e.g. "call the school at 3pm" -> "15:00"; Wilma sends a reminder then. Otherwise empty.' },
+    notify: { type: 'string', enum: ['', 'morning', 'eve'], description: 'For a task with a due date but no time: "morning" when the user asked to be reminded that day (e.g. "remind me Friday"), "eve" for the evening before; otherwise empty.' },
     category: { type: 'string', enum: CATEGORIES },
     priority: { type: 'string', enum: ['high', 'normal', 'low'] },
     needsDecision: { type: 'boolean', description: 'True if the user must choose or approve something, not just do it.' },
@@ -756,7 +767,8 @@ function upcomingEvents_(days, fromDate) {
       time: e.isAllDayEvent() ? '' : fmt_(e.getStartTime(), 'h:mm a'),
       endTime: e.isAllDayEvent() ? '' : fmt_(e.getEndTime(), 'h:mm a'),
       location: e.getLocation() || '',
-      notes: (e.getDescription() || '').slice(0, 4000)
+      notes: (e.getDescription() || '').slice(0, 4000),
+      notify: idx === 0 ? eventNotify_(safe_(() => e.getTag(NOTIFY_TAG), '')) : ''
     }));
   });
   out.sort((a, b) => a.start < b.start ? -1 : 1);
@@ -813,6 +825,7 @@ function addEvent_(p) {
   const opts = { location: String(p.location || '').slice(0, 300), description: String(p.notes || '').slice(0, 4000) };
   const cal = mainCalendar_();
   const ev = t.allDay ? cal.createAllDayEvent(title, t.day, opts) : cal.createEvent(title, t.start, t.end, opts);
+  if (p.notify !== undefined) setEventNotify_(ev, p.notify);
   log_('me', 'event-add', '', title);
   return ev.getId();
 }
@@ -827,7 +840,23 @@ function updateEvent_(p) {
   if (t.allDay) ev.setAllDayDate(t.day); else ev.setTime(t.start, t.end);
   ev.setLocation(String(p.location || '').slice(0, 300));
   ev.setDescription(String(p.notes || '').slice(0, 4000));
+  if (p.notify !== undefined) setEventNotify_(ev, p.notify);
   log_('me', 'event-update', '', title + ' → ' + (t.allDay ? fmt_(t.day) : fmt_(t.start, 'yyyy-MM-dd HH:mm')));
+}
+
+/**
+ * A calendar event's notification setting, kept as a private tag on the event: '' = the default (REMINDER_MINUTES
+ * before a timed event, nothing for an all-day event), minutes before ('0', '5' … '120'), 'morning' (morning of
+ * the day), 'eve' (6 PM the day before) or 'off'.
+ */
+const NOTIFY_TAG = 'wilmaNotify';
+function eventNotify_(v) {
+  v = String(v === undefined || v === null ? '' : v);
+  return ['off', 'morning', 'eve'].indexOf(v) >= 0 || (v !== '' && REMIND_OPTIONS.indexOf(Number(v)) >= 0) ? v : '';
+}
+function setEventNotify_(ev, v) {
+  v = eventNotify_(v);
+  try { if (v) ev.setTag(NOTIFY_TAG, v); else ev.deleteTag(NOTIFY_TAG); } catch (e) { /* not editable */ }
 }
 
 function deleteEvent_(p) {
@@ -1355,7 +1384,7 @@ function mutate_(p) {
         due: p.due || '', category: p.category || 'other', priority: p.priority || 'normal',
         focus: bool_(p.focus), needsDecision: bool_(p.needsDecision),
         waitingOn: String(p.waitingOn || '').slice(0, 100), repeat: p.repeat || '',
-        dueTime: p.dueTime || '', remind: p.remind, people: p.people || '', forPeople: forNames_(p),
+        dueTime: p.dueTime || '', remind: p.remind, notify: p.notify, people: p.people || '', forPeople: forNames_(p),
         source: (['Ask Wilma', 'maintenance'].indexOf(p.source) >= 0 || /^flier: [^\n]{1,80}$/.test(String(p.source || ''))) ? p.source : 'added on board'
       }, 'me');
       return t ? { ok: true, task: clean_(t) } : { ok: false, error: 'That task already exists' };
@@ -1402,10 +1431,10 @@ function mutate_(p) {
         if (p.dueTime !== undefined) {
           task.dueTime = clockTime_(p.dueTime);
           if (task.dueTime && !task.due) task.due = today_();
-          if (!task.dueTime) task.remind = '';
-          else if (task.remind === '' && p.remind === undefined) task.remind = 0;
         }
-        if (p.remind !== undefined && task.dueTime) task.remind = remindMins_(p.remind);
+        const wantNotify = p.notify !== undefined ? p.notify : p.remind;
+        if (wantNotify !== undefined) task.remind = remindValue_(wantNotify, !!task.dueTime);
+        else if (p.dueTime !== undefined) task.remind = remindValue_(task.remind === '' && task.dueTime ? 0 : task.remind, !!task.dueTime);
         if (p.people !== undefined || p.forPeople !== undefined || p.forKids !== undefined) task.people = peopleIds_(p.people, forNames_(p));
         if (p.focus !== undefined) task.focus = bool_(p.focus);
         if (p.needsDecision !== undefined) task.needsDecision = bool_(p.needsDecision);

@@ -17,6 +17,7 @@ function askTools_() { return [
         dueTime: { type: 'string', description: 'HH:MM 24-hour when tied to a clock time ("call parents at 3pm" -> "15:00"). Wilma pushes a reminder at that time. Omit otherwise.' },
         forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the task is for, if it is for a particular person: "me" for the user, or names from PEOPLE (kids, partner, others).' },
         remind: { type: 'integer', enum: [0, 5, 10, 15, 30, 60, 120], description: 'Minutes before dueTime to send the reminder; default 0 (at the time). Only if the user asks for an earlier heads-up.' },
+        notify: { type: 'string', enum: ['morning', 'eve', 'off'], description: 'Notification for a task with a date but no time: "morning" (8 AM on the day; use it when the user says "remind me" with a day but no time), "eve" (6 PM the day before). "off" = no notification at all, even for a timed task.' },
         category: { type: 'string', enum: CATEGORIES },
         priority: { type: 'string', enum: ['high', 'normal', 'low'] },
         focus: { type: 'boolean', description: 'Put on today\'s focus list.' },
@@ -39,6 +40,7 @@ function askTools_() { return [
         dueTime: { type: 'string', description: 'HH:MM 24-hour, or "" to remove the time.' },
         forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the task is for: "me" or names from PEOPLE (replaces the current tags; [] removes them).' },
         remind: { type: 'integer', enum: [0, 5, 10, 15, 30, 60, 120], description: 'Minutes before dueTime to remind.' },
+        notify: { type: 'string', enum: ['morning', 'eve', 'off', ''], description: 'For a task without a time: "morning" of the due date, "eve" (6 PM the day before), "" none. "off" silences any task.' },
         category: { type: 'string', enum: CATEGORIES }, priority: { type: 'string', enum: ['high', 'normal', 'low'] },
         focus: { type: 'boolean' }, needsDecision: { type: 'boolean' },
         snoozeUntil: { type: 'string' }, waitingOn: { type: 'string' },
@@ -78,7 +80,8 @@ function askTools_() { return [
         startTime: { type: 'string', description: 'HH:MM 24h (omit for all-day)' },
         endTime: { type: 'string', description: 'HH:MM 24h; defaults to one hour after start' },
         location: { type: 'string' }, notes: { type: 'string', description: 'From a shared flier or document: its own wording (times, place, cost, what to bring, contacts, links).' },
-        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (Wilma puts other people\'s names in front of the title).' }
+        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (Wilma puts other people\'s names in front of the title).' },
+        notify: { type: 'string', enum: ['', '0', '5', '10', '15', '30', '60', '120', 'morning', 'eve', 'off'], description: 'Notification: "" = default (shortly before a timed event, none for all-day), minutes before as a string, "morning" of the day, "eve" (6 PM the day before), "off". Set it when the user asks to be reminded about the event.' }
       },
       required: ['title', 'date']
     }
@@ -92,7 +95,8 @@ function askTools_() { return [
       properties: {
         id: { type: 'string' }, start: { type: 'string', description: 'The event\'s current start (ISO) from the list.' },
         title: { type: 'string' }, date: { type: 'string' }, allDay: { type: 'boolean' },
-        startTime: { type: 'string' }, endTime: { type: 'string' }, location: { type: 'string' }, notes: { type: 'string' }
+        startTime: { type: 'string' }, endTime: { type: 'string' }, location: { type: 'string' }, notes: { type: 'string' },
+        notify: { type: 'string', enum: ['', '0', '5', '10', '15', '30', '60', '120', 'morning', 'eve', 'off'], description: 'Notification (see add_event).' }
       },
       required: ['id', 'start']
     }
@@ -223,7 +227,8 @@ function askTool_(name, input) {
         startTime: input.startTime || (allDay ? '09:00' : fmt_(ev.getStartTime(), 'HH:mm')),
         endTime: input.endTime || '',
         location: input.location !== undefined ? input.location : ev.getLocation(),
-        notes: input.notes !== undefined ? input.notes : ev.getDescription()
+        notes: input.notes !== undefined ? input.notes : ev.getDescription(),
+        notify: input.notify
       };
       // keep the original duration when only the start moves
       if (!input.endTime && !merged.allDay && !allDay) {

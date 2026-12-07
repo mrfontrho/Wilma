@@ -265,10 +265,10 @@ function notify_(title, body, opts) {
   opts = opts || {};
   const subsSheet = dataSheet_('Push', PUSH_COLUMNS);
   const subs = rows_(subsSheet);
-  if (!subs.length) return 0;
+  if (!subs.length) { pushRecord_(title, 0, 0, ''); return 0; }
   const outbox = dataSheet_('Outbox', OUTBOX_COLUMNS);
   const keys = vapidKeys_();
-  let sent = 0;
+  let sent = 0, lastErr = '';
   const jwtByAud = {};
   subs.reverse().forEach(s => {   // reverse so row deletions don't shift unvisited rows
     outbox.appendRow(rowSafe_([Utilities.getUuid().slice(0, 8), s.token, String(title).slice(0, 120),
@@ -288,12 +288,14 @@ function notify_(title, body, opts) {
       status = 'error: ' + e.message;
     }
     if (status === 404 || status === 410) {           // device unsubscribed or app removed
+      lastErr = 'subscription expired (' + status + ')';
       subsSheet.deleteRow(s._row);
       return;
     }
     subsSheet.getRange(s._row, 4, 1, 2).setValues([[nowIso_(), String(status)]]);
-    if (status >= 200 && status < 300) sent++;
+    if (status >= 200 && status < 300) sent++; else lastErr = String(status);
   });
+  pushRecord_(title, sent, subs.length, lastErr);
   return sent;
 }
 
@@ -307,46 +309,79 @@ function inQuietHours_() {
 // Event reminders — runs every 5 minutes
 // ---------------------------------------------------------------------------
 
+/** Morning notifications ('morning'): 8 AM, or when quiet hours end if that is later. */
+function morningHM_() { return ('0' + Math.max(8, Number(prop_('QUIET_END', '7')) || 0)).slice(-2) + ':00'; }
+/** A local date and clock time in the script's time zone. */
+function dayAt_(ymd, hm, plusDays) {
+  const d = parseDate_(ymd), [h, mi] = hm.split(':').map(Number);
+  return new Date(d.y, d.m - 1, d.d + (plusDays || 0), h, mi);
+}
+/** When a 'morning' / 'eve' notification for a date is due. */
+function dayNotifyAt_(ymd, n) { return n === 'morning' ? dayAt_(ymd, morningHM_()) : dayAt_(ymd, '18:00', -1); }
+
 /**
- * Timed tasks ("Call parents at 3pm"): a push at the task's time, or the chosen number of minutes before.
- * Runs with checkReminders every 5 minutes, so it lands within a few minutes of the time. A reminder more than
- * 30 minutes late (e.g. Wilma was down) is skipped rather than sent stale. Keyed by date + time + lead, so
- * moving a task to a new time reminds again.
+ * Task notifications, every 5 minutes with checkReminders:
+ *   timed tasks ("Call parents at 3pm"): at the time, or the chosen minutes before; 'off' silences them.
+ *   date-only tasks: only when chosen: 'morning' of the due date or 'eve' (6 PM the day before).
+ * A notification more than 30 minutes late (e.g. Wilma was down) is skipped rather than sent stale. Keyed by date
+ * + time + setting, so moving a task reminds again.
  */
 function taskReminders_(reminded) {
   if (!auto_('taskTimeAlerts')) return;
   const now = Date.now(), today = today_();
   readTasks_().forEach(t => {
-    if (t.status === 'done' || !t.due || !t.dueTime) return;
+    if (t.status === 'done' || !t.due || t.remind === 'off') return;
     if (t.snoozeUntil && t.snoozeUntil > today) return;
-    const lead = remindMins_(t.remind);
-    const at = new Date(t.due + 'T' + t.dueTime + ':00');
-    const when = at.getTime() - lead * 60000;
-    if (isNaN(when) || now < when || now > when + 30 * 60000) return;
-    const key = 'task|' + t.id + '|' + t.due + 'T' + t.dueTime + '|' + lead;
-    if (reminded[key]) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(t.due))) return;
+    let when, body, key;
+    if (t.dueTime && t.remind === 'eve') {
+      if (!/^\d{1,2}:\d{2}$/.test(String(t.dueTime))) return;
+      when = dayNotifyAt_(t.due, 'eve').getTime();
+      body = 'Tomorrow at ' + fmt_(dayAt_(t.due, t.dueTime), 'h:mm a');
+      key = 'task|' + t.id + '|' + t.due + 'T' + t.dueTime + '|eve';
+    } else if (t.dueTime) {
+      if (!/^\d{1,2}:\d{2}$/.test(String(t.dueTime))) return;
+      const lead = remindMins_(t.remind);
+      const at = dayAt_(t.due, t.dueTime);
+      when = at.getTime() - lead * 60000;
+      const mins = Math.round((at.getTime() - Math.max(now, when)) / 60000);
+      body = mins > 1 ? 'At ' + fmt_(at, 'h:mm a') + ' · in ' + mins + ' min' : 'Now · ' + fmt_(at, 'h:mm a');
+      key = 'task|' + t.id + '|' + t.due + 'T' + t.dueTime + '|' + lead;
+    } else if (t.remind === 'morning' || t.remind === 'eve') {
+      when = dayNotifyAt_(t.due, t.remind).getTime();
+      body = t.remind === 'morning' ? 'Due today' : 'Due tomorrow';
+      key = 'task|' + t.id + '|' + t.due + '|' + t.remind;
+    } else return;
+    if (isNaN(when) || now < when || now > when + 30 * 60000 || reminded[key]) return;
     reminded[key] = now;
-    const timeTxt = fmt_(at, 'h:mm a');
-    const mins = Math.round((at.getTime() - now) / 60000);
-    notify_('⏰ ' + t.title, (mins > 1 ? 'At ' + timeTxt + ' · in ' + mins + ' min' : 'Now · ' + timeTxt) + (t.details ? ' · ' + String(t.details).slice(0, 80) : ''),
-      { url: './?tab=today', tag: 'task-' + t.id });
+    notifyLogged_('⏰ ' + t.title, body + (t.details ? ' · ' + String(t.details).slice(0, 80) : ''), { url: './?tab=today', tag: 'task-' + t.id });
   });
 }
 
 /**
- * Today's and tomorrow's events for the 5-minute reminder check, cached for 10 minutes so most runs skip the
- * Calendar call. Wilma's own calendar changes clear the cache (calendarChanged_); an event added elsewhere is
- * seen within 10 minutes, well inside the reminder lead time.
+ * Today's and the next two days' main-calendar events (with their notification setting) for the 5-minute check,
+ * cached for 10 minutes so most runs skip the Calendar call. Wilma's own calendar changes clear the cache
+ * (calendarChanged_); an event added elsewhere is seen within 10 minutes, well inside the reminder lead time.
  */
 function reminderEvents_() {
   const cache = CacheService.getScriptCache();
-  const hit = cache.get('REMINDER_EVENTS');
+  const hit = cache.get('REMINDER_EVENTS2');
   if (hit) { try { return JSON.parse(hit); } catch (e) { /* refetch */ } }
-  const evs = upcomingEvents_(2).filter(e => !e.allDay).map(e => ({ id: e.id, title: e.title, start: e.start, time: e.time, location: e.location, allDay: false }));
-  try { cache.put('REMINDER_EVENTS', JSON.stringify(evs), 600); } catch (e) { /* too big: no cache */ }
+  const evs = upcomingEvents_(3).filter(e => !e.allDay || e.notify).map(e => ({ id: e.id, title: e.title, start: e.start, time: e.time,
+    date: e.date, location: e.location, allDay: e.allDay, notify: e.notify || '' }));
+  try { cache.put('REMINDER_EVENTS2', JSON.stringify(evs), 600); } catch (e) { /* too big: no cache */ }
   return evs;
 }
-function calendarChanged_() { try { CacheService.getScriptCache().remove('REMINDER_EVENTS'); } catch (e) { /* ignore */ } }
+function calendarChanged_() { try { CacheService.getScriptCache().remove('REMINDER_EVENTS2'); } catch (e) { /* ignore */ } }
+
+/** When an event's notification is due (ms), or null for none. */
+function eventNotifyAt_(e, defaultLead) {
+  const n = e.notify || '';
+  if (n === 'off') return null;
+  if (n === 'morning' || n === 'eve') return dayNotifyAt_(e.date, n).getTime();
+  if (e.allDay) return null;
+  return new Date(e.start).getTime() - (n === '' ? defaultLead : Number(n)) * 60000;
+}
 
 function checkReminders_() {
   const lead = Number(prop_('REMINDER_MINUTES', '15'));
@@ -354,13 +389,17 @@ function checkReminders_() {
   const reminded = JSON.parse(props.getProperty('REMINDED_EVENTS') || '{}');
   const now = Date.now();
   reminderEvents_().forEach(e => {
-    if (e.allDay) return;
-    const start = new Date(e.start).getTime();
-    const mins = (start - now) / 60000;
-    const key = e.id + '|' + e.start;
-    if (mins <= 0 || mins > lead + 2 || reminded[key]) return;
+    const when = eventNotifyAt_(e, lead);
+    if (when === null || isNaN(when)) return;
+    const n = e.notify || '';
+    const late = n === 'morning' || n === 'eve' ? 30 : 10;          // minutes a run may be late and still send
+    const key = e.id + '|' + e.start + '|' + n;
+    if (now < when - 2 * 60000 || now > when + late * 60000 || reminded[key]) return;
+    if (!e.allDay && now > new Date(e.start).getTime() + 5 * 60000) return;   // never after it started
     reminded[key] = Date.now();
-    notify_('⏰ ' + e.title, 'Starts at ' + e.time + (e.location ? ' · ' + e.location : ''), { url: './?tab=today', tag: 'event-' + e.id });
+    const body = e.allDay ? (n === 'eve' ? 'Tomorrow' : 'Today') + ' (all day)' :
+      (n === 'eve' ? 'Tomorrow at ' : n === 'morning' ? 'Today at ' : 'Starts at ') + e.time;
+    notifyLogged_('⏰ ' + e.title, body + (e.location ? ' · ' + e.location : ''), { url: './?tab=today', tag: 'event-' + e.id });
   });
   try { taskReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Task reminders: ' + e.message); }
   try { travelReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Travel reminders: ' + e.message); }
@@ -368,6 +407,31 @@ function checkReminders_() {
   const cutoff = now - 3 * 864e5;
   Object.keys(reminded).forEach(k => { if (reminded[k] < cutoff) delete reminded[k]; });
   props.setProperty('REMINDED_EVENTS', JSON.stringify(reminded));
+}
+
+/** Whether the last notification reached any device (PUSH_LAST), so a failure shows in Settings instead of passing silently. */
+function pushRecord_(title, sent, devices, err) {
+  try {
+    scriptProps_().setProperty('PUSH_LAST', JSON.stringify({ at: nowIso_(), title: String(title).slice(0, 60), sent: sent, devices: devices, err: String(err || '').slice(0, 120) }));
+  } catch (e) { /* properties full: skip */ }
+}
+
+/** Reminders also go in the Log, so "why didn't I get it?" can be answered. */
+function notifyLogged_(title, body, opts) {
+  let sent = 0, err = '';
+  try { sent = notify_(title, body, opts); } catch (e) { err = e.message; pushRecord_(title, 0, 0, err); }
+  log_('wilma', 'push', '', String(title).slice(0, 80) + ' → ' + sent + ' device(s)' + (err ? ' · ' + err : ''));
+  return sent;
+}
+
+/** Settings / status light: the last notification reached no device. */
+function pushHealth_() {
+  const last = JSON.parse(prop_('PUSH_LAST', '{}') || '{}');
+  if (!last.at || last.sent || Date.now() - new Date(last.at).getTime() > 2 * 864e5) return [];
+  return [{ job: 'push', label: 'Notifications', since: last.at,
+    message: '"' + last.title + '" (' + fmt_(new Date(last.at), 'EEE h:mm a') + ') reached no device' +
+      (last.devices ? ' (the push service refused it)' : ': no phone is signed up for notifications') + '. Open Settings → Push notifications → Manage and turn them on again.',
+    detail: last.err || '' }];
 }
 
 // ---------------------------------------------------------------------------

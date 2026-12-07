@@ -299,13 +299,18 @@
       const d = document.createElement('input'); d.type = 'date'; d.value = t.due || '';
       const tm = document.createElement('input'); tm.type = 'time'; tm.value = t.dueTime || '';
       const r = document.createElement('select');
-      [0, 5, 10, 15, 30, 60, 120].forEach(n => { const o = elx('option', '', n ? remindText(n) : 'At the time'); o.value = n; r.append(o); });
-      r.value = String(t.dueTime ? (+t.remind || 0) : 0);
-      const rl = lab('Reminder', r);
-      const sync = () => { rl.hidden = !tm.value; };
+      let wasTimed = null;
+      const sync = () => {
+        const timed = !!tm.value;
+        if (timed === wasTimed) return;
+        const cur = wasTimed === null ? (t.remind === undefined ? '' : String(t.remind)) : r.value;
+        fillNotify(r, timed, timed ? (cur === '' || cur === 'morning' ? '0' : cur) : (/^\d+$/.test(cur) ? '' : cur));
+        wasTimed = timed;
+      };
+      const rl = lab('Notify', r);
       tm.addEventListener('input', sync); sync();
       const grid = elx('div', 'row2'); grid.append(lab('Date', d), lab('Time', tm));
-      box.append(grid, rl, elx('p', 'muted small', 'With a time, Wilma sends a notification then (or the reminder you pick). No time: just a due date.'));
+      box.append(grid, rl, elx('p', 'muted small', 'Wilma sends a push notification at the time you pick. Without a time, choose the morning of or the evening before.'));
       const bar = elx('div', 'sheet-actions');
       const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
       const clr = elx('button', 'ghost small', 'Clear time'); clr.type = 'button'; clr.addEventListener('click', () => { tm.value = ''; sync(); });
@@ -315,7 +320,7 @@
       box.addEventListener('submit', (e) => {
         e.preventDefault();
         const due = d.value || (tm.value ? today : '');
-        close({ due: due, dueTime: tm.value, remind: tm.value ? +r.value : '' });
+        close({ due: due, dueTime: tm.value, remind: r.value === '' || isNaN(+r.value) ? r.value : +r.value });
       });
       dlg.append(box); document.body.append(dlg);
       dlg.addEventListener('cancel', () => { dlg.remove(); resolve(null); });
@@ -442,7 +447,15 @@
   const prio = { high: 0, normal: 1, low: 2 };
   const fmtClock = (hm) => { const m = String(hm || '').match(/^(\d{2}):(\d{2})$/); if (!m) return ''; const h = +m[1]; return (h % 12 || 12) + ':' + m[2] + (h < 12 ? ' AM' : ' PM'); };
   const nowHM = () => { const d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
-  const remindText = (n) => (+n ? ({ 60: '1 hr', 120: '2 hr' }[n] || n + ' min') + ' before' : 'at the time');
+  const remindText = (n) => n === 'off' ? 'off' : n === 'morning' ? 'the morning of' : n === 'eve' ? 'the evening before' : (+n ? ({ 60: '1 hr', 120: '2 hr' }[n] || n + ' min') + ' before' : 'at the time');
+  // Notification choices: timed items (minutes before) and date-only / all-day items (morning of, evening before)
+  const TIMED_NOTIFY = [['0', 'At the time'], ['5', '5 min before'], ['10', '10 min before'], ['15', '15 min before'], ['30', '30 min before'], ['60', '1 hour before'], ['120', '2 hours before'], ['eve', 'Evening before (6 PM)'], ['off', 'Don\'t notify']];
+  const DAY_NOTIFY = [['', 'Don\'t notify'], ['morning', 'Morning of (8 AM)'], ['eve', 'Evening before (6 PM)']];
+  function fillNotify(sel, timed, value, withDefault) {
+    const opts = (withDefault ? [['', withDefault]] : []).concat(timed ? TIMED_NOTIFY : DAY_NOTIFY).filter((o, i, a) => a.findIndex(x => x[0] === o[0]) === i);
+    sel.replaceChildren(...opts.map(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; return o; }));
+    sel.value = opts.some(o => o[0] === String(value)) ? String(value) : opts[0][0];
+  }
   const sortTasks = (a, b) =>
     (b.focus - a.focus) || (b.needsDecision - a.needsDecision) ||
     ((a.due || '9999') < (b.due || '9999') ? -1 : (a.due || '9999') > (b.due || '9999') ? 1 : 0) ||
@@ -511,7 +524,7 @@
         const at = t.dueTime ? ' · ' + fmtClock(t.dueTime) : '';
         const late = dd < 0 || (dd === 0 && t.dueTime && t.dueTime < nowHM());
         bits.push(dd < 0 ? ['Overdue · ' + fmtDate(t.due) + at, 'm-over'] : dd === 0 ? ['Today' + at, late ? 'm-over' : 'm-soon'] : dd === 1 ? ['Tomorrow' + at, 'm-soon'] : [fmtDate(t.due) + at, '']);
-        if (t.dueTime) { const bell = svgEl('bell', 12); bell.classList.add('mk-bell'); const lab = 'Reminder ' + remindText(t.remind); bell.setAttribute('aria-label', lab); bits.push([bell, 'm-bell', lab]); }
+        if ((t.dueTime && t.remind !== 'off') || t.remind === 'morning' || t.remind === 'eve') { const bell = svgEl('bell', 12); bell.classList.add('mk-bell'); const lab = 'Reminder ' + remindText(t.remind); bell.setAttribute('aria-label', lab); bits.push([bell, 'm-bell', lab]); }
       }
       if (snoozed(t)) bits.push('Snoozed to ' + fmtDate(t.snoozeUntil));
       if (!bits.length && t.source && !/^added/.test(t.source)) bits.push(String(t.source).replace(/^email: /, '✉ '));
@@ -563,7 +576,7 @@
       if (!askWho) actions.append(tagPicker(t, 'For'));
       actions.append(button('When…', async () => {
         const w = await askWhen(t);
-        if (w) return act('update', t.id, w, w.dueTime ? 'Wilma will remind you ' + remindText(w.remind) + ' (' + fmtClock(w.dueTime) + ').' : 'Due date updated.');
+        if (w) return act('update', t.id, w, w.remind === 'off' || w.remind === '' ? 'Saved. No notification.' : 'Wilma will notify you ' + remindText(w.remind) + (w.dueTime ? ' (' + fmtClock(w.dueTime) + ').' : '.'));
       }, '', 'Set the due date, time and reminder'));
     }
     actions.append(button('Delete', () => { if (confirm('Delete this task?')) return act('delete', t.id, {}, 'Deleted.'); }, 'ghost danger-text'));
@@ -2386,6 +2399,17 @@
     (h.issues || []).filter(i => i.minor).forEach(i => st.append(el('p', 'muted', '⚠ ' + i.label + ': ' + i.message)));
     (h.issues || []).filter(i => !i.minor).forEach(i => {
       st.append(el('p', 'error', i.label + ': ' + i.message));
+      if (i.job === 'push') {
+        if (i.detail) st.append(el('p', 'muted set-hint', 'Push service said: ' + i.detail));
+        st.append(button('Send test notification', async () => {
+          try {
+            const r2 = await api('pushTest');
+            showStatus(r2.sent ? 'Test sent. If it arrives, the warning clears.' : 'Still no device. Tap Manage under Push notifications and turn them on.', !r2.sent);
+            if (r2.sent) { settingsData = null; render(); }
+          } catch (err) { showStatus(err.message, true); }
+        }, 'ghost small'));
+        return;
+      }
       if (i.detail && i.detail !== i.message) st.append(el('p', 'muted set-hint', 'Google said: ' + i.detail));
       else if (i.job !== 'calendar') st.append(el('p', 'muted set-hint', 'Recorded before the latest update (no details saved). Retry to check it now.'));
       if (i.job && i.job !== 'calendar') {
@@ -3581,8 +3605,14 @@
   const ef = $('#eventForm').elements;
   let editing = null;
 
+  let evNotify = '', notifyTimed = null;
   function syncAllDay() {
     $('.times', dlg).hidden = ef.allDay.checked;
+    const timed = !ef.allDay.checked;
+    if (timed === notifyTimed) return;
+    const cur = notifyTimed === null ? evNotify : ef.notify.value;
+    fillNotify(ef.notify, timed, timed ? cur : (/^\d+$/.test(cur) ? '' : cur), timed ? 'Default (15 min before)' : '');
+    notifyTimed = timed;
   }
   ef.allDay.addEventListener('change', syncAllDay);
 
@@ -3604,6 +3634,8 @@
     ef.endTime.value = e && !e.allDay ? e.endHM : '10:00';
     ef.location.value = e ? e.location : '';
     ef.notes.value = e ? (e.notes || '') : '';
+    evNotify = e ? (e.notify || '') : '';
+    notifyTimed = null;
     syncAllDay();
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
     if (!e) setTimeout(() => ef.title.focus(), 50);
@@ -3624,7 +3656,7 @@
     const payload = {
       title: ef.title.value, date: ef.date.value, allDay: ef.allDay.checked,
       startTime: ef.startTime.value, endTime: ef.endTime.value,
-      location: ef.location.value, notes: ef.notes.value
+      location: ef.location.value, notes: ef.notes.value, notify: ef.notify.value
     };
     try {
       if (editing) await api('updateEvent', { id: editing.id, start: editing.start, ...payload });
@@ -3999,6 +4031,28 @@
     const reg = await navigator.serviceWorker.ready;
     return reg.pushManager.getSubscription();
   }
+  /**
+   * Keeps this phone signed up for notifications: if it has notification permission but Wilma no longer has its
+   * subscription (expired, or removed after a failed delivery), sign it up again quietly. At most every 6 hours.
+   */
+  async function healPush() {
+    try {
+      if (!pushSupported || !session || Notification.permission !== 'granted') return;
+      const last = +(store.get('pushHeal') || 0);
+      if (Date.now() - last < 6 * 3600e3) return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub && !store.get('pushOn')) return;          // never turned on here
+      if (!sub) {
+        const { publicKey } = await api('pushKey');
+        sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+      }
+      const device = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'device';
+      const { token } = await api('pushSubscribe', { endpoint: sub.endpoint, device });
+      await savePushConfig(token);
+      store.set('pushOn', '1'); store.set('pushHeal', String(Date.now()));
+    } catch (e) { /* offline or blocked: try again next time */ }
+  }
   async function savePushConfig(token) {
     const cache = await caches.open('wilma-push');
     await cache.put('push-config', new Response(JSON.stringify({ apiUrl: cfg.apiUrl, token })));
@@ -4212,6 +4266,7 @@
       if (y > 0) [350, 1200].forEach(ms => setTimeout(() => { if (window.scrollY < 10) window.scrollTo(0, y); }, ms));
     }
     if (pushSupported) currentSubscription().then(sub => $('#bellBtn').classList.toggle('on', !!sub)).catch(() => {});
+    healPush();
     $('#dateline').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + '';
     loadHome();
     renderReply(false);

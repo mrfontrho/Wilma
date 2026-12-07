@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=64">
-  <script src="config.js?v=64"></script>
+  <link rel="stylesheet" href="style.css?v=65">
+  <script src="config.js?v=65"></script>
 </head>
 <body>
   <!-- Sign-in -->
@@ -117,8 +117,8 @@
         <div class="row">
           <label>Due <input name="due" type="date"></label>
           <label>Time <input name="dueTime" type="time"></label>
-          <label>Remind
-            <select name="remind"><option value="0">at the time</option><option value="5">5 min before</option><option value="10">10 min before</option><option value="15">15 min before</option><option value="30">30 min before</option><option value="60">1 hour before</option><option value="120">2 hours before</option></select>
+          <label>Notify
+            <select name="remind"><option value="0">at the time</option><option value="5">5 min before</option><option value="10">10 min before</option><option value="15">15 min before</option><option value="30">30 min before</option><option value="60">1 hour before</option><option value="120">2 hours before</option><option value="morning">morning of (no time)</option><option value="eve">evening before</option><option value="off">don't notify</option></select>
           </label>
         </div>
         <div class="row">
@@ -181,6 +181,7 @@
         <label>End<input name="endTime" type="time" step="300"></label>
       </div>
       <label>Location<input name="location" maxlength="300" autocomplete="off"></label>
+      <label>Notify<select name="notify"></select></label>
       <label>Notes<textarea name="notes" rows="3" maxlength="4000"></textarea></label>
       <p id="eventError" class="error" hidden></p>
       <div class="sheet-actions">
@@ -285,6 +286,6 @@
     </article>
   </template>
 
-  <script src="app.js?v=64"></script>
+  <script src="app.js?v=65"></script>
 </body>
 </html>

@@ -86,6 +86,7 @@ function healthSummary_() {
     }
   });
   safe_(calendarHealth_, []).forEach(i => issues.push(i));
+  safe_(pushHealth_, []).forEach(i => issues.push(i));
   safe_(securityIssues_, []).forEach(i => issues.push(i));   // minor: listed in Settings, doesn't turn the light amber
   return { ok: !issues.some(i => !i.minor), issues: issues };
 }

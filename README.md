@@ -26,7 +26,7 @@ Wilma keeps your to-do list, watches your calendar, and briefs you every morning
 | `dailyBriefing` | every morning (6am by default) | Prepares your briefing (headline, top 3, schedule heads-ups, focus blocks, follow-ups) and shows it at the top of the board's **Today** tab. Tap **Refresh** on the board to regenerate it any time. |
 | `weeklyReview` | Sundays at 4pm | **Week ahead** in the app (tile + notification): priorities, decisions, a day-by-day plan with how busy each day is, follow-ups, last week's wins, and stale tasks with one-tap **Keep / Defer / Drop** (Undo available). Optional email copy in Settings. Also runs the weekly tidy-up and backup. |
 | `eveningPrep` | every evening (8pm default) | Prepares tomorrow: what to wear, bag checklist, first commitment and leave time; sends one notification. |
-| `checkReminders` | every 5 min | Sends a push notification before each event (15 minutes by default, `REMINDER_MINUTES`). |
+| `checkReminders` | every 5 min | Sends push notifications for tasks and events: before each timed event (15 minutes by default, `REMINDER_MINUTES`), at a timed task's time, and whatever you chose per task or event (see **Notifications per item**). |
 | Board | any time | Quick-add tasks; star tasks for **Today**; snooze to tomorrow or next week; mark something as **Waiting** on someone; change due dates; tick tasks off. |
 | Calendar | any time | On the board's Calendar tab: **+ Event** to add; tap an event (also in Today's schedule) to edit or delete it. Changes sync to Skylight. |
 
@@ -66,6 +66,11 @@ When you start Wilma fresh (from the app icon, after it was closed) an animated 
 - **＋** opens the manual task form, which also has a **Repeat** option.
 - **Share to Wilma:** once Wilma is installed as an app, choose Wilma in any app's Share menu (photos of flyers, screenshots, links, PDFs). Add a note if you like, then send. A shared flier photo is read the same way as an emailed one, including the tags.
 - **Notifications:** tap 🔔, then **Turn on**. You'll get alerts for the morning briefing, events (15 minutes before), new tasks from email, and problems that need attention. Messages from email processing are held overnight (10pm–7am by default).
+- **Notifications per item:** every task and calendar event has a **Notify** choice.
+  - Tasks: tap the task → **When…**. With a time: at the time, 5 min to 2 hours before, the evening before (6 PM), or don't notify. Without a time: don't notify (the default), the morning of the due date (8 AM, or when quiet hours end if later) or the evening before. The add form has the same choice. A 🔔 on the task shows it will notify.
+  - Events: the **Notify** field in the event editor. Timed events default to 15 minutes before; all-day events notify only if you pick the morning of or the evening before. Saved on the event in Google Calendar (events Wilma can only read, and repeating events, use the default).
+  - Ask Wilma and forwarded emails understand "remind me Friday" (a morning-of notification) and "remind me an hour before".
+  - If a notification reaches no phone (for example the phone's sign-up for notifications expired), the status light turns amber and Settings says so. Each time the app opens it also checks that this phone is still signed up and signs it up again if needed.
 - **Emails Wilma can't process** after 3 attempts get the Gmail label `wilma/skipped` (and a Log entry) instead of being retried forever. New replies in a conversation Wilma already handled are picked up.
 - **Tidy-up:** every Sunday, finished tasks older than 120 days move to the sheet's `Archive` tab (maintenance history stays) and Log entries older than 180 days are removed, so Wilma stays fast.
 - **Text size:** ⚙ → Text size (Normal / Large / Extra large), per device.
