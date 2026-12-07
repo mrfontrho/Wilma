@@ -805,7 +805,7 @@
       if (!todayList.length && !chase.length) {
         empty(list, 'Nothing due today. Star a task with ★ Focus to plan your day.');
       }
-      group('Overdue', todayList.filter(t => t.due && t.due < today), list);
+      group('Past due', todayList.filter(t => t.due && t.due < today), list);
       group('Today', todayList.filter(t => !(t.due && t.due < today)), list);
       group('Follow up today', chase, list);
     } else if (tab === 'upcoming') {
@@ -870,6 +870,9 @@
       add.addEventListener('click', () => openEvent(null));
       bar.append(seg, add); list.append(bar);
       if (calMode === 'month') { renderMonth(list); return; }
+      // open tasks that need you now sit above the events
+      group('Past due', todayList.filter(t => t.due && t.due < today), list);
+      group('Today\'s tasks', todayList.filter(t => !(t.due && t.due < today)), list);
       if (events === null) { skeleton(list); loadEvents(); return; }
       if (!events.length) return empty(list, 'Nothing on the calendar for the next two weeks.');
       const byDay = {};
@@ -1153,7 +1156,7 @@
     const card = elx('section', 'card timeline');
     const head = elx('div', 'tl-head');
     head.append(elx('span', 'lbl', 'Rest of today → tomorrow'));
-    const cal = elx('button', 'linkish', 'Calendar →'); cal.type = 'button'; cal.addEventListener('click', () => go('calendar')); head.append(cal);
+    const cal = elx('button', 'linkish', 'Today →'); cal.type = 'button'; cal.addEventListener('click', () => go('today')); head.append(cal);
     card.append(head);
     const ol = elx('ol', 'tl');
     let nowPlaced = false, dayShown = today;
