@@ -2173,7 +2173,7 @@
   let settingsQuery = '';
   const SETTINGS_SECTIONS = [
     ['spend', '💲', 'AI spend', 'Usage, cost, spend alert, cost savers'],
-    ['alerts', '🔔', 'Alerts & automations', 'Automatic tasks and notifications'],
+    ['alerts', '🔔', 'Notifications & automations', 'Push notifications on this phone, test, automatic tasks and alerts'],
     ['schedule', '🕘', 'Schedule & routines', 'Work hours, briefing, wind-down, quiet hours, reminders'],
     ['email', '✉️', 'Email', 'Your addresses, senders, recent emails'],
     ['models', '🧠', 'AI models', 'Quality vs cost per feature'],
@@ -2358,6 +2358,7 @@
     list.append(m);
 
     } else if (key === 'alerts') {
+      list.append(pushCard());
       list.append(automationsCard());
     } else if (key === 'schedule') {
       list.append(workScheduleCard());
@@ -2447,6 +2448,36 @@
   }
 
   // ---------- Automatic tasks & alerts ----------
+  /** Push notifications for this phone: status, on/off and a test, at the top of Notifications & automations. */
+  function pushCard() {
+    const el = elx;
+    const c = el('section', 'card accent');
+    c.append(el('h3', 'b-title', 'Push notifications'));
+    const state = el('p', '', 'Checking this phone…');
+    const btns = el('div', 'set-pair');
+    c.append(state, btns);
+    (async () => {
+      if (!pushSupported) { state.textContent = 'This browser can\'t receive notifications. Open Wilma from its app icon (Chrome on Android, or Add to Home Screen on iPhone).'; return; }
+      if (Notification.permission === 'denied') { state.textContent = 'Notifications are blocked for Wilma. Allow them in your phone\'s settings (Apps → Wilma → Notifications), then come back here.'; }
+      const sub = await currentSubscription().catch(() => null);
+      if (Notification.permission !== 'denied') state.textContent = sub ? '● On for this phone.' : 'Off for this phone.';
+      state.className = sub ? 'ok-text' : 'muted';
+      // the buttons reuse the notification dialog's handlers; their errors land in the (closed) dialog, so show them here
+      const go = (id) => () => {
+        $('#notifyError').hidden = true; $(id).click();
+        setTimeout(() => { const er = $('#notifyError'); if (!er.hidden) showStatus(er.textContent, true); render(); }, 3000);
+      };
+      if (sub) {
+        btns.append(button('Send test', go('#notifyTest'), 'primary small'));
+        btns.append(button('Turn off', go('#notifyOff'), 'ghost small'));
+      } else if (Notification.permission !== 'denied') {
+        btns.append(button('Turn on', go('#notifyOn'), 'primary small'));
+      }
+    })();
+    c.append(el('p', 'muted set-hint', 'Each task and event has its own Notify choice (tap a task → When…, or edit an event). If a notification ever reaches no phone, System status says so.'));
+    return c;
+  }
+
   function automationsCard() {
     const el = elx;
     const au = settingsData.automations || { state: {}, list: [] };

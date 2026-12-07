@@ -1186,3 +1186,5 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .kc-0 { color: var(--pink); } .kc-1 { color: var(--ok); } .kc-2 { color: var(--gold); } .kc-3 { color: var(--violet); } .kc-4 { color: var(--blue); } .kc-5 { color: var(--warn); }
 #manualKids { margin: 4px 0 8px; }
 .task-actions .kid-pick { flex-basis: 100%; margin: 0 0 2px; order: -1; }
+
+.ok-text { color: var(--ok); }
