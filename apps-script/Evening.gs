@@ -30,9 +30,9 @@ function eveningSchema_() {
     type: 'object', additionalProperties: false,
     required: ['headline', 'firstCommitment', 'leaveBy', 'bag', 'tonight', 'dueTomorrow'],
     properties: {
-      headline: { type: 'string', description: 'One or two calm sentences: the shape of tomorrow.' },
+      headline: { type: 'string', description: 'One or two calm, factual sentences: the key confirmed items tomorrow (first timed commitment, what is due, travel, weather). No judgement of how busy or free the day is.' },
       firstCommitment: { type: 'string', description: 'e.g. "9:00 AM Team standup (Office)", or empty if none.' },
-      leaveBy: { type: 'string', description: 'Rough leave-home time for the first in-person commitment, e.g. "8:20 AM", or empty. No traffic data: estimate sensibly.' },
+      leaveBy: { type: 'string', description: 'Leave-home time for the first in-person commitment, only when TOMORROW\'S CALENDAR gives a leaveBy for it (from Google Maps), e.g. "8:20 AM". Otherwise empty: do not guess.' },
       bag: { type: 'array', items: { type: 'string' }, description: 'Things to pack in the bag tonight (umbrella, gym kit, charger, documents for a meeting...).' },
       tonight: { type: 'array', items: { type: 'string' }, description: 'Small things to do this evening so tomorrow runs smoothly (charge X, sign form, set out Y). Empty if none.' },
       dueTomorrow: { type: 'array', items: { type: 'string' }, description: 'Tasks due tomorrow or overdue that matter most, short.' }
@@ -60,8 +60,14 @@ function buildEveningPrep_() {
     return Object.assign({ name: l.name, type: l.type, notes: l.notes }, summarizeDay_(fc, 1));
   }, null)).filter(Boolean);
   const wear = wearForDate_(date);
-  const events = upcomingEvents_(3).filter(e => e.date === date)
-    .map(e => ({ title: e.title, time: e.allDay ? 'all day' : e.time + (e.endTime ? '–' + e.endTime : ''), location: e.location, calendar: e.calendar }));
+  const evAll = upcomingEvents_(3);
+  const drives = safe_(() => briefingDrives_(evAll, date), {});
+  const events = evAll.filter(e => e.date === date)
+    .map(e => {
+      const d = drives[e.id + '|' + e.start];
+      return Object.assign({ title: e.title, time: e.allDay ? 'all day' : e.time + (e.endTime ? '–' + e.endTime : ''), location: e.location, calendar: e.calendar },
+        d ? { drive: d.minutes + ' min from ' + d.from + ' (Google Maps)', leaveBy: d.leaveBy } : {});
+    });
   const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > date));
   const due = open.filter(t => t.due && t.due <= date).map(taskForPrompt_);
   const focus = open.filter(t => t.focus).map(t => t.title);
@@ -73,6 +79,7 @@ function buildEveningPrep_() {
     '- Bag: concrete items to pack tonight, prompted by the weather (WEAR: category + flags, e.g. rainy = umbrella,',
     '  bright/sunny = sunglasses) and tomorrow\'s events (e.g. gym class, offsite, flight). Do not describe an outfit.',
     '- Tonight: only genuinely useful small prep. Keep everything short.',
+    FACTS_ONLY_RULE,
     '', 'TOMORROW\'S CALENDAR: ' + JSON.stringify(events),
     'SUGGESTIONS THE USER REMOVED BEFORE (not relevant to them: do not suggest these or anything similar): ' + JSON.stringify(eveningSkips_()),
     'TOMORROW\'S LOCATIONS & WEATHER (°' + prefs.unit + '): ' + JSON.stringify(weather),

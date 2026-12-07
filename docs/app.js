@@ -1211,7 +1211,6 @@
       const meta = [];
       if (late) meta.push('Due ' + fmtDate(top.due));
       if (top.details) meta.push(String(top.details).slice(0, 110));
-      else if (headline) meta.push(headline);
       if (meta.length) card.append(elx('p', 'nc-meta', meta.join(' · ')));
       const btns = elx('div', 'nc-btns');
       const done = elx('button', 'primary', '✓ Done'); done.type = 'button';

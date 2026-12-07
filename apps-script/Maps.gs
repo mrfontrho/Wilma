@@ -268,10 +268,10 @@ function eventDrive_(p) {
   return leaveInfo_(e, store);
 }
 
-/** Morning briefing: drive times for today's events with an address (at most 6 lookups). */
-function briefingDrives_(events) {
+/** Morning briefing (today) or evening wind-down (tomorrow): drive times for that day's events with an address (at most 6 lookups). */
+function briefingDrives_(events, day) {
   if (!mapsKey_() || !homeAddress_()) return {};
-  const today = today_(), now = Date.now();
+  const today = day || today_(), now = Date.now();
   const trips = safe_(upcomingTrips_, []);
   const store = leaveStore_();
   const out = {};

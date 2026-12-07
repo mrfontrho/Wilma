@@ -952,12 +952,21 @@ const BRIEFING_STYLE = [
   'End with a small link line: Board: ' + '%BOARD%'
 ].join('\n');
 
+/**
+ * Wilma doesn't see the user's work schedule (and most of their day isn't on the calendar), so summaries state only
+ * what the data shows and never judge how full or free the day is.
+ */
+const FACTS_ONLY_RULE = 'Only state what the data below shows: events with their times, tasks and deadlines, trips, weather. The user\'s work ' +
+  'schedule and much of their day are NOT on this calendar, so never describe the day as clear, free, open, light, quiet, busy or full, ' +
+  'never say there is time or a good opportunity to do something, and never suggest free blocks. No time on the calendar means nothing, ' +
+  'not free time. Do not infer or assume anything you cannot confirm from the data.';
+
 const BRIEFING_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['headline', 'headsUp', 'top3', 'focusBlocks', 'followUps', 'tomorrow'],
   properties: {
-    headline: { type: 'string', description: 'One or two sentences on the shape of the day.' },
+    headline: { type: 'string', description: 'One or two factual sentences: the most important confirmed items today (first timed commitment, what is due or overdue, travel, notable weather). No judgement of how busy or free the day is.' },
     headsUp: { type: 'array', items: { type: 'string' }, description: 'Schedule warnings: back-to-backs, conflicts, travel time, prep needed. Empty if none.' },
     top3: {
       type: 'array',
@@ -967,7 +976,7 @@ const BRIEFING_SCHEMA = {
       }
     },
     focusBlocks: {
-      type: 'array',
+      type: 'array', description: 'Always empty: Wilma does not know the user\'s work schedule, so she does not suggest free time.',
       items: {
         type: 'object', additionalProperties: false, required: ['time', 'suggestion'],
         properties: { time: { type: 'string', description: 'e.g. "10:30–12:00"' }, suggestion: { type: 'string' } }
@@ -1005,15 +1014,15 @@ function buildBriefing_() {
   const prompt = [
     'It is now ' + fmt_(now, 'EEEE, MMMM d, yyyy h:mm a') + ' (' + today + ').',
     'Prepare the user\'s briefing for the rest of today. It is shown in their app, so be concise:',
-    '- headline: one or two sentences on the shape of the day (busy/light, first commitment, anything unusual).',
+    '- headline: one or two factual sentences on the most important confirmed items: the first timed commitment, what is due',
+    '  or overdue today, travel, notable weather. Never comment on how full or free the day is.',
     '- headsUp: schedule warnings only (back-to-backs, conflicts, travel time, prep needed). Do not just list events.',
     '- top3: the three things that most deserve attention today. Prefer items marked focus, overdue, due today,',
     '  high priority, or needing a decision. Short title plus a brief why. Fewer than 3 if the list is short.',
-    '- focusBlocks: 1-2 specific free blocks later today (gaps between events, 9am-6pm, after the current time)',
-    '  and what to do in them. Empty if the day is full or already over.',
+    '- focusBlocks: always an empty list.',
     '- followUps: waiting-on items due or overdue to chase.',
     '- tomorrow: one line if anything needs prep tonight, else empty.',
-    'If the day is genuinely clear, say so in the headline and suggest one meaningful thing to move forward.',
+    FACTS_ONLY_RULE,
     '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => {
       const d = drives[e.id + '|' + e.start];
       return Object.assign({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location },
