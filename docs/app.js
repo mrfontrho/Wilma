@@ -2085,7 +2085,7 @@
       days.append(el('h3', 'b-title', 'Day by day'));
       d.days.forEach(x => {
         const r2 = el('div', 'ev');
-        const lab = el('div', 'ev-time'); lab.append(el('div', '', x.label), badge(x.load, x.load === 'heavy' ? 'overdue' : x.load === 'light' ? 'repeat' : ''));
+        const lab = el('div', 'ev-time'); lab.append(el('div', '', x.label));
         const body = el('div'); (x.items || []).forEach(i => body.append(el('div', '', i)));
         if (!x.items || !x.items.length) body.append(el('div', 'muted', 'Nothing scheduled'));
         r2.append(lab, body); days.append(r2);
