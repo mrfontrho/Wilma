@@ -195,6 +195,7 @@
     briefingBusy = false; render();
   }
 
+  let briefingOpen = false;   // collapsed by default (headline only) so the tasks below are easy to see
   function briefingCard(list) {
     const card = document.createElement('section');
     card.className = 'card briefing';
@@ -217,7 +218,17 @@
     const stale = briefing.date !== today;
     card.append(el('p', 'b-time', (stale ? 'From ' + fmtDate(briefing.date) + ' · ' : 'Updated ') +
       when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
-    if (b.headline) card.append(el('p', 'b-headline', b.headline));
+    if (b.headline) card.append(el('p', 'b-headline' + (briefingOpen ? '' : ' clamp2'), b.headline));
+    const hasMore = ['top3', 'headsUp', 'focusBlocks', 'followUps'].some(k => b[k] && b[k].length) || b.tomorrow;
+    const toggle = () => { briefingOpen = !briefingOpen; render(); };
+    let endToggle = null;
+    if (hasMore) {
+      const tg = el('button', 'linkish b-toggle', briefingOpen ? 'Show less ▴' : 'Show full briefing ▾'); tg.type = 'button';
+      tg.setAttribute('aria-expanded', String(briefingOpen));
+      tg.addEventListener('click', toggle);
+      if (!briefingOpen) { card.append(tg); list.append(card); return; }
+      endToggle = tg;
+    }
 
     const section = (title, items, renderItem) => {
       if (!items || !items.length) return;
@@ -231,6 +242,7 @@
     section('Focus time', b.focusBlocks, (li, it) => { li.append(el('span', 'b-when', it.time + ' ')); li.append(document.createTextNode(it.suggestion)); });
     section('Follow up', b.followUps, (li, it) => { li.textContent = it; });
     if (b.tomorrow) { card.append(el('h4', 'b-title', 'Tomorrow')); card.append(el('p', '', b.tomorrow)); }
+    if (endToggle) card.append(endToggle);
     list.append(card);
   }
 

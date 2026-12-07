@@ -1208,3 +1208,7 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .when-dlg label.place-keep { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font: 400 .92rem var(--font-body); color: var(--text); }
 .when-dlg label.place-keep input { width: auto; margin: 0; accent-color: var(--accent); }
 .m-leave { color: var(--accent); }
+
+/* briefing: collapsed to the headline by default */
+.b-headline.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.briefing .b-toggle { display: block; margin-top: 8px; padding: 4px 0; }
