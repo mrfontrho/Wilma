@@ -153,7 +153,7 @@ function vapidJwt_(audience, keys) {
 // Subscriptions & outbox (Google Sheet tabs "Push" and "Outbox")
 // ---------------------------------------------------------------------------
 
-const PUSH_COLUMNS = ['token', 'endpoint', 'createdAt', 'lastSentAt', 'lastStatus', 'device'];
+const PUSH_COLUMNS = ['token', 'endpoint', 'createdAt', 'lastSentAt', 'lastStatus', 'device', 'deviceId'];
 const OUTBOX_COLUMNS = ['id', 'token', 'title', 'body', 'url', 'tag', 'createdAt', 'deliveredAt'];
 
 const headerChecked_ = {};
@@ -217,15 +217,33 @@ function readRows_(sh) {
   });
 }
 
-function pushSubscribe_(endpoint, device) {
+/**
+ * Registers this phone's push subscription and returns its token. One row per phone: a newer subscription from
+ * the same signed-in device replaces its older ones, and duplicate rows for one endpoint are removed (each
+ * extra row meant an extra wake-up, which showed a generic "You have an update" card next to the real one).
+ */
+function pushSubscribe_(endpoint, device, deviceId, oldEndpoint) {
   if (!/^https:\/\//.test(endpoint || '')) throw new Error('Invalid push subscription');
-  const sh = dataSheet_('Push', PUSH_COLUMNS);
-  const existing = rows_(sh).find(r => r.endpoint === endpoint);
-  if (existing) return existing.token;
-  const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  sh.appendRow(rowSafe_([token, endpoint, nowIso_(), '', '', String(device || '').slice(0, 120)]));
-  log_('me', 'push-subscribe', '', String(device || ''));
-  return token;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sh = dataSheet_('Push', PUSH_COLUMNS);
+    const rows = rows_(sh);
+    const keep = rows.find(r => r.endpoint === endpoint);
+    rows.filter(r => r !== keep && (r.endpoint === endpoint || (oldEndpoint && r.endpoint === oldEndpoint) ||
+      (deviceId && r.deviceId === deviceId))).reverse().forEach(r => sh.deleteRow(r._row));
+    if (keep) {
+      if (deviceId && keep.deviceId !== deviceId) {
+        const fresh = rows_(sh).find(r => r.endpoint === endpoint);
+        if (fresh) sh.getRange(fresh._row, PUSH_COLUMNS.indexOf('deviceId') + 1).setValue(deviceId);
+      }
+      return keep.token;
+    }
+    const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    sh.appendRow(rowSafe_([token, endpoint, nowIso_(), '', '', String(device || '').slice(0, 120), deviceId || '']));
+    log_('me', 'push-subscribe', '', String(device || ''));
+    return token;
+  } finally { lock.releaseLock(); }
 }
 
 function pushUnsubscribe_(endpoint) {
@@ -233,17 +251,19 @@ function pushUnsubscribe_(endpoint) {
   rows_(sh).filter(r => r.endpoint === endpoint).reverse().forEach(r => sh.deleteRow(r._row));
 }
 
-/** Messages queued for this device in the last 2 days that it hasn't fetched yet. */
+/** Messages queued for this phone in the last 2 days that it hasn't fetched yet (under any of its rows' tokens). */
 function pushPending_(token) {
   if (!token) throw new Error('Missing token');
   const subs = rows_(dataSheet_('Push', PUSH_COLUMNS));
-  if (!subs.some(s => s.token === token)) throw new Error('Unknown device');
+  const me = subs.find(s => s.token === token);
+  if (!me) throw new Error('Unknown device');
+  const tokens = subs.filter(s => s.endpoint === me.endpoint).map(s => s.token);
   const sh = dataSheet_('Outbox', OUTBOX_COLUMNS);
   const cutoff = new Date(Date.now() - 2 * 864e5).toISOString();
   const now = nowIso_();
   const out = [];
   rows_(sh).forEach(r => {
-    if (r.token !== token || r.deliveredAt || r.createdAt < cutoff) return;
+    if (tokens.indexOf(r.token) < 0 || r.deliveredAt || r.createdAt < cutoff) return;
     out.push({ title: r.title, body: r.body, url: r.url, tag: r.tag });
     sh.getRange(r._row, OUTBOX_COLUMNS.indexOf('deliveredAt') + 1).setValue(now);
   });
@@ -270,7 +290,10 @@ function notify_(title, body, opts) {
   const keys = vapidKeys_();
   let sent = 0, lastErr = '';
   const jwtByAud = {};
+  const seen = {};
   subs.reverse().forEach(s => {   // reverse so row deletions don't shift unvisited rows
+    if (seen[s.endpoint]) return;   // a duplicate row for the same phone: one message, one wake-up
+    seen[s.endpoint] = true;
     outbox.appendRow(rowSafe_([Utilities.getUuid().slice(0, 8), s.token, String(title).slice(0, 120),
       String(body || '').slice(0, 400), opts.url || './', opts.tag || '', nowIso_(), '']));
     const aud = s.endpoint.match(/^https:\/\/[^/]+/)[0];
@@ -295,7 +318,7 @@ function notify_(title, body, opts) {
     subsSheet.getRange(s._row, 4, 1, 2).setValues([[nowIso_(), String(status)]]);
     if (status >= 200 && status < 300) sent++; else lastErr = String(status);
   });
-  pushRecord_(title, sent, subs.length, lastErr);
+  pushRecord_(title, sent, Object.keys(seen).length, lastErr);
   return sent;
 }
 

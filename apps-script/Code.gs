@@ -1308,7 +1308,7 @@ function handle_(p) {
       case 'pushKey':
         return json_({ ok: true, publicKey: vapidKeys_().publicKey });
       case 'pushSubscribe':
-        return json_({ ok: true, token: pushSubscribe_(p.endpoint, p.device) });
+        return json_({ ok: true, token: pushSubscribe_(p.endpoint, p.device, device && device.id, p.oldEndpoint) });
       case 'pushUnsubscribe':
         pushUnsubscribe_(p.endpoint); return json_({ ok: true });
       case 'pushTest':

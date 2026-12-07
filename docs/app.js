@@ -4069,7 +4069,7 @@
   async function healPush() {
     try {
       if (!pushSupported || !session || Notification.permission !== 'granted') return;
-      const last = +(store.get('pushHeal') || 0);
+      const last = +(store.get('pushHeal2') || 0);
       if (Date.now() - last < 6 * 3600e3) return;
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
@@ -4081,7 +4081,7 @@
       const device = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'device';
       const { token } = await api('pushSubscribe', { endpoint: sub.endpoint, device });
       await savePushConfig(token);
-      store.set('pushOn', '1'); store.set('pushHeal', String(Date.now()));
+      store.set('pushOn', '1'); store.set('pushHeal2', String(Date.now()));
     } catch (e) { /* offline or blocked: try again next time */ }
   }
   async function savePushConfig(token) {
@@ -4118,10 +4118,11 @@
       const reg = await navigator.serviceWorker.ready;
       const { publicKey } = await api('pushKey');
       let sub = await reg.pushManager.getSubscription();
+      const oldEndpoint = sub ? sub.endpoint : '';
       if (sub) await sub.unsubscribe();
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
       const device = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || 'device';
-      const { token } = await api('pushSubscribe', { endpoint: sub.endpoint, device });
+      const { token } = await api('pushSubscribe', { endpoint: sub.endpoint, device, oldEndpoint });
       await savePushConfig(token);
       store.set('pushOn', '1');
       await refreshNotifyDialog();

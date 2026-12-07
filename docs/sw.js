@@ -2,11 +2,11 @@
 //  - makes the board installable and lets it open offline (network-first app shell)
 //  - receives push "tickles", fetches queued notifications from Wilma and shows them
 //  - receives items shared from other apps ("Share to Wilma")
-const CACHE = 'wilma-shell-v66';
+const CACHE = 'wilma-shell-v67';
 // style.css / app.js are requested with ?v=<version> by index.html, so a new page never runs with old styles or code
-const V = '66';
+const V = '67';
 const SHELL = ['./', 'index.html', 'style.css?v=' + V, 'app.js?v=' + V, 'config.js?v=' + V, 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -75,16 +75,28 @@ self.addEventListener('push', (e) => {
         const data = await res.json();
         if (data.ok) messages = data.messages || [];
       }
-    } catch (err) { /* offline or misconfigured: show a generic notice below */ }
-    if (!messages.length) messages = [{ title: 'Wilma', body: 'You have an update. Tap to open.', url: './', tag: 'wilma' }];
-    await Promise.all(messages.map((m) => self.registration.showNotification(m.title || 'Wilma', {
+    } catch (err) { /* offline or misconfigured: handled below */ }
+    const opts = (m, extra) => Object.assign({
       body: m.body || '',
       tag: m.tag || undefined,
       renotify: !!m.tag,
       icon: 'icons/icon-192.png',
-      badge: 'icons/favicon-32.png',
+      badge: 'icons/badge-96.png',          // white-on-transparent W: Android's status-bar icon
       data: { url: m.url || './' }
-    })));
+    }, extra || {});
+    if (!messages.length) {
+      // Nothing waiting (another wake-up already collected it). The browser still expects a notification, so
+      // quietly re-show the newest Wilma notification instead of adding a generic card; only if none is showing,
+      // fall back to one replaceable "update" card.
+      const shown = await self.registration.getNotifications();
+      const last = shown[shown.length - 1];
+      if (last) {
+        await self.registration.showNotification(last.title, opts({ body: last.body, tag: last.tag || 'wilma', url: (last.data && last.data.url) || './' }, { renotify: false, silent: true }));
+        return;
+      }
+      messages = [{ title: 'Wilma', body: 'You have an update. Tap to open.', url: './', tag: 'wilma' }];
+    }
+    await Promise.all(messages.map((m) => self.registration.showNotification(m.title || 'Wilma', opts(m))));
   })());
 });
 
