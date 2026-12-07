@@ -76,6 +76,19 @@
     el.hidden = !msg;
     if (msg && !isErr) statusTimer = setTimeout(() => { el.hidden = true; }, 2500);
   }
+  /** Status message with a "Send again" button (shown for 12 seconds). */
+  function showRetry(msg, fn) {
+    const el = $('#status');
+    clearTimeout(statusTimer);
+    el.className = 'status undo';
+    el.replaceChildren(document.createTextNode(msg + ' '));
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'undo-btn'; b.textContent = 'Send again';
+    b.addEventListener('click', () => { clearTimeout(statusTimer); el.hidden = true; fn(); });
+    el.append(b);
+    el.hidden = false;
+    statusTimer = setTimeout(() => { el.hidden = true; }, 12000);
+  }
   /** Status message with an Undo button (shown for 7 seconds). */
   function showUndo(msg, undoFn) {
     const el = $('#status');
@@ -3823,8 +3836,13 @@
       chat.push({ role: 'assistant', text: data.reply, at: Date.now() });
       if (data.changed) { events = null; memory = null; trips = null; maint = null; load(); if (tab === 'calendar' || tab === 'today') loadEvents(); }
     } catch (err) {
-      chat.push({ role: 'assistant', text: '⚠ ' + err.message, at: Date.now() });
-      attachments = sending; renderAttachments();
+      if (sending.length) {
+        // The reply never arrived (often the phone dropped the connection while a flier was being read), but Wilma
+        // may have finished the job anyway: don't re-attach automatically, offer to send again instead.
+        chat.push({ role: 'assistant', text: '⚠ ' + err.message + ' Wilma may still have handled it: check your tasks and calendar before sending again.', at: Date.now() });
+        events = null; load();
+        showRetry('Didn\'t get Wilma\'s reply.', () => { attachments = sending; renderAttachments(); askWilma(message); });
+      } else chat.push({ role: 'assistant', text: '⚠ ' + err.message, at: Date.now() });
     }
     askInput.disabled = false;
     saveChat();
