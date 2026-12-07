@@ -388,14 +388,14 @@ function taskReminders_(reminded) {
  */
 function reminderEvents_() {
   const cache = CacheService.getScriptCache();
-  const hit = cache.get('REMINDER_EVENTS2');
+  const hit = cache.get('REMINDER_EVENTS3');
   if (hit) { try { return JSON.parse(hit); } catch (e) { /* refetch */ } }
-  const evs = upcomingEvents_(3).filter(e => !e.allDay || e.notify).map(e => ({ id: e.id, title: e.title, start: e.start, time: e.time,
+  const evs = upcomingEvents_(3).filter(e => !e.allDay || e.notify).map(e => ({ id: e.id, title: e.title, start: e.start, end: e.end, time: e.time,
     date: e.date, location: e.location, allDay: e.allDay, notify: e.notify || '' }));
-  try { cache.put('REMINDER_EVENTS2', JSON.stringify(evs), 600); } catch (e) { /* too big: no cache */ }
+  try { cache.put('REMINDER_EVENTS3', JSON.stringify(evs), 600); } catch (e) { /* too big: no cache */ }
   return evs;
 }
-function calendarChanged_() { try { CacheService.getScriptCache().remove('REMINDER_EVENTS2'); } catch (e) { /* ignore */ } }
+function calendarChanged_() { try { CacheService.getScriptCache().remove('REMINDER_EVENTS3'); } catch (e) { /* ignore */ } }
 
 /** When an event's notification is due (ms), or null for none. */
 function eventNotifyAt_(e, defaultLead) {
@@ -411,7 +411,8 @@ function checkReminders_() {
   const props = scriptProps_();
   const reminded = JSON.parse(props.getProperty('REMINDED_EVENTS') || '{}');
   const now = Date.now();
-  reminderEvents_().forEach(e => {
+  const evs = reminderEvents_();
+  evs.forEach(e => {
     const when = eventNotifyAt_(e, lead);
     if (when === null || isNaN(when)) return;
     const n = e.notify || '';
@@ -424,6 +425,7 @@ function checkReminders_() {
       (n === 'eve' ? 'Tomorrow at ' : n === 'morning' ? 'Today at ' : 'Starts at ') + e.time;
     notifyLogged_('⏰ ' + e.title, body + (e.location ? ' · ' + e.location : ''), { url: './?tab=today', tag: 'event-' + e.id });
   });
+  try { leaveReminders_(reminded, evs); } catch (e) { log_('wilma', 'error', '', 'Leave-by alerts: ' + e.message); }
   try { taskReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Task reminders: ' + e.message); }
   try { travelReminders_(reminded); } catch (e) { log_('wilma', 'error', '', 'Travel reminders: ' + e.message); }
   try { textReminders_(); } catch (e) { log_('wilma', 'error', '', 'Text reminders: ' + e.message); }

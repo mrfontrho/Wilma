@@ -1193,3 +1193,18 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px; border
 .edit-dlg .ground-box { max-height: 86vh; overflow-y: auto; }
 .edit-dlg textarea { width: 100%; resize: vertical; }
 .m-notify { white-space: nowrap; }
+
+/* drive time (Google Maps) */
+.ev-drive-line { font-size: .85em; color: var(--accent, #6fd3ff); margin-top: 2px; }
+.ev-drive { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 10px; }
+.ev-drive a { font-size: .9em; }
+.ev-drive #evDriveOut { flex-basis: 100%; font-size: .9em; }
+/* task place picker */
+.lab-block { display: grid; gap: 4px; }
+.place-pick { display: grid; gap: 6px; }
+.place-pick select, .place-new input[type=text] { width: 100%; box-sizing: border-box; }
+.place-new { display: grid; gap: 6px; }
+.place-new[hidden] { display: none; }
+.when-dlg label.place-keep { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font: 400 .92rem var(--font-body); color: var(--text); }
+.when-dlg label.place-keep input { width: auto; margin: 0; accent-color: var(--accent); }
+.m-leave { color: var(--accent); }

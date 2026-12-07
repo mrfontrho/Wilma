@@ -267,7 +267,7 @@
     if (action === 'delete') tasks = tasks.filter(x => x.id !== id);
     else if (t && action === 'complete') { t.status = 'done'; t.completedAt = new Date().toISOString(); t.focus = false; }
     else if (t && action === 'reopen') { t.status = t.waitingOn ? 'waiting' : 'open'; t.completedAt = ''; }
-    else if (t && action === 'update') Object.assign(t, extra);
+    else if (t && action === 'update') { if (extra.place !== undefined || extra.due !== undefined || extra.dueTime !== undefined) delete t.drive; Object.assign(t, extra); delete t.saveDestination; }
   }
 
   // ---------- "How are you getting to the airport?" when the trip's parking / ride task is checked off ----------
@@ -468,6 +468,82 @@
     return fmtClock(('0' + Math.floor(mins / 60)).slice(-2) + ':' + ('0' + (mins % 60)).slice(-2)) + (dayBefore ? ' day before' : '');
   }
 
+  /**
+   * Where a task happens: a saved destination, a new place (optionally saved to destinations), or none.
+   * Returns { el, read() }; read() gives { place, placeName, saveDestination } or null when nothing changed.
+   */
+  function placePicker(t) {
+    const wrap = elx('div', 'place-pick');
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Place');
+    const nm = document.createElement('input'); nm.type = 'text'; nm.maxLength = 80; nm.placeholder = 'Name (e.g. Dentist)'; nm.setAttribute('aria-label', 'Place name');
+    const ad = document.createElement('input'); ad.type = 'text'; ad.maxLength = 300; ad.placeholder = 'Address'; ad.autocomplete = 'off'; ad.setAttribute('aria-label', 'Place address');
+    const keep = document.createElement('input'); keep.type = 'checkbox'; keep.checked = true;
+    const keepL = elx('label', 'place-keep'); keepL.append(keep, document.createTextNode(' Save to my destinations'));
+    const fresh = elx('div', 'place-new'); fresh.append(nm, ad, keepL);
+    const opt = (v, txt) => { const o = document.createElement('option'); o.value = v; o.textContent = txt; return o; };
+    const fill = () => {
+      const cur = sel.value;
+      sel.textContent = '';
+      sel.append(opt('', 'No place'));
+      const saved = (destinations || []).filter(d => d.address);
+      const match = t.place && saved.find(d => d.address === t.place);
+      if (t.place && !match) sel.append(opt('__cur', (t.placeName ? t.placeName + ' · ' : '') + t.place));
+      saved.slice().sort((a, b) => (b.timesUsed || 0) - (a.timesUsed || 0) || a.name.localeCompare(b.name))
+        .forEach(d => sel.append(opt('d:' + d.id, d.name + (d.address ? ' · ' + d.address : ''))));
+      sel.append(opt('__new', '＋ New place…'));
+      sel.value = cur || (match ? 'd:' + match.id : t.place ? '__cur' : '');
+      if (sel.selectedIndex < 0) sel.value = '';
+      fresh.hidden = sel.value !== '__new';
+    };
+    sel.addEventListener('change', () => { fresh.hidden = sel.value !== '__new'; if (!fresh.hidden) setTimeout(() => nm.focus(), 30); });
+    fill();
+    if (destinations === null) api('destinations').then(r => { destinations = r.destinations || []; fill(); }).catch(() => {});
+    wrap.append(sel, fresh);
+    const hint = elx('div', 'muted set-hint', 'With a date and time, Wilma works out when to leave (Google Maps) and sends a leave-by alert.');
+    wrap.append(hint);
+    return {
+      el: wrap,
+      read() {
+        let place = '', placeName = '', saveDestination = false;
+        if (sel.value === '__cur') { place = t.place || ''; placeName = t.placeName || ''; }
+        else if (sel.value === '__new') {
+          place = ad.value.replace(/\s+/g, ' ').trim(); placeName = nm.value.trim();
+          if (!place) throw new Error('Type the new place\'s address');
+          saveDestination = keep.checked;
+        } else if (sel.value.startsWith('d:')) {
+          const d = (destinations || []).find(x => 'd:' + x.id === sel.value);
+          if (d) { place = d.address; placeName = d.name; }
+        }
+        if (place === (t.place || '') && placeName === (t.placeName || '') && !saveDestination) return null;
+        return { place, placeName, saveDestination };
+      }
+    };
+  }
+  // Just the place, from the task card
+  function editPlace(t) {
+    return new Promise((resolve) => {
+      const dlg = document.createElement('dialog'); dlg.className = 'ground-dlg when-dlg edit-dlg';
+      const box = elx('form', 'ground-box');
+      box.append(elx('h3', 'b-title', 'Where is it?'), elx('p', 'muted', t.title));
+      const pp = placePicker(t); box.append(pp.el);
+      const err = elx('p', 'warn-text'); err.hidden = true; box.append(err);
+      const bar = elx('div', 'sheet-actions');
+      const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      const cancel = elx('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => close(null));
+      const save = elx('button', 'primary', 'Save'); save.type = 'submit';
+      bar.append(elx('span', 'spacer'), cancel, save); box.append(bar);
+      box.addEventListener('submit', (e) => {
+        e.preventDefault();
+        try { close(pp.read()); } catch (x) { err.textContent = x.message; err.hidden = false; }
+      });
+      dlg.append(box); document.body.append(dlg);
+      dlg.addEventListener('cancel', () => { dlg.remove(); resolve(null); });
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    });
+  }
+  // after a new place is saved to destinations, reload the list so it can be picked next time
+  function placeSaved(ch) { if (ch && ch.saveDestination) setTimeout(() => api('destinations').then(r => { destinations = r.destinations || destinations; }).catch(() => {}), 1500); }
+
   /** Full task editor: title, details, date, time, notification, category, priority, repeat, waiting on. */
   function editTask(t) {
     return new Promise((resolve) => {
@@ -500,7 +576,10 @@
       const wo = inp('text', t.waitingOn, { maxLength: 100, placeholder: 'Who or what (leave empty if not waiting)' });
       const g1 = elx('div', 'row2'); g1.append(lab('Date', d), lab('Time', tm));
       const g2 = elx('div', 'row2'); g2.append(lab('Category', cat), lab('Priority', pri));
-      box.append(lab('Title', ti), lab('Details', de), g1, lab('Notify', r), g2, lab('Repeat', rep), lab('Waiting on', wo));
+      const pp = placePicker(t);
+      const placeL = elx('div', 'lab-block'); placeL.append(elx('span', 'lab-text', 'Place'), pp.el);
+      box.append(lab('Title', ti), lab('Details', de), g1, lab('Notify', r), placeL, g2, lab('Repeat', rep), lab('Waiting on', wo));
+      const perr = elx('p', 'warn-text'); perr.hidden = true; box.append(perr);
       const bar = elx('div', 'sheet-actions');
       const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
       const cancel = elx('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', () => close(null));
@@ -514,6 +593,9 @@
         put('dueTime', tm.value); put('category', cat.value); put('priority', pri.value); put('repeat', rep.value);
         const remind = r.value === '' || isNaN(+r.value) ? r.value : +r.value;
         if (String(remind) !== String(t.remind === undefined ? '' : t.remind) || ch.dueTime !== undefined) ch.remind = remind;
+        let pl;
+        try { pl = pp.read(); } catch (x) { perr.textContent = x.message; perr.hidden = false; return; }
+        if (pl) Object.assign(ch, pl);
         const w = wo.value.trim();
         if (w !== (t.waitingOn || '')) {
           ch.waitingOn = w;
@@ -599,6 +681,8 @@
         const nl = notifyLabel(t);
         if (nl) { const s2 = elx('span', 'm-notify'); const bell = svgEl('bell', 12); bell.classList.add('mk-bell'); s2.append(bell, document.createTextNode(' ' + nl)); bits.push([s2, 'm-bell', 'Notification ' + nl]); }
       }
+      if (t.place) bits.push(['📍 ' + (t.placeName || t.place.split(',')[0]), 'm-place', t.place]);
+      if (t.drive && t.place) bits.push(['🚗 leave by ' + t.drive.leaveBy + ' (' + t.drive.minutes + ' min)', 'm-leave', 'Drive ' + t.drive.minutes + ' min' + (t.drive.from && t.drive.from !== 'home' ? ' from ' + t.drive.from : ' from home') + ', with traffic']);
       if (snoozed(t)) bits.push('Snoozed to ' + fmtDate(t.snoozeUntil));
       if (!bits.length && t.source && !/^added/.test(t.source)) bits.push(String(t.source).replace(/^email: /, '✉ '));
     }
@@ -606,7 +690,7 @@
     bits.forEach((b, i) => {
       const [txt, cls, tip] = Array.isArray(b) ? b : [b, ''];
       if (i) badges.append(document.createTextNode(' · '));
-      if (typeof txt === 'string') badges.append(elx('span', cls, txt));
+      if (typeof txt === 'string') { const sp = elx('span', cls, txt); if (tip) sp.title = tip; badges.append(sp); }
       else { const s = elx('span', cls); s.append(txt); if (tip) s.title = tip; badges.append(s); }
     });
 
@@ -614,6 +698,12 @@
     $('.t-details', el).textContent = t.details || '';
     const meta = $('.t-meta', el);
     meta.textContent = done ? '' : (t.source || '');
+    if (t.place) {
+      const a = document.createElement('a');
+      a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(t.place); a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = (meta.textContent ? ' · ' : '') + '📍 ' + t.place + ' · Directions ↗';
+      meta.append(a);
+    }
     if (t.sourceRef && /^https:\/\/mail\.google\.com\//.test(t.sourceRef)) {
       const a = document.createElement('a');
       a.href = t.sourceRef; a.target = '_blank'; a.rel = 'noopener'; a.textContent = (meta.textContent ? ' · ' : '') + 'Open email';
@@ -631,7 +721,17 @@
     if (quick.childNodes.length) $('.task-main', el).insertBefore(quick, $('.t-details', el));
 
     const actions = $('.task-actions', el);
-    actions.append(iconButton('edit', 'Edit', async () => { const ch = await editTask(t); if (ch) return act('update', t.id, ch, 'Saved.'); }, 'primary small'));
+    actions.append(iconButton('edit', 'Edit', async () => { const ch = await editTask(t); if (ch) { placeSaved(ch); return act('update', t.id, ch, 'Saved.'); } }, 'primary small'));
+    if (!done) {
+      actions.append(button(t.place ? '📍 Change place' : '📍 Add place', async () => {
+        const ch = await editPlace(t);
+        if (ch) { placeSaved(ch); return act('update', t.id, ch, ch.place ? (ch.saveDestination ? 'Place saved to your destinations.' : 'Place set.') + (t.dueTime ? ' Working out when to leave…' : ' Add a time to get a leave-by alert.') : 'Place removed.'); }
+      }, '', 'Where this happens'));
+      if (t.place && t.dueTime) actions.append(button('🚗 Drive time', async () => {
+        try { const r = await api('taskDrive', { id: t.id }); t.drive = r.drive; showStatus('🚗 ' + r.drive.minutes + ' min drive · leave by ' + r.drive.leaveBy + '.'); render(); }
+        catch (err) { showStatus(err.message, true); }
+      }, '', 'Drive time from home with traffic'));
+    }
     if (!done) {
       actions.append(iconButton('star', t.focus ? 'Unfocus' : 'Focus', () =>
         act('update', t.id, { focus: !t.focus }, t.focus ? 'Removed from Today.' : 'Added to Today.')));
@@ -722,6 +822,10 @@
     const p = document.createElement('p'); p.className = 'empty'; p.textContent = msg; container.append(p);
   }
 
+  // "🚗 22 min drive · leave by 3:40 PM" (from Google Maps, looked up by Wilma)
+  function driveText(d) {
+    return '🚗 ' + d.minutes + ' min drive' + (d.from && d.from !== 'home' ? ' from ' + d.from : '') + ' · leave by ' + d.leaveBy;
+  }
   function eventsCard(list, dayEvents, label) {
     const card = document.createElement('div');
     card.className = 'card day';
@@ -735,6 +839,7 @@
       const body = document.createElement('div');
       const title = document.createElement('div'); title.textContent = e.title; body.append(title);
       if (e.location) { const loc = document.createElement('div'); loc.className = 'muted'; loc.textContent = e.location; body.append(loc); }
+      if (e.drive) body.append(elx('div', 'ev-drive-line', driveText(e.drive)));
       if (!e.editable) { const ro = document.createElement('div'); ro.className = 'ev-ro'; ro.textContent = e.recurring ? 'Repeats' : e.calendar; body.append(ro); }
       row.append(time, body); card.append(row);
     });
@@ -1166,7 +1271,7 @@
       if (!nowPlaced && x.day === today && x.ms !== null && x.ms > nowMs) { ol.append(elx('li', 'tl-now', 'now')); nowPlaced = true; }
       const li = elx('li', 'tl-item k-' + x.kind);
       li.append(elx('span', 'tl-time', x.time), elx('span', 'tl-dot'));
-      const tt = elx('button', 'tl-title', x.title); tt.type = 'button';
+      const tt = elx('button', 'tl-title', x.title + (x.ev && x.ev.drive && !x.allDay ? ' · 🚗 leave ' + x.ev.drive.leaveBy : '')); tt.type = 'button';
       tt.addEventListener('click', () => { if (x.ev) openEvent(x.ev); else if (x.id) { expanded.add(x.id); go(x.day === today ? 'today' : 'upcoming'); } else go(x.view || (x.trip ? 'trips' : 'calendar')); });
       li.append(tt); ol.append(li);
     });
@@ -3810,9 +3915,32 @@
     evNotify = e ? (e.notify || '') : '';
     notifyTimed = null;
     syncAllDay();
+    showDriveRow(e);
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
     if (!e) setTimeout(() => ef.title.focus(), 50);
   }
+  // Drive time and directions for an event with a place (Google Maps; directions is a plain link, no key)
+  function showDriveRow(e) {
+    const row = $('#evDrive'), out = $('#evDriveOut');
+    const loc = e ? String(e.location || '').trim() : '';
+    row.hidden = !e || e.allDay || loc.length < 4 || /https?:\/\/|zoom|teams|meet\.google/i.test(loc);
+    if (row.hidden) return;
+    $('#evDirections').href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(loc);
+    out.className = 'muted';
+    out.textContent = e.drive ? driveText(e.drive) : '';
+  }
+  $('#evDriveBtn').addEventListener('click', async () => {
+    const e = editing; if (!e) return;
+    const btn = $('#evDriveBtn'), out = $('#evDriveOut');
+    btn.disabled = true; out.className = 'muted'; out.textContent = 'Asking Google Maps…';
+    try {
+      const r = await api('eventDrive', { id: e.id, start: e.start });
+      e.drive = r.drive; out.className = 'ok-text'; out.textContent = driveText(r.drive);
+      (events || []).forEach(x => { if (x.id === e.id && x.start === e.start) x.drive = r.drive; });
+      bgRender();
+    } catch (err) { out.className = 'warn-text'; out.textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
   function closeEvent() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); editing = null; }
 
   // keep end after start when the start time moves

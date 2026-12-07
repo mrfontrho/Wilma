@@ -44,7 +44,8 @@ const PROCESSED_LABEL = 'wilma/processed';
 const TASK_COLUMNS = [
   'id', 'title', 'details', 'due', 'category', 'priority', 'status', 'focus',
   'snoozeUntil', 'waitingOn', 'needsDecision', 'source', 'sourceRef',
-  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat', 'dueTime', 'remind', 'people'
+  'createdAt', 'updatedAt', 'completedAt', 'fingerprint', 'repeat', 'dueTime', 'remind', 'people',
+  'place', 'placeName'   // where the task happens (an address) and a short name for it: drives leave-by alerts
 ];
 const REMIND_OPTIONS = [0, 5, 10, 15, 30, 60, 120]; // minutes before a timed task's time
 
@@ -270,7 +271,9 @@ function addTask_(t, actor) {
     repeat: REPEAT_OPTIONS.indexOf(t.repeat) > 0 ? t.repeat : '',
     dueTime: clockTime_(t.dueTime),
     remind: '',
-    people: peopleIds_(t.people, forNames_(t))
+    people: peopleIds_(t.people, forNames_(t)),
+    place: String(t.place || '').trim().slice(0, 300),
+    placeName: String(t.placeName || '').trim().slice(0, 80)
   };
   if (task.dueTime) {
     // a time with no date means the next time that clock time comes round (today, or tomorrow if it has passed)
@@ -772,6 +775,9 @@ function upcomingEvents_(days, fromDate) {
     }));
   });
   out.sort((a, b) => a.start < b.start ? -1 : 1);
+  // drive times already looked up (no Maps call here)
+  const leave = safe_(leaveStore_, {});
+  if (Object.keys(leave).length) out.forEach(e => { const d = safe_(() => leaveInfo_(e, leave), null); if (d) e.drive = d; });
   return out;
 }
 
@@ -994,6 +1000,7 @@ function buildBriefing_() {
   const now = new Date();
   const today = today_();
   const events = upcomingEvents_(2);
+  const drives = safe_(() => briefingDrives_(events), {});
   const open = readTasks_().filter(t => t.status !== 'done' && !(t.snoozeUntil && t.snoozeUntil > today));
   const prompt = [
     'It is now ' + fmt_(now, 'EEEE, MMMM d, yyyy h:mm a') + ' (' + today + ').',
@@ -1007,7 +1014,12 @@ function buildBriefing_() {
     '- followUps: waiting-on items due or overdue to chase.',
     '- tomorrow: one line if anything needs prep tonight, else empty.',
     'If the day is genuinely clear, say so in the headline and suggest one meaningful thing to move forward.',
-    '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => ({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location }))),
+    '', 'EVENTS (today and tomorrow):', JSON.stringify(events.map(e => {
+      const d = drives[e.id + '|' + e.start];
+      return Object.assign({ title: e.title, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay, location: e.location },
+        d ? { drive: d.minutes + ' min from ' + d.from + ' (Google Maps, with traffic)', leaveBy: d.leaveBy } : {});
+    })),
+    'Where an event has leaveBy, put "Leave by <time> for <event> (<minutes> min drive)" in headsUp.',
     '', 'OPEN TASKS:', JSON.stringify(open.map(taskForPrompt_)),
     '', 'BIRTHDAYS, ANNIVERSARIES & DEADLINES (next 14 days):', JSON.stringify(safe_(() => upcomingMemoryDates_(14), [])),
     '', 'WEATHER & WHAT TO WEAR (wear = the day\'s clothing category; mention in the headline only if notable, e.g. rain at pickup time):', JSON.stringify(safe_(weatherContext_, null)),
@@ -1194,6 +1206,10 @@ function handle_(p) {
         return json_(Object.assign({ ok: true }, saveSettings_(p)));
       case 'mapsSave':
         return json_({ ok: true, maps: mapsSave_(p) });
+      case 'taskDrive':
+        return json_({ ok: true, drive: taskDrive_(p) });
+      case 'eventDrive':
+        return json_({ ok: true, drive: eventDrive_(p) });
       case 'mapsTest':
         return json_(Object.assign({ ok: true }, mapsTest_(p)));
       case 'ask':
@@ -1374,6 +1390,7 @@ function homeData_() {
 function clean_(t) {
   const c = Object.assign({}, t);
   delete c._row; delete c.fingerprint;
+  if (c.place && c.dueTime && c.due && c.status !== 'done') { const d = safe_(() => leaveInfo_(taskLeaveEvent_(c)), null); if (d) c.drive = d; }
   return c;
 }
 
@@ -1420,13 +1437,14 @@ function mutate_(p) {
             title: task.title, details: task.details, due: nextDue_(task.due, task.repeat),
             category: task.category, priority: task.priority, needsDecision: task.needsDecision,
             repeat: task.repeat, source: task.source, sourceRef: task.sourceRef,
-            dueTime: task.dueTime, remind: task.remind, people: task.people
+            dueTime: task.dueTime, remind: task.remind, people: task.people, place: task.place, placeName: task.placeName
           }, 'wilma');
         }
         break;
       case 'reopen':
         task.status = task.waitingOn ? 'waiting' : 'open'; task.completedAt = ''; break;
-      case 'update':
+      case 'update': {
+        const placeBefore = [task.place, task.due, task.dueTime].join('|');
         if (p.repeat !== undefined) task.repeat = REPEAT_OPTIONS.indexOf(p.repeat) > 0 ? p.repeat : '';
         if (task.repeat && !task.due && p.due === undefined) task.due = today_();
         ['title', 'details', 'due', 'category', 'priority', 'snoozeUntil', 'waitingOn'].forEach(k => {
@@ -1440,12 +1458,18 @@ function mutate_(p) {
         if (wantNotify !== undefined) task.remind = remindValue_(wantNotify, !!task.dueTime);
         else if (p.dueTime !== undefined) task.remind = remindValue_(task.remind === '' && task.dueTime ? 0 : task.remind, !!task.dueTime);
         if (p.people !== undefined || p.forPeople !== undefined || p.forKids !== undefined) task.people = peopleIds_(p.people, forNames_(p));
+        if (p.place !== undefined) task.place = String(p.place || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (p.placeName !== undefined) task.placeName = String(p.placeName || '').trim().slice(0, 80);
+        if (!task.place) task.placeName = '';
+        if (task.place && bool_(p.saveDestination)) safe_(() => saveDestination_({ name: task.placeName || task.place.split(',')[0], address: task.place, kind: 'personal' }), null);
+        if (task.place && [task.place, task.due, task.dueTime].join('|') !== placeBefore) safe_(() => taskDriveEstimate_(task), null);
         if (p.focus !== undefined) task.focus = bool_(p.focus);
         if (p.needsDecision !== undefined) task.needsDecision = bool_(p.needsDecision);
         if (p.status === 'waiting' || p.status === 'open') task.status = p.status;
         if (task.status === 'open' && p.status === 'open') task.waitingOn = '';
         task.fingerprint = fingerprint_(task.title, task.due);
         break;
+      }
       case 'delete':
         tasksSheet_().deleteRow(task._row);
         invalidateTasks_();

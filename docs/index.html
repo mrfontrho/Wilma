@@ -18,8 +18,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=71">
-  <script src="config.js?v=71"></script>
+  <link rel="stylesheet" href="style.css?v=73">
+  <script src="config.js?v=73"></script>
 </head>
 <body>
   <!-- Sign-in -->
@@ -181,6 +181,7 @@
         <label>End<input name="endTime" type="time" step="300"></label>
       </div>
       <label>Location<input name="location" maxlength="300" autocomplete="off"></label>
+      <div id="evDrive" class="ev-drive" hidden><button type="button" id="evDriveBtn" class="ghost small">🚗 Drive time</button><a id="evDirections" target="_blank" rel="noopener">Directions ↗</a><span id="evDriveOut" class="muted"></span></div>
       <label>Notify<select name="notify"></select></label>
       <label>Notes<textarea name="notes" rows="3" maxlength="4000"></textarea></label>
       <p id="eventError" class="error" hidden></p>
@@ -286,6 +287,6 @@
     </article>
   </template>
 
-  <script src="app.js?v=71"></script>
+  <script src="app.js?v=73"></script>
 </body>
 </html>

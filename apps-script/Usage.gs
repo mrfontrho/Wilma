@@ -294,6 +294,7 @@ const AUTOMATIONS = [
   { key: 'travelCalendar',   group: 'Travel', label: 'Add bookings to the calendar', hint: 'Flights, hotel check-ins, car pick-ups' },
   { key: 'travelCheckin',    group: 'Travel', label: 'Check-in reminder', hint: 'Notification 24 hours before each flight' },
   { key: 'travelLeave',      group: 'Travel', label: 'Time-to-leave alert', hint: 'When to head to the airport or station' },
+  { key: 'eventLeave',       group: 'Travel', label: 'Leave-by alerts for events', hint: 'For events with an address: when to leave, using Google Maps drive time with traffic' },
   { key: 'travelGroundPush', group: 'Travel', label: 'Ride / parking reminder', hint: 'Notification the day before if the booking task is still open' },
   { key: 'parkingPrompt',    group: 'Travel', label: 'Ask where I parked', hint: 'At the airport, if no spot is saved yet' },
   { key: 'parkingReturn',    group: 'Travel', label: 'Parking spot on the way home', hint: '60 minutes before you need the car' },

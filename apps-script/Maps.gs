@@ -146,3 +146,185 @@ function mapsTest_(p) {
   const r = mapsRoute_(from, to.slice(0, 200), null);
   return Object.assign({ route: r, from: from, to: to }, { maps: mapsStatus_() });
 }
+
+// ---------------------------------------------------------------------------
+// Leave-by: drive time to calendar events that have an address
+// ---------------------------------------------------------------------------
+
+const LEAVE_BUFFER_MIN = 5;          // arrive this many minutes early
+const LEAVE_WINDOW_H = 3;            // look up drives for events starting within this many hours
+
+/** A location you drive to (not a video link, phone call, "TBD" or home itself). */
+function isPlaceLocation_(loc) {
+  const l = String(loc || '').trim();
+  if (l.length < 4 || /https?:\/\/|www\.|\bzoom\b|\bteams\b|meet\.google|google meet|webex|facetime|\bphone\b|\bcall\b|dial-?in|\bvirtual\b|\bonline\b|\btbd\b|\btba\b|^home$/i.test(l)) return false;
+  const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const home = homeAddress_();
+  return !(home && norm(l) === norm(home));
+}
+
+/** Flights, trains, hotel and car bookings have their own alerts; events during a trip don't start from home. */
+function leaveSkip_(e, trips) {
+  if (/^(✈️|🚆|🏨|🚗 Pick up car)/.test(e.title || '')) return true;
+  return (trips || []).some(t => t.startDate && e.date >= t.startDate && e.date <= (t.endDate || t.startDate));
+}
+
+function leaveStore_() { try { return JSON.parse(prop_('LEAVE_BY', '{}')) || {}; } catch (e) { return {}; } }
+function leaveKey_(e) { return e.id + '|' + e.start; }
+
+/** Start from the previous event's place when it ends within 90 minutes before this one, else from home. */
+function leaveOrigin_(e, evs) {
+  const start = new Date(e.start).getTime();
+  const prev = (evs || []).filter(x => x !== e && !x.allDay && x.end && x.end !== x.start && isPlaceLocation_(x.location) && x.date === e.date &&
+    new Date(x.end).getTime() <= start && new Date(x.end).getTime() >= start - 90 * 60000)
+    .sort((a, b) => a.end < b.end ? 1 : -1)[0];
+  return prev ? { address: prev.location, label: prev.title } : { address: homeAddress_(), label: 'home' };
+}
+
+/** Looks up and stores one event's drive. Returns the stored record or null. */
+function leaveLookup_(e, evs, store, departAt, final) {
+  const from = leaveOrigin_(e, evs);
+  if (!from.address) return null;
+  const r = driveTime_(from.address, e.location, departAt);
+  if (!r) return null;
+  // final = the live-traffic check shortly before leaving; nothing is looked up for this trip after it
+  const rec = { m: r.minutes, typ: r.typicalMinutes, mi: r.miles, at: Date.now(), from: from.label, final: !!final };
+  store[leaveKey_(e)] = rec;
+  return rec;
+}
+
+function saveLeaveStore_(store) {
+  const now = Date.now();
+  Object.keys(store).forEach(k => { const s = Date.parse(k.split('|').slice(1).join('|')); if (!(s > now - 3600e3)) delete store[k]; });
+  scriptProps_().setProperty('LEAVE_BY', JSON.stringify(store));
+}
+
+/** What the app shows on an event row: "22 min drive · leave by 3:40 PM". */
+function leaveInfo_(e, store) {
+  const rec = (store || leaveStore_())[leaveKey_(e)];
+  if (!rec || e.allDay) return null;
+  const leave = new Date(new Date(e.start).getTime() - (rec.m + LEAVE_BUFFER_MIN) * 60000);
+  return { minutes: rec.m, typical: rec.typ, miles: rec.mi, from: rec.from, leaveBy: fmt_(leave, 'h:mm a'), checked: new Date(rec.at).toISOString() };
+}
+
+/**
+ * Every 5 minutes (from checkReminders_): for timed events with an address starting within 3 hours, look up the drive
+ * (once early, once more about 45 minutes before leaving, for live traffic) and send "Leave by …" 10 minutes before.
+ */
+function leaveReminders_(reminded, calEvs) {
+  if (!mapsKey_() || !homeAddress_() || !auto_('eventLeave')) return;
+  const now = Date.now();
+  const evs = calEvs.concat(safe_(taskLeaveEvents_, []));
+  const soon = evs.filter(e => !e.allDay && e.notify !== 'off' && isPlaceLocation_(e.location) &&
+    new Date(e.start).getTime() > now && new Date(e.start).getTime() - now <= LEAVE_WINDOW_H * 3600e3);
+  if (!soon.length) return;
+  const trips = safe_(upcomingTrips_, []);
+  const store = leaveStore_();
+  let changed = false;
+  soon.forEach(e => {
+    if (leaveSkip_(e, trips)) return;
+    const start = new Date(e.start).getTime();
+    let rec = store[leaveKey_(e)];
+    const leaveAt = rec ? start - (rec.m + LEAVE_BUFFER_MIN) * 60000 : 0;
+    const refresh = rec && !rec.final && now - rec.at > 30 * 60000 && leaveAt - now < 45 * 60000 && leaveAt - now > -5 * 60000;
+    if (!rec || refresh) {
+      const depart = rec ? new Date(leaveAt) : new Date(start - 45 * 60000);
+      const got = leaveLookup_(e, evs, store, depart, !!rec);
+      if (got) { rec = got; changed = true; }
+    }
+    if (!rec || rec.m < 5 || rec.m > 180) return;     // next door, or too far to be a drive from here
+    const leave = start - (rec.m + LEAVE_BUFFER_MIN) * 60000;
+    const key = 'leave|' + leaveKey_(e);
+    if (now < leave - 12 * 60000 || now > leave + 10 * 60000 || reminded[key]) return;
+    reminded[key] = now;
+    const late = now > leave;
+    notifyLogged_('🚗 ' + (late ? 'Leave now' : 'Leave by ' + fmt_(new Date(leave), 'h:mm a')) + ' · ' + e.title,
+      rec.m + ' min drive' + (rec.typ && rec.typ < rec.m - 2 ? ' with traffic (usually ' + rec.typ + ')' : '') +
+      (rec.from !== 'home' ? ' from ' + rec.from : '') + ' · starts ' + e.time + ' · ' + e.location,
+      { url: './?tab=today', tag: 'leave-' + String(e.id).replace(/[^\w-]/g, '') });
+  });
+  if (changed) saveLeaveStore_(store);
+}
+
+/** The app's "Drive time" button on an event: from home (or the previous event) for the event's start. */
+function eventDrive_(p) {
+  if (!mapsKey_()) throw new Error('Set up Google Maps in Settings → Google Maps first');
+  if (!homeAddress_()) throw new Error('Add your home address in Settings → Google Maps');
+  const evs = upcomingEvents_(14);
+  const e = evs.find(x => x.id === p.id && (!p.start || x.start === p.start));
+  if (!e) throw new Error('Event not found in the next 2 weeks');
+  if (e.allDay) throw new Error('All-day events have no start time to drive to');
+  if (!isPlaceLocation_(e.location)) throw new Error('This event has no address to drive to');
+  const start = new Date(e.start).getTime();
+  const store = leaveStore_();
+  const from = leaveOrigin_(e, evs);
+  const r = mapsRoute_(from.address, e.location, start - 45 * 60000 > Date.now() + 60000 ? new Date(start - 45 * 60000) : null);
+  store[leaveKey_(e)] = { m: r.minutes, typ: r.typicalMinutes, mi: r.miles, at: Date.now(), from: from.label, final: false };
+  saveLeaveStore_(store);
+  return leaveInfo_(e, store);
+}
+
+/** Morning briefing: drive times for today's events with an address (at most 6 lookups). */
+function briefingDrives_(events) {
+  if (!mapsKey_() || !homeAddress_()) return {};
+  const today = today_(), now = Date.now();
+  const trips = safe_(upcomingTrips_, []);
+  const store = leaveStore_();
+  const out = {};
+  events.filter(e => e.date === today && !e.allDay && isPlaceLocation_(e.location) && new Date(e.start).getTime() > now && !leaveSkip_(e, trips))
+    .slice(0, 6).forEach(e => {
+      const rec = store[leaveKey_(e)] || leaveLookup_(e, events, store, new Date(new Date(e.start).getTime() - 45 * 60000));
+      if (rec) out[leaveKey_(e)] = leaveInfo_(e, store);
+    });
+  if (Object.keys(out).length) saveLeaveStore_(store);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Tasks with a place: a timed task at an address gets the same leave-by alert as an event
+// ---------------------------------------------------------------------------
+
+/** A task as the leave-by code sees an event (id prefixed "task:" so it never clashes with a calendar id). */
+function taskLeaveEvent_(t) {
+  const start = at_(parseDate_(t.due), t.dueTime);
+  return { id: 'task:' + t.id, title: t.title, start: start.toISOString(), end: start.toISOString(), date: t.due,
+    time: fmt_(start, 'h:mm a'), location: t.place, allDay: false, notify: t.remind === 'off' ? 'off' : '' };
+}
+
+/** Open timed tasks with a place, due today or tomorrow. */
+function taskLeaveEvents_() {
+  const today = today_(), tmr = fmt_(new Date(Date.now() + 864e5));
+  return readTasks_().filter(t => t.status !== 'done' && t.place && t.dueTime && (t.due === today || t.due === tmr) &&
+    !(t.snoozeUntil && t.snoozeUntil > today)).map(t => safe_(() => taskLeaveEvent_(t), null)).filter(Boolean);
+}
+
+/** After a place or time is set: one early estimate (for leaving 45 minutes before), so the card shows it straight away. */
+function taskDriveEstimate_(t) {
+  if (!mapsKey_() || !homeAddress_() || !t.place || !t.dueTime || !t.due) return null;
+  const e = taskLeaveEvent_(t);
+  const start = new Date(e.start).getTime();
+  if (start < Date.now() || start > Date.now() + 14 * 864e5 || !isPlaceLocation_(e.location)) return null;
+  const store = leaveStore_();
+  const evs = safe_(() => upcomingEvents_(1, new Date(start)), []);
+  const rec = leaveLookup_(e, evs, store, new Date(start - 45 * 60000), false);
+  if (rec) saveLeaveStore_(store);
+  return rec;
+}
+
+/** The task card's "Drive time" button. */
+function taskDrive_(p) {
+  if (!mapsKey_()) throw new Error('Set up Google Maps in Settings → Google Maps first');
+  if (!homeAddress_()) throw new Error('Add your home address in Settings → Google Maps');
+  const t = readTasks_().find(x => x.id === p.id);
+  if (!t) throw new Error('Task not found');
+  if (!t.place) throw new Error('Add a place to this task first');
+  if (!t.due || !t.dueTime) throw new Error('Give the task a date and time to work out when to leave');
+  const e = taskLeaveEvent_(t);
+  const start = new Date(e.start).getTime();
+  const store = leaveStore_();
+  const from = leaveOrigin_(e, safe_(() => upcomingEvents_(1, new Date(start)), []));
+  const r = mapsRoute_(from.address, t.place, start - 45 * 60000 > Date.now() + 60000 ? new Date(start - 45 * 60000) : null);
+  store[leaveKey_(e)] = { m: r.minutes, typ: r.typicalMinutes, mi: r.miles, at: Date.now(), from: from.label, final: false };
+  saveLeaveStore_(store);
+  return leaveInfo_(e, store);
+}
