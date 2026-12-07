@@ -361,7 +361,7 @@ const TASK_ITEM_SCHEMA = {
   required: ['title', 'details', 'due', 'dueTime', 'category', 'priority', 'needsDecision', 'waitingOn', 'repeat', 'forPeople'],
   properties: {
     title: { type: 'string', description: 'Short imperative, e.g. "Send Q1 budget to Dana"' },
-    details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act.' },
+    details: { type: 'string', description: 'Key specifics: amounts, links, who asked, context needed to act. From a flier or document: its own wording, as instructed.' },
     due: { type: 'string', description: 'YYYY-MM-DD or empty string if none.' },
     dueTime: { type: 'string', description: 'HH:MM (24-hour) when the task is tied to a specific clock time, e.g. "call the school at 3pm" -> "15:00"; Wilma sends a reminder then. Otherwise empty.' },
     category: { type: 'string', enum: CATEGORIES },
@@ -396,7 +396,7 @@ function extractionSchema_() { return {
           startTime: { type: 'string', description: 'HH:MM 24h, or empty for all-day' },
           endTime: { type: 'string', description: 'HH:MM 24h, or empty' },
           location: { type: 'string' },
-          notes: { type: 'string' }
+          notes: { type: 'string', description: 'Details for the calendar entry. From a flier or document: its own wording, as instructed.' }
         }
       }
     },
@@ -637,7 +637,7 @@ function processThread_(thread, msg) {
       'from them, so do not duplicate them as events or tasks. ' + (auto_('travelPrepTasks') ? 'You may add other genuine prep tasks the booking implies (e.g. "check' : 'Do NOT add any trip prep tasks for bookings (the user turned them off); a booking alone needs no tasks.'),
       (auto_('travelPrepTasks') ? 'passport expiry" for an international trip, "arrange pet care") with sensible due dates. ' : '') + 'If the email names a place you',
       'will go on the trip (an office, plant, client site, venue) with an address, add it to "travel" as type "other" with that address.',
-      images.count ? flierPrompt_(images.count) : 'If a task or event is clearly for a particular person (one of the user\'s kids, their partner, someone in PEOPLE), put their name in forPeople; leave it empty for the user\'s general to-dos.',
+      images.count ? flierPrompt_(images.count) : content.some(c => c.type === 'document') ? sourceTextRule_('document') + '\nIf a task or event is clearly for a particular person, put their name (or "me") in forPeople.' : 'If a task or event is clearly for a particular person (one of the user\'s kids, their partner, someone in PEOPLE), put their name in forPeople; leave it empty for the user\'s general to-dos.',
       'PEOPLE: ' + JSON.stringify(safe_(peopleForPrompt_, []).slice(0, 60)),
       '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
       'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
@@ -646,7 +646,8 @@ function processThread_(thread, msg) {
     ].join('\n')
   });
 
-  const result = callClaude_(systemPrompt_(), content, extractionSchema_(), 8000, 'email');
+  // Fliers and documents carry their wording into tasks and events, so allow a longer answer
+  const result = callClaude_(systemPrompt_(), content, extractionSchema_(), content.length > 1 ? 16000 : 8000, 'email');
   if (!fromMe) noteSender_(sender, senderName, msg.getSubject(), { likelyMe: !!result.writtenByUser });
   if (!result.relevant) { log_('wilma', 'email', thread.getId(), msg.getSubject() + ' ⟶ nothing to act on' + (result.summary ? ': ' + result.summary : '')); return; }
 
@@ -755,7 +756,7 @@ function upcomingEvents_(days, fromDate) {
       time: e.isAllDayEvent() ? '' : fmt_(e.getStartTime(), 'h:mm a'),
       endTime: e.isAllDayEvent() ? '' : fmt_(e.getEndTime(), 'h:mm a'),
       location: e.getLocation() || '',
-      notes: (e.getDescription() || '').slice(0, 500)
+      notes: (e.getDescription() || '').slice(0, 4000)
     }));
   });
   out.sort((a, b) => a.start < b.start ? -1 : 1);

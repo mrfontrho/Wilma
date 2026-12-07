@@ -121,6 +121,23 @@ function emailImages_(msg) {
   return { blocks: blocks, count: blocks.length, skipped: skipped };
 }
 
+/**
+ * How much of the original to copy into tasks and events, so the user never has to dig out the flier or document.
+ * Used for flier images, uploads and emailed PDFs.
+ */
+function sourceTextRule_(what) {
+  return [
+    'COPY THE ' + what.toUpperCase() + '\'S OWN WORDING into each task\'s details and each event\'s notes, so the user never needs the original.',
+    'Use the printed words (quoted or lightly trimmed), one fact per line, in this order where present: what it is; date, time and',
+    'end time; place with full address or room; cost and how/where to pay; what to bring, wear or prepare; deadlines (e.g. "Return',
+    'slip by Fri Dec 12"); who it is for (grade, class, team, age); who to contact (name, phone, email); links, codes, order or',
+    'registration numbers; any other instructions or conditions (rain plan, parking, drop-off/pick-up). Keep phone numbers, emails,',
+    'links and codes exactly as printed. Up to about 800 characters each; skip ads and boilerplate. For a repeating series, put',
+    'the full text on the first event and a short version (time, place, what to bring) on the rest. End with "From ' + what + ': "',
+    'and the ' + what + '\'s title or sender.'
+  ].join('\n');
+}
+
 /** Extra instructions when an email or upload carries images of fliers. */
 function flierPrompt_(count, intro) {
   const tags = tagPeople_().filter(t => t.id !== 'me');
@@ -133,9 +150,9 @@ function flierPrompt_(count, intro) {
     '- Every dated happening the user or their family would attend or needs to know about (event, appointment, game, class, party,',
     '  closure, deadline day) → an event, with the time and place if printed. Dress-up or theme days are all-day events.',
     '- Everything the user has to DO → a task: sign and return a form, pay, RSVP, register, buy or pack something, book, call,',
-    '  volunteer. Due date = the deadline printed; if the flier only gives the event date, a day or two before it. Put amounts,',
-    '  links, who to contact and what to bring in details. Mention "from flier" in details.',
+    '  volunteer. Due date = the deadline printed; if the flier only gives the event date, a day or two before it.',
     '- Repeating schedules (e.g. weekly practice) → one event per date listed, up to the first 10.',
+    sourceTextRule_('flier'),
     '- Ignore advertising and anything clearly not for this user (other grades or teams when the flier says which).',
     'forPeople says who each task or event is for: "me" when it is clearly the user\'s own (their appointment, their team, addressed',
     'to them), or names from PEOPLE' + (tags.length ? ' (' + tags.map(t => t.name + (t.kid ? ' (kid)' : '')).join(', ') + ')' : '') + '.',

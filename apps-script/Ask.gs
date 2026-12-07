@@ -12,7 +12,7 @@ function askTools_() { return [
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Short imperative title.' },
-        details: { type: 'string' },
+        details: { type: 'string', description: 'Specifics needed to act. From a shared flier or document: its own wording (times, place, cost, what to bring, contacts, links).' },
         due: { type: 'string', description: 'YYYY-MM-DD, or omit.' },
         dueTime: { type: 'string', description: 'HH:MM 24-hour when tied to a clock time ("call parents at 3pm" -> "15:00"). Wilma pushes a reminder at that time. Omit otherwise.' },
         forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the task is for, if it is for a particular person: "me" for the user, or names from PEOPLE (kids, partner, others).' },
@@ -77,7 +77,7 @@ function askTools_() { return [
         allDay: { type: 'boolean' },
         startTime: { type: 'string', description: 'HH:MM 24h (omit for all-day)' },
         endTime: { type: 'string', description: 'HH:MM 24h; defaults to one hour after start' },
-        location: { type: 'string' }, notes: { type: 'string' },
+        location: { type: 'string' }, notes: { type: 'string', description: 'From a shared flier or document: its own wording (times, place, cost, what to bring, contacts, links).' },
         forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (Wilma puts other people\'s names in front of the title).' }
       },
       required: ['title', 'date']
@@ -351,14 +351,14 @@ function ask_(p) {
   const files = content.length;
   if (files) askSource_ = 'flier: ' + (String(attachments[0].name || '').replace(/\.\w+$/, '').slice(0, 60) || 'shared');
   content.push({ type: 'text', text: askContext_() + (files ? '\n\n' + flierPrompt_(files, 'The user shared').replace('attached image', 'attached file') +
-    '\nUse add_event for the events and add_task (with forPeople) for the tasks. Then reply with a short list of what you added.' : '') +
+    '\nUse add_event (wording in notes) for the events and add_task (wording in details, with forPeople) for the tasks. Then reply with a short list of what you added.' : '') +
     '\n\nUSER: ' + (message || 'I shared this with you — handle it.') });
 
   const messages = history.concat([{ role: 'user', content: content }]);
   let changed = false;
   for (let i = 0; i < 8; i++) {
     const body = callClaudeRaw_({
-      system: askSystem_(), messages: messages, tools: askTools_(), max_tokens: 8000,
+      system: askSystem_(), messages: messages, tools: askTools_(), max_tokens: files ? 16000 : 8000,
       output_config: { effort: 'low' },
       // Automatic prompt caching: the large context is re-sent on every tool round, so later rounds read it from cache
       cache_control: { type: 'ephemeral' }

@@ -137,7 +137,7 @@ Forward flight, hotel, rental car or train confirmations to Wilma, or tell her (
   - **Email** one or more photos (JPG or PNG attachments) to Wilma, with or without a note.
   - **Upload on the board:** tap 📎 in the Ask box, take a photo or pick from your gallery (images or PDFs, several at once), add a note if you like ("this is for Sam") and send. Share to Wilma from another app works the same way.
 
-  Wilma reads every image, adds dated happenings to the calendar and turns anything you need to do (sign, pay, RSVP, register, book) into a task with its deadline. Repeating schedules ("every Tuesday until March") become up to 10 events. Notes:
+  Wilma reads every image, adds dated happenings to the calendar and turns anything you need to do (sign, pay, RSVP, register, book) into a task with its deadline. Each task and event carries the flier's own wording (times, address, cost and how to pay, what to bring, deadlines, contacts, links and codes), so you don't need the original. Emailed PDFs get the same treatment. Repeating schedules ("every Tuesday until March") become up to 10 events. Notes:
   - iPhone HEIC photos can't be read by email: send JPG (Mail usually converts; if not, Camera → Formats → Most Compatible). Wilma tells you on the board if she skipped one. Uploads on the board are converted on the phone where it can.
   - Small inline images (under 40 KB, such as email signatures and logos) are ignored. Very large photos are converted automatically.
   - Up to 8 images per email or upload.

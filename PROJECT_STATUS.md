@@ -88,6 +88,8 @@ A concise snapshot of what Wilma is, how it's built, the decisions behind it, wh
 
 ## Recent updates (newest first)
 
+- **Original wording from fliers and documents:** `sourceTextRule_()` (Fliers.gs) tells Claude to copy the printed wording into task details and event notes (what, when, where, cost, what to bring, deadlines, contacts, links/codes; about 800 characters; full text on the first event of a series). Used for flier images, uploads/shares in Ask and emailed PDFs. Email extraction and Ask allow 16000 output tokens when files are attached. Board event notes now load up to 4000 characters (they were cut at 500, and saving an edit would have kept only those 500).
+
 - **Fliers and people tags:**
   - **Fliers.gs:** `emailImages_(msg)` turns attachments and inline images into Claude image blocks (JPEG/PNG/GIF/WebP up to 3.6 MB; larger JPEG/PNG/GIF/BMP converted with `Blob.getAs('application/pdf')` into a document block; HEIC and others skipped with a board note; inline images under 40 KB ignored; max 8). `flierPrompt_()` covers any kind of flier and lists who can be tagged. No new scopes.
   - **Tags:** Tasks column `people` = comma-separated ids, max 6; `me` = the user, other ids are People profiles. `tagPeople_()` = Me, partner (wife/husband/partner…), kids (son/daughter/child…), pinned (`TAG_PEOPLE` Script Property, max 12 ids) and anyone tagged on an open task. Action `tagAdd {name, kid}` finds or creates the person (relationship "child" if kid) and pins them. `list` and the home payload include `tags`.
