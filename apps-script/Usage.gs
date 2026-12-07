@@ -208,7 +208,7 @@ function settings_() {
     prefs: {
       briefingHour: Number(prop_('BRIEFING_HOUR', '6')), eveningHour: eveningHour_(),
       quietStart: Number(prop_('QUIET_START', '22')), quietEnd: Number(prop_('QUIET_END', '7')),
-      reminderMinutes: Number(prop_('REMINDER_MINUTES', '15')), airportHours: Number(prop_('AIRPORT_HOURS', '2.5')),
+      reminderMinutes: Number(prop_('REMINDER_MINUTES', '15')), leaveAlert: leaveAlertMin_(), airportHours: Number(prop_('AIRPORT_HOURS', '2.5')),
       skipPromotions: prop_('SKIP_PROMOTIONS', 'false') === 'true',
       emailFromMeOnly: prop_('EMAIL_FROM_ME_ONLY', 'false') === 'true',
       weeklyEmail: prop_('WEEKLY_EMAIL', 'false') === 'true',
@@ -256,6 +256,7 @@ function saveSettings_(p) {
   if (pr.quietStart !== undefined) props.setProperty('QUIET_START', String(clamp(pr.quietStart, 0, 23)));
   if (pr.quietEnd !== undefined) props.setProperty('QUIET_END', String(clamp(pr.quietEnd, 0, 23)));
   if (pr.reminderMinutes !== undefined) props.setProperty('REMINDER_MINUTES', String(clamp(pr.reminderMinutes, 5, 120)));
+  if (pr.leaveAlert !== undefined && LEAVE_ALERT_CHOICES.indexOf(Number(pr.leaveAlert)) >= 0) props.setProperty('LEAVE_ALERT_MIN', String(Number(pr.leaveAlert)));
   if (pr.airportHours !== undefined) props.setProperty('AIRPORT_HOURS', String(Math.min(Math.max(Number(pr.airportHours) || 2.5, 1), 5)));
   if (pr.skipPromotions !== undefined) props.setProperty('SKIP_PROMOTIONS', pr.skipPromotions ? 'true' : 'false');
   if (pr.emailFromMeOnly !== undefined) props.setProperty('EMAIL_FROM_ME_ONLY', pr.emailFromMeOnly ? 'true' : 'false');

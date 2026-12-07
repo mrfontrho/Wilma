@@ -2565,6 +2565,10 @@
     const rm = el('select'); [5, 10, 15, 20, 30, 45, 60].forEach(n => { const o = el('option', '', n + ' min before'); o.value = n; rm.append(o); }); rm.value = String(pr.reminderMinutes);
     rm.addEventListener('change', () => saveSettings({ prefs: { reminderMinutes: Number(rm.value) } }));
     sc.append(settingRow('Event reminders', rm));
+    const la = el('select'); [[0, 'At the leave-by time'], [5, '5 min before'], [10, '10 min before'], [15, '15 min before'], [20, '20 min before'], [30, '30 min before']].forEach(([n, t]) => { const o = el('option', '', t); o.value = n; la.append(o); });
+    la.value = String(pr.leaveAlert === undefined ? 15 : pr.leaveAlert);
+    la.addEventListener('change', () => saveSettings({ prefs: { leaveAlert: Number(la.value) } }, 'Leave-by alerts ' + (la.value === '0' ? 'at the leave-by time.' : la.value + ' min before the leave-by time.')));
+    sc.append(settingRow('Leave-by alert', la, 'For events and tasks with a place (Google Maps works out when to leave).'));
     const ap = el('select'); [1.5, 2, 2.5, 3, 3.5].forEach(n => { const o = el('option', '', n + ' hours before'); o.value = n; ap.append(o); }); ap.value = String(pr.airportHours);
     ap.addEventListener('change', () => saveSettings({ prefs: { airportHours: Number(ap.value) } }));
     sc.append(settingRow('Head-to-airport alert', ap));

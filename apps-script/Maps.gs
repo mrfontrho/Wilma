@@ -153,6 +153,9 @@ function mapsTest_(p) {
 
 const LEAVE_BUFFER_MIN = 5;          // arrive this many minutes early
 const LEAVE_WINDOW_H = 3;            // look up drives for events starting within this many hours
+const LEAVE_ALERT_CHOICES = [0, 5, 10, 15, 20, 30];
+/** Minutes before the leave-by time that the push comes (Settings → Schedule & routines; default 15). */
+function leaveAlertMin_() { const n = Number(prop_('LEAVE_ALERT_MIN', '15')); return LEAVE_ALERT_CHOICES.indexOf(n) >= 0 ? n : 15; }
 
 /** A location you drive to (not a video link, phone call, "TBD" or home itself). */
 function isPlaceLocation_(loc) {
@@ -235,10 +238,11 @@ function leaveReminders_(reminded, calEvs) {
     if (!rec || rec.m < 5 || rec.m > 180) return;     // next door, or too far to be a drive from here
     const leave = start - (rec.m + LEAVE_BUFFER_MIN) * 60000;
     const key = 'leave|' + leaveKey_(e);
-    if (now < leave - 12 * 60000 || now > leave + 10 * 60000 || reminded[key]) return;
+    const alertAt = leave - leaveAlertMin_() * 60000;
+    if (now < alertAt - 2 * 60000 || now > leave + 10 * 60000 || reminded[key]) return;
     reminded[key] = now;
-    const late = now > leave;
-    notifyLogged_('🚗 ' + (late ? 'Leave now' : 'Leave by ' + fmt_(new Date(leave), 'h:mm a')) + ' · ' + e.title,
+    const inMin = Math.round((leave - now) / 60000);
+    notifyLogged_('🚗 ' + (inMin <= 1 ? 'Leave now' : 'Leave by ' + fmt_(new Date(leave), 'h:mm a') + ' (in ' + inMin + ' min)') + ' · ' + e.title,
       rec.m + ' min drive' + (rec.typ && rec.typ < rec.m - 2 ? ' with traffic (usually ' + rec.typ + ')' : '') +
       (rec.from !== 'home' ? ' from ' + rec.from : '') + ' · starts ' + e.time + ' · ' + e.location,
       { url: './?tab=today', tag: 'leave-' + String(e.id).replace(/[^\w-]/g, '') });
