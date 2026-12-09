@@ -80,7 +80,8 @@ function askTools_() { return [
         startTime: { type: 'string', description: 'HH:MM 24h (omit for all-day)' },
         endTime: { type: 'string', description: 'HH:MM 24h; defaults to one hour after start' },
         location: { type: 'string' }, notes: { type: 'string', description: 'From a shared flier or document: its own wording (times, place, cost, what to bring, contacts, links).' },
-        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (Wilma puts other people\'s names in front of the title).' },
+        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (Wilma puts other people\'s names in front of the title). By the child\'s name, else by a LEARNED LINK to exactly one child; empty if unsure.' },
+        clues: { type: 'array', items: { type: 'string' }, description: 'Only when the user\'s text or shared item NAMES one child: up to 4 short details that come with the name (teacher, class/room, grade, school, team, coach, club). Wilma learns them for next time.' },
         notify: { type: 'string', enum: ['', '0', '5', '10', '15', '30', '60', '120', 'morning', 'eve', 'off'], description: 'Notification: "" = default (shortly before a timed event, none for all-day), minutes before as a string, "morning" of the day, "eve" (6 PM the day before), "off". Set it when the user asks to be reminded about the event.' }
       },
       required: ['title', 'date']
@@ -96,7 +97,8 @@ function askTools_() { return [
         id: { type: 'string' }, start: { type: 'string', description: 'The event\'s current start (ISO) from the list.' },
         title: { type: 'string' }, date: { type: 'string' }, allDay: { type: 'boolean' },
         startTime: { type: 'string' }, endTime: { type: 'string' }, location: { type: 'string' }, notes: { type: 'string' },
-        notify: { type: 'string', enum: ['', '0', '5', '10', '15', '30', '60', '120', 'morning', 'eve', 'off'], description: 'Notification (see add_event).' }
+        notify: { type: 'string', enum: ['', '0', '5', '10', '15', '30', '60', '120', 'morning', 'eve', 'off'], description: 'Notification (see add_event).' },
+        forPeople: { type: 'array', items: { type: 'string' }, description: 'Who the event is for: "me" or names from PEOPLE (replaces the current assignment; [] removes it).' }
       },
       required: ['id', 'start']
     }
@@ -187,7 +189,8 @@ function askTools_() { return [
 
 function eventForAsk_(e) {
   return { id: e.id, start: e.start, date: e.date, time: e.time, endTime: e.endTime, allDay: e.allDay,
-    title: e.title, location: e.location, calendar: e.calendar, editable: e.editable, recurring: e.recurring };
+    title: e.title, location: e.location, calendar: e.calendar, editable: e.editable, recurring: e.recurring,
+    forPeople: e.people ? peopleNames_(e.people) : undefined };
 }
 
 function askTool_(name, input) {
@@ -215,7 +218,8 @@ function askTool_(name, input) {
       return { result: upcomingEvents_(days, start).map(eventForAsk_), changed: false };
     }
     case 'add_event':
-      return { result: { ok: true, id: addEvent_(Object.assign({}, input, { title: personPrefix_(forNames_(input)) + input.title })) }, changed: true };
+      if ((input.forPeople || []).length === 1 && (input.clues || []).length) safe_(() => learnPeopleLinks_(peopleIds_([], input.forPeople), input.clues), 0);
+      return { result: { ok: true, id: addEvent_(input) }, changed: true };
     case 'update_event': {
       const ev = findEvent_(input.id, input.start);
       const allDay = ev.isAllDayEvent();
@@ -228,7 +232,8 @@ function askTool_(name, input) {
         endTime: input.endTime || '',
         location: input.location !== undefined ? input.location : ev.getLocation(),
         notes: input.notes !== undefined ? input.notes : ev.getDescription(),
-        notify: input.notify
+        notify: input.notify,
+        forPeople: input.forPeople
       };
       // keep the original duration when only the start moves
       if (!input.endTime && !merged.allDay && !allDay) {
@@ -318,6 +323,7 @@ function askContext_() {
     }, null)),
     'MAINTENANCE LOG (last done): ' + JSON.stringify(safe_(() => maintenanceLog_().slice(0, 40), [])),
     'PEOPLE (profiles; their birthdays and key-fact bullets are in MEMORY with personId): ' + JSON.stringify(safe_(peopleForPrompt_, [])),
+    'LEARNED LINKS (details seen before with a child\'s name; use them to tell who an event is for when the name is missing; ones shared by several people are not enough alone): ' + (safe_(linksForPrompt_, '') || 'none yet'),
     'MEMORY (things the user asked you to remember): ' + JSON.stringify(safe_(memoryForPrompt_, [])),
     'UPCOMING TRIPS: ' + JSON.stringify(safe_(() => upcomingTrips_().map(t => ({ id: t.id, name: t.name, startDate: t.startDate, endDate: t.endDate, parking: t.parking || undefined,
       bookings: t.segments.map(sg => ({ type: sg.type, title: sg.title, startDate: sg.startDate, startTime: sg.startTime, confirmation: sg.confirmation, address: sg.address })) })), []))

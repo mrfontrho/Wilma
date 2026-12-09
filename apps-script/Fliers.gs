@@ -160,3 +160,48 @@ function flierPrompt_(count, intro) {
       'When unsure, leave forPeople empty for the user to tag.'
   ].join('\n');
 }
+
+// ---------------------------------------------------------------------------
+// Who a calendar event is for: a private tag (ids, like a task's people) plus the first names in front of the
+// title ("Sam: Spirit week"), so the family calendar frame shows it too. Events added before the tag existed are
+// read from that title prefix.
+// ---------------------------------------------------------------------------
+
+const PEOPLE_TAG = 'wilmaPeople';
+
+/** "Sam & Alex: Concert" → { ids: 'id1,id2', base: 'Concert' } when every name before the colon is a known person. */
+function splitPeoplePrefix_(title, people) {
+  const t = String(title || '');
+  const m = t.match(/^([^:]{2,60}):\s+(.+)$/);
+  if (!m) return { ids: '', base: t };
+  const parts = m[1].split(/\s*(?:&|,|\band\b)\s*/i).map(s => s.trim()).filter(Boolean);
+  if (!parts.length || parts.length > 6) return { ids: '', base: t };
+  people = people || safe_(readPeople_, []);
+  const found = parts.map(n => findPerson_(n, people));
+  if (found.some(p => !p)) return { ids: '', base: t };
+  return { ids: found.map(p => p.id).join(','), base: m[2] };
+}
+
+/** The title with the right names in front: any existing people prefix is replaced. */
+function titleWithPeople_(title, ids) {
+  const base = splitPeoplePrefix_(title).base;
+  return (personPrefix_(peopleNames_(ids)) + base).slice(0, 200);
+}
+
+function setEventPeople_(ev, ids) {
+  try { if (ids) ev.setTag(PEOPLE_TAG, ids); else ev.deleteTag(PEOPLE_TAG); } catch (e) { /* not editable */ }
+}
+
+/** Who an event is for: its tag, else the names in front of its title. */
+function eventPeople_(e, people) {
+  const tag = safe_(() => e.getTag(PEOPLE_TAG), '') || '';
+  if (tag) return peopleIds_(tag);
+  return splitPeoplePrefix_(safe_(() => e.getTitle(), ''), people).ids;
+}
+
+/** ids from an app / Ask request: people (ids) wins, else forPeople (names). undefined = not given. */
+function requestPeople_(p) {
+  if (p.people !== undefined) return peopleIds_(p.people);
+  if (p.forPeople !== undefined || p.forKids !== undefined) return peopleIds_([], forNames_(p));
+  return undefined;
+}

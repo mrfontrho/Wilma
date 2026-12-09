@@ -38,6 +38,7 @@
   let weekly;               // latest weekly review (undefined = not loaded)
   let texts = [];           // pending text suggestions
   let searchQ = '', searchRemote = null, searchTimer = null;
+  let calWho = store.get('calWho') || '';   // calendar filter: '' everyone, 'none' unassigned, or a person id
   let calMode = store.get('calMode') || 'list', calMonth = '', monthEvents = {}, calDay = '';    // 'maintenance' when the manual form is opened from Maintenance
   let today = localDate(new Date());
 
@@ -849,7 +850,10 @@
       row.addEventListener('keydown', (k) => { if (k.key === 'Enter') openEvent(e); });
       const time = document.createElement('div'); time.className = 'ev-time'; time.textContent = e.allDay ? 'All day' : e.time;
       const body = document.createElement('div');
-      const title = document.createElement('div'); title.textContent = e.title; body.append(title);
+      const title = document.createElement('div'); title.textContent = e.baseTitle || e.title; body.append(title);
+      const who = String(e.people || '').split(',').map(id => tags.find(k => k.id === id)).filter(Boolean);
+      if (who.length) { const pr = elx('div', 'ev-pills'); who.forEach(k => pr.append(elx('span', 'kid-pill kc-' + tagColor(k.id), tagLabel(k)))); title.append(pr); }
+      else if (e.baseTitle && e.baseTitle !== e.title) title.textContent = e.title;   // names we couldn't show as tags stay in the title
       if (e.location) { const loc = document.createElement('div'); loc.className = 'muted'; loc.textContent = e.location; body.append(loc); }
       if (e.drive) body.append(elx('div', 'ev-drive-line', driveText(e.drive)));
       if (!e.editable) { const ro = document.createElement('div'); ro.className = 'ev-ro'; ro.textContent = e.recurring ? 'Repeats' : e.calendar; body.append(ro); }
@@ -986,14 +990,18 @@
       const add = document.createElement('button'); add.className = 'primary'; add.textContent = '+ Event';
       add.addEventListener('click', () => openEvent(null));
       bar.append(seg, add); list.append(bar);
+      calWhoBar(list);
       if (calMode === 'month') { renderMonth(list); return; }
       // open tasks that need you now sit above the events
-      group('Past due', todayList.filter(t => t.due && t.due < today), list);
-      group('Today\'s tasks', todayList.filter(t => !(t.due && t.due < today)), list);
+      const mine = todayList.filter(forWho);
+      group('Past due', mine.filter(t => t.due && t.due < today), list);
+      group('Today\'s tasks', mine.filter(t => !(t.due && t.due < today)), list);
       if (events === null) { skeleton(list); loadEvents(); return; }
       if (!events.length) return empty(list, 'Nothing on the calendar for the next two weeks.');
+      const shown = events.filter(forWho);
+      if (!shown.length) return empty(list, 'Nothing for ' + calWhoLabel() + ' in the next two weeks.');
       const byDay = {};
-      events.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
+      shown.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
       Object.keys(byDay).sort().forEach(d => eventsCard(list, byDay[d], d === today ? 'Today · ' + fmtDate(d) : fmtDate(d)));
     }
   }
@@ -2169,6 +2177,33 @@
     catch (err) { monthEvents[key] = []; showStatus(err.message, true); }
     if (tab === 'calendar') render();
   }
+  // ----- Calendar filter: who an event (or task) is for -----
+  function forWho(x) {
+    if (!calWho) return true;
+    const ids = String(x.people || '').split(',').filter(Boolean);
+    return calWho === 'none' ? !ids.length : ids.indexOf(calWho) >= 0;
+  }
+  function calWhoLabel() {
+    if (calWho === 'none') return 'unassigned';
+    const k = tags.find(t => t.id === calWho); return k ? (k.id === 'me' ? 'you' : k.name.split(' ')[0]) : 'everyone';
+  }
+  function calWhoBar(list) {
+    if (calWho && calWho !== 'none' && !tags.some(t => t.id === calWho)) calWho = '';
+    if (tags.length < 2 && !calWho) return;
+    const row = elx('div', 'cal-who'); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Show events for');
+    row.append(elx('span', 'kp-label', 'For'));
+    const pick = (v) => { calWho = calWho === v ? '' : v; store.set('calWho', calWho); render(); };
+    const chip = (v, label, cls) => {
+      const b = elx('button', 'kid-chip ' + cls + (calWho === v ? ' on' : ''), label); b.type = 'button';
+      b.setAttribute('aria-pressed', String(calWho === v));
+      b.addEventListener('click', () => pick(v)); row.append(b);
+    };
+    chip('', 'Everyone', 'kc-all');
+    tags.forEach(k => chip(k.id, tagLabel(k), 'kc-' + tagColor(k.id)));
+    chip('none', 'Unassigned', 'kc-none');
+    list.append(row);
+  }
+
   function renderMonth(list) {
     const el = elx;
     calMonth = calMonth || monthKey(today);
@@ -2180,7 +2215,7 @@
     list.append(nav);
     const evs = monthEvents[calMonth];
     if (!evs || evs === 'loading') { if (!evs) loadMonth(calMonth); skeleton(list); return; }
-    const byDay = {}; evs.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
+    const byDay = {}; evs.filter(forWho).forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
     const grid = el('div', 'month-grid');
     ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(d => grid.append(el('div', 'month-dow', d)));
     const startDow = new Date(y, m - 1, 1).getDay(), days = new Date(y, m, 0).getDate();
@@ -2199,7 +2234,7 @@
     const sel = byDay[calDay] || [];
     if (monthKey(calDay) === calMonth) {
       if (sel.length) eventsCard(list, sel, calDay === today ? 'Today · ' + fmtDate(calDay) : fmtDate(calDay));
-      else empty(list, 'Nothing on ' + fmtDate(calDay) + '.');
+      else empty(list, 'Nothing' + (calWho ? ' for ' + calWhoLabel() : '') + ' on ' + fmtDate(calDay) + '.');
     }
   }
 
@@ -2215,7 +2250,7 @@
         'Long-press the Wilma app icon for Ask Wilma, Tomorrow, Weather & wear and Calendar.', '⌕ searches everything; ↻ refreshes; ⚙ opens settings and costs.']],
       ['Your day', ['Morning: briefing on the Today tile and a notification.', 'Evening: "Tomorrow is handled", with what to wear, bag checklist and brain dump.',
         'Sunday: Week ahead, with one-tap keep / defer / drop for stale tasks.']],
-      ['Tiles', ['Today: briefing, schedule and what\'s due.', 'Wear: forecast plus one tap per day (🩳 shorts, 🧥 light outerwear, 🧣 bundle up; ☀️ ☔ ❄️ flags). Wilma learns from your taps and projects the other days; dashed = Wilma\'s guess, solid = yours.', 'Calendar: list or month view; tap an event to edit.',
+      ['Tiles', ['Today: briefing, schedule and what\'s due.', 'Wear: forecast plus one tap per day (🩳 shorts, 🧥 light outerwear, 🧣 bundle up; ☀️ ☔ ❄️ flags). Wilma learns from your taps and projects the other days; dashed = Wilma\'s guess, solid = yours.', 'Calendar: list or month view; tap an event to edit; "For" shows one person\'s events (or the unassigned ones).',
         'Upcoming / Waiting on / Done: your lists.', 'Trips: bookings, confirmation numbers, and how many days call for each kind of clothing.', 'Memory: people, birthdays, sizes, expiry dates; tap one to edit it, or tell Wilma the correction; import birthdays from contacts.',
         'Decisions: briefs with options and a recommendation.', 'Maintenance: home, car and health schedule with "last done".']],
       ['If something looks wrong', ['The light next to WILMA turns amber with the reason (e.g. Claude credit ran out). Tap it.',
@@ -3179,6 +3214,7 @@
 
   // ---------- Person profiles ----------
   const initials = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+  const KID_REL = /\b(son|daughter|child|kid|stepson|stepdaughter|step-son|step-daughter|boy|girl)\b/i;
   function openPerson(id) { location.hash = 'person/' + encodeURIComponent(id); }
   let personEditing = false;
   let factEditing = null;
@@ -3276,6 +3312,38 @@
     });
     fc.append(add);
     list.append(fc);
+
+    // Details Wilma has learned go with them (teacher, class, team…), used to tag school and activity events
+    if (p.id && (p.links || []).length + (KID_REL.test(p.relationship || '') ? 1 : 0)) {
+      const lc = mk('section', 'card person-links');
+      lc.append(mk('h3', 'b-title', 'Wilma links to ' + p.name.split(' ')[0]));
+      lc.append(mk('p', 'muted set-hint', 'Details seen with ' + p.name.split(' ')[0] + '\'s name in emails and messages. Wilma uses them to tag events that don\'t name them. Grey = shared with someone else, not enough on its own.'));
+      const row = mk('div', 'link-chips');
+      (p.links || []).forEach(l => {
+        const c = mk('span', 'link-chip' + (l.shared ? ' shared' : ''), l.text + (l.count > 1 ? ' ×' + l.count : ''));
+        const x = mk('button', 'chip-x', '×'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + l.text);
+        x.addEventListener('click', () => {
+          const before = p.links.slice();
+          p.links = p.links.filter(y => y !== l); render();
+          saveInBackground('personLinkForget', { personId: p.id, key: l.key }, { fail: () => { p.links = before; render(); } });
+        });
+        c.append(x); row.append(c);
+      });
+      if (!(p.links || []).length) row.append(mk('span', 'muted', 'Nothing yet.'));
+      lc.append(row);
+      const lf = mk('form', 'fact-add');
+      const li = mk('input'); li.placeholder = 'Add one, e.g. Mrs. Lopez or Hornets'; li.maxLength = 60;
+      const lb = mk('button', 'ghost small', 'Add'); lb.type = 'submit';
+      lf.append(li, lb);
+      lf.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const v = li.value.trim(); if (!v) return;
+        try { const r = await api('personLinkAdd', { personId: p.id, text: v }); p.links = r.links || p.links; render(); }
+        catch (err) { showStatus(err.message, true); }
+      });
+      lc.append(lf);
+      list.append(lc);
+    }
 
     // Other dates linked to them (expiry, one-off dates)
     if ((p.dates || []).length) {
@@ -3920,7 +3988,9 @@
     $('#eventDialogTitle').textContent = e ? 'Edit event' : 'New event';
     $('#eventDelete').hidden = !e;
     $('#eventError').hidden = true;
-    ef.title.value = e ? e.title : '';
+    ef.title.value = e ? (e.baseTitle || e.title) : '';
+    evPeople = e ? String(e.people || '').split(',').filter(Boolean) : [];
+    drawEvPeople();
     ef.date.value = e ? e.date : today;
     ef.allDay.checked = e ? e.allDay : false;
     ef.startTime.value = e && !e.allDay ? e.startHM : '09:00';
@@ -3956,6 +4026,13 @@
     } catch (err) { out.className = 'warn-text'; out.textContent = err.message; }
     finally { btn.disabled = false; }
   });
+  // Who the event is for (Me, partner, kids, others): the names go in front of the title on the calendar
+  let evPeople = [];
+  function drawEvPeople() {
+    const box = $('#evPeople'); box.textContent = '';
+    box.append(elx('span', 'kp-label', 'For'));
+    tagChips(box, evPeople, next => { evPeople = next; drawEvPeople(); });
+  }
   function closeEvent() { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); editing = null; }
 
   // keep end after start when the start time moves
@@ -3972,7 +4049,7 @@
     const payload = {
       title: ef.title.value, date: ef.date.value, allDay: ef.allDay.checked,
       startTime: ef.startTime.value, endTime: ef.endTime.value,
-      location: ef.location.value, notes: ef.notes.value, notify: ef.notify.value
+      location: ef.location.value, notes: ef.notes.value, notify: ef.notify.value, people: evPeople.join(',')
     };
     try {
       if (editing) await api('updateEvent', { id: editing.id, start: editing.start, ...payload });
@@ -3995,7 +4072,7 @@
       closeEvent();
       showUndo('Event deleted.', async () => {
         await api('addEvent', { title: ev.title, date: ev.date, allDay: ev.allDay, startTime: ev.startHM, endTime: ev.endHM,
-          location: ev.location || '', notes: ev.notes || '' });
+          location: ev.location || '', notes: ev.notes || '', people: ev.people || '' });
         events = null; loadEvents();
       });
       events = null; loadEvents();

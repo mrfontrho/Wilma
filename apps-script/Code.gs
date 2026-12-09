@@ -402,10 +402,12 @@ function extractionSchema_() { return {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'date', 'startTime', 'endTime', 'location', 'notes', 'forPeople'],
+        required: ['title', 'date', 'startTime', 'endTime', 'location', 'notes', 'forPeople', 'matchedBy', 'clues'],
         properties: {
           title: { type: 'string', description: 'Without the person\'s name: Wilma adds it from forPeople.' },
           forPeople: { type: 'array', items: { type: 'string' }, description: 'Who this is for, when clear: "me" or names from PEOPLE. Usually empty.' },
+          matchedBy: { type: 'string', enum: ['name', 'link', 'none'], description: 'How forPeople was decided: "name" = the person\'s name appears in the message; "link" = by a learned link or kid fact; "none" = forPeople is empty.' },
+          clues: { type: 'array', items: { type: 'string' }, description: 'Only when matchedBy is "name" and forPeople is one child: up to 4 short details that appear with the name (teacher, class/room, grade, school, team, coach, club, original sender). Otherwise empty.' },
           date: { type: 'string', description: 'YYYY-MM-DD: the day the event happens, from the subject, body or calendar invite (never the day the email was sent)' },
           startTime: { type: 'string', description: 'HH:MM 24h, or empty for all-day' },
           endTime: { type: 'string', description: 'HH:MM 24h, or empty' },
@@ -659,7 +661,8 @@ function processThread_(thread, msg) {
       (auto_('travelPrepTasks') ? 'passport expiry" for an international trip, "arrange pet care") with sensible due dates. ' : '') + 'If the email names a place you',
       'will go on the trip (an office, plant, client site, venue) with an address, add it to "travel" as type "other" with that address.',
       images.count ? flierPrompt_(images.count) : content.some(c => c.type === 'document') ? sourceTextRule_('document') + '\nIf a task or event is clearly for a particular person, put their name (or "me") in forPeople.' : 'If a task or event is clearly for a particular person (one of the user\'s kids, their partner, someone in PEOPLE), put their name in forPeople; leave it empty for the user\'s general to-dos.',
-      'PEOPLE: ' + JSON.stringify(safe_(peopleForPrompt_, []).slice(0, 60)),
+      peopleMatchRule_(),
+      'PEOPLE (kids include key facts such as school, grade or teacher): ' + JSON.stringify(safe_(peopleWithKidFacts_, [])),
       invitePrompt_(invites),
       '', 'Currently open tasks (do not duplicate):', openTaskSummary_(), '',
       'EMAIL', 'From: ' + msg.getFrom(), 'To: ' + msg.getTo(), 'Cc: ' + msg.getCc(),
@@ -677,10 +680,13 @@ function processThread_(thread, msg) {
   if (liveInvites.length && !result.events.length && !(result.travel || []).length) {
     result.relevant = true;
     result.events = liveInvites.map(i => ({ title: i.title || msg.getSubject(), date: i.date, startTime: i.startTime, endTime: i.endTime,
-      location: i.location, notes: i.notes, forPeople: [] }));
+      location: i.location, notes: i.notes, forPeople: [], matchedBy: 'none', clues: [] }));
   }
   if (!result.relevant) { log_('wilma', 'email', thread.getId(), msg.getSubject() + ' ⟶ nothing to act on' + (result.summary ? ': ' + result.summary : '')); return; }
 
+  // details that came with a child's name teach Wilma who later emails without the name are for
+  const learned = result.events.reduce((n, ev) => n + (ev.matchedBy === 'name' && forNames_(ev).length === 1
+    ? safe_(() => learnPeopleLinks_(peopleIds_([], forNames_(ev)), ev.clues || []), 0) : 0), 0);
   const ref = 'https://mail.google.com/mail/u/0/#all/' + thread.getId();
   const src = (images.count ? 'flier: ' : 'email: ') + msg.getSubject();
   if (images.skipped.length) {
@@ -723,6 +729,7 @@ function processThread_(thread, msg) {
   if (!result.events.length && !(result.travel || []).length) bits.push('no calendar events found');
   if ((result.travel || []).length) bits.push((result.travel || []).length + ' booking' + ((result.travel || []).length === 1 ? '' : 's') + (trips.length < (result.travel || []).length ? ' (' + ((result.travel || []).length - trips.length) + ' already saved)' : ''));
   if ((result.memories || []).length) bits.push((result.memories || []).length + ' to remember');
+  if (learned) bits.push(learned + ' detail' + (learned === 1 ? '' : 's') + ' linked to a child');
   log_('wilma', 'email', thread.getId(), msg.getSubject() + ' ⟶ ' + (bits.join(', ') || 'read, nothing new') + (result.summary ? ' · ' + result.summary : ''));
 }
 
@@ -751,7 +758,8 @@ function sameCalendarEvent_(e, ev) {
 /** Adds an event from an email. Returns { added: true } or { added: false, reason } (shown in Recent emails). */
 function addCalendarEvent_(ev, subject, ref) {
   calendarChanged_();
-  if (forNames_(ev).length) ev = Object.assign({}, ev, { title: personPrefix_(forNames_(ev)) + ev.title });
+  const peopleIds = forNames_(ev).length ? peopleIds_([], forNames_(ev)) : '';
+  if (peopleIds) ev = Object.assign({}, ev, { title: titleWithPeople_(ev.title, peopleIds) });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date || '')) {
     log_('wilma', 'calendar', '', 'Not added (no usable date "' + (ev.date || '') + '"): ' + ev.title);
     return { added: false, reason: 'had no usable date' };
@@ -769,6 +777,7 @@ function addCalendarEvent_(ev, subject, ref) {
 
   const desc = (ev.notes ? ev.notes + '\n\n' : '') + 'Added by Wilma from: ' + subject + '\n' + ref;
   const opts = { description: desc, location: ev.location || '' };
+  let created = null;
   if (ev.startTime) {
     const [sh, sm] = ev.startTime.split(':').map(Number);
     const start = new Date(y, m - 1, d, sh, sm);
@@ -778,10 +787,11 @@ function addCalendarEvent_(ev, subject, ref) {
       end = new Date(y, m - 1, d, eh, em);
     }
     if (!end || end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
-    cal.createEvent(ev.title, start, end, opts);
+    created = cal.createEvent(ev.title, start, end, opts);
   } else {
-    cal.createAllDayEvent(ev.title, day, opts);
+    created = cal.createAllDayEvent(ev.title, day, opts);
   }
+  if (peopleIds && created) setEventPeople_(created, peopleIds);
   log_('wilma', 'calendar', '', 'Added event: ' + ev.title + ' on ' + ev.date);
   return { added: true };
 }
@@ -797,10 +807,13 @@ function upcomingEvents_(days, fromDate) {
   const ids = [prop_('CALENDAR_ID')].concat(
     prop_('EXTRA_CALENDAR_IDS', '').split(',').map(s => s.trim()).filter(Boolean));
   const out = [];
+  const people = safe_(readPeople_, []);
   ids.forEach((id, idx) => {
     const cal = CalendarApp.getCalendarById(id);
     if (!cal) return;
     cal.getEvents(start, end).forEach(e => out.push({
+      people: safe_(() => eventPeople_(e, people), ''),
+      baseTitle: splitPeoplePrefix_(e.getTitle(), people).base,
       id: e.getId(),
       calendar: cal.getName(),
       recurring: e.isRecurringEvent(),
@@ -870,13 +883,16 @@ function findEvent_(id, startIso) {
 
 function addEvent_(p) {
   calendarChanged_();
-  const title = String(p.title || '').trim().slice(0, 200);
+  let title = String(p.title || '').trim().slice(0, 200);
   if (!title) throw new Error('Please enter a title');
+  const peopleIds = requestPeople_(p);
+  if (peopleIds !== undefined) title = titleWithPeople_(title, peopleIds);
   const t = eventTimes_(p);
   const opts = { location: String(p.location || '').slice(0, 300), description: String(p.notes || '').slice(0, 4000) };
   const cal = mainCalendar_();
   const ev = t.allDay ? cal.createAllDayEvent(title, t.day, opts) : cal.createEvent(title, t.start, t.end, opts);
   if (p.notify !== undefined) setEventNotify_(ev, p.notify);
+  if (peopleIds) setEventPeople_(ev, peopleIds);
   log_('me', 'event-add', '', title);
   return ev.getId();
 }
@@ -884,8 +900,11 @@ function addEvent_(p) {
 function updateEvent_(p) {
   calendarChanged_();
   const ev = findEvent_(p.id, p.start);
-  const title = String(p.title || '').trim().slice(0, 200);
+  let title = String(p.title || '').trim().slice(0, 200);
   if (!title) throw new Error('Please enter a title');
+  const peopleIds = requestPeople_(p);
+  if (peopleIds !== undefined) { title = titleWithPeople_(title, peopleIds); setEventPeople_(ev, peopleIds); }
+  else { const keep = eventPeople_(ev); if (keep) title = titleWithPeople_(title, keep); }   // a new title keeps who it's for
   const t = eventTimes_(p);
   ev.setTitle(title);
   if (t.allDay) ev.setAllDayDate(t.day); else ev.setTime(t.start, t.end);
@@ -1280,6 +1299,10 @@ function handle_(p) {
         const r = p.factId ? remember_({ id: p.factId, detail: p.text }, 'me') : addPersonFact_(p.personId, p.text, 'me', false);
         return json_({ ok: true, id: r.id });
       }
+      case 'personLinkForget':
+        forgetPersonLink_(p.personId, String(p.key || '')); return json_({ ok: true });
+      case 'personLinkAdd':
+        learnPeopleLinks_(p.personId, [String(p.text || '')]); return json_({ ok: true, links: personLinks_(p.personId) });
       case 'linkMemory':
         linkMemory_(p.id, p.personId); return json_({ ok: true });
       case 'activity':

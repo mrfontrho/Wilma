@@ -171,6 +171,7 @@ function peopleData_() {
   safe_(tidyLinks_, null);
   const mem = readMemory_();
   const today = today_();
+  const links = safe_(readLinks_, {});
   return readPeople_().map(p => {
     const mine = mem.filter(m => m.personId === p.id);
     const dated = (kind) => {
@@ -185,7 +186,8 @@ function peopleData_() {
       birthday: dated('birthday'), anniversary: dated('anniversary'),
       facts: mine.filter(m => m.kind === 'fact').map(m => ({ id: m.id, text: m.detail, updatedAt: m.updatedAt, source: m.source })),
       dates: mine.filter(m => m.kind === 'date' || m.kind === 'expiry').map(m => ({ id: m.id, kind: m.kind, detail: m.detail, date: m.date })),
-      related: relatedNotes_(p, mem)
+      related: relatedNotes_(p, mem),
+      links: safe_(() => personLinks_(p.id, links), [])
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -196,6 +198,132 @@ function peopleForPrompt_() {
     ['aliases', 'relationship', 'phone', 'email', 'address'].forEach(k => { if (p[k]) o[k] = p[k]; });
     return o;
   });
+}
+
+/**
+ * For reading email: PEOPLE plus each child's key facts (school, grade, teacher, team…), so a school email can be
+ * tied to the right child even when it doesn't name them.
+ */
+function peopleWithKidFacts_() {
+  const list = peopleForPrompt_().slice(0, 60);
+  const kids = list.filter(p => KID_RE.test(String(p.relationship || '')));
+  if (!kids.length) return list;
+  const mem = safe_(readMemory_, []);
+  kids.forEach(k => {
+    const facts = mem.filter(m => m.personId === k.id && m.kind === 'fact').map(m => String(m.detail || m.subject || '').slice(0, 120)).filter(Boolean).slice(0, 8);
+    if (facts.length) k.facts = facts;
+  });
+  return list;
+}
+
+// ---------------------------------------------------------------------------
+// Learned links: details that came with a child's name (teacher, class, grade, school, team, coach, club, the
+// original sender). When an email or message names one child and Claude lists the details beside the name, Wilma
+// keeps them, so a later email that only says "Mrs. Lopez's class" or "Hornets practice" is tied to the same child.
+// Only details learned from a NAMED child count, so a guess never teaches Wilma anything. A detail seen with two
+// children (e.g. a shared school) is kept as shared and is not enough on its own. Shown, and removable, on the
+// person's profile.
+// ---------------------------------------------------------------------------
+
+const PEOPLE_LINKS_MAX = 80;
+
+function linkKey_(s) {
+  return String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z0-9@.' &-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function readLinks_() {
+  try { const o = JSON.parse(scriptProps_().getProperty('PEOPLE_LINKS') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+}
+
+function saveLinks_(links) {
+  let keys = Object.keys(links);
+  if (keys.length > PEOPLE_LINKS_MAX) {
+    keys.sort((a, b) => String(links[b].d || '').localeCompare(String(links[a].d || '')));
+    keys.slice(PEOPLE_LINKS_MAX).forEach(k => delete links[k]);
+  }
+  scriptProps_().setProperty('PEOPLE_LINKS', JSON.stringify(links));
+}
+
+/**
+ * Remember the details that came with one named person. ids: one person id (an event for two children, or for the
+ * user, teaches nothing). clues: short phrases from the email or message. Returns how many were kept.
+ */
+function learnPeopleLinks_(ids, clues) {
+  const list = String(ids || '').split(',').filter(Boolean);
+  if (list.length !== 1 || list[0] === 'me' || !Array.isArray(clues) || !clues.length) return 0;
+  const id = list[0];
+  const people = safe_(readPeople_, []);
+  const person = people.find(p => p.id === id);
+  if (!person) return 0;
+  // the person's own names are not clues
+  const own = [person.name, person.name.split(' ')[0]].concat(String(person.aliases || '').split(',')).map(linkKey_).filter(Boolean);
+  const links = readLinks_();
+  let n = 0;
+  clues.slice(0, 6).forEach(c => {
+    const text = String(c || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const key = linkKey_(text);
+    if (key.length < 3 || own.indexOf(key) >= 0 || /^[\d\s:/.-]+$/.test(key)) return;
+    if (people.some(p => p.id !== id && linkKey_(p.name.split(' ')[0]) === key)) return;
+    const cur = links[key] || { t: text, p: {} };
+    cur.p[id] = (cur.p[id] || 0) + 1;
+    cur.d = today_();
+    links[key] = cur;
+    n++;
+  });
+  if (n) saveLinks_(links);
+  return n;
+}
+
+/** One person's learned links for their profile: [{ key, text, count }] (shared ones flagged). */
+function personLinks_(id, links) {
+  links = links || readLinks_();
+  return Object.keys(links).filter(k => links[k].p && links[k].p[id])
+    .map(k => ({ key: k, text: links[k].t, count: links[k].p[id], shared: Object.keys(links[k].p).length > 1 }))
+    .sort((a, b) => b.count - a.count);
+}
+
+function forgetPersonLink_(id, key) {
+  const links = readLinks_();
+  const cur = links[key];
+  if (!cur || !cur.p) return false;
+  if (id) delete cur.p[id]; else cur.p = {};
+  if (!Object.keys(cur.p).length) delete links[key];
+  saveLinks_(links);
+  return true;
+}
+
+/** For prompts: "Sam: Mrs. Lopez (3×), Room 12 | shared by several children (not enough alone): Lincoln Elementary". */
+function linksForPrompt_() {
+  const links = readLinks_();
+  const people = safe_(readPeople_, []);
+  const by = {}, shared = [];
+  Object.keys(links).forEach(k => {
+    const ids = Object.keys(links[k].p || {}).filter(id => people.some(p => p.id === id));
+    if (!ids.length) return;
+    if (ids.length > 1) { shared.push(links[k].t); return; }
+    const name = people.find(p => p.id === ids[0]).name;
+    const n = links[k].p[ids[0]];
+    (by[name] = by[name] || []).push({ t: links[k].t + (n > 1 ? ' (' + n + '×)' : ''), n });
+  });
+  const parts = Object.keys(by).map(name => name + ': ' + by[name].sort((a, b) => b.n - a.n).slice(0, 15).map(x => x.t).join(', '));
+  if (shared.length) parts.push('shared by several people (not enough alone): ' + shared.slice(0, 15).join(', '));
+  return parts.join(' | ');
+}
+
+/** The rule shared by the email prompt and Ask Wilma. */
+function peopleMatchRule_() {
+  const links = safe_(linksForPrompt_, '');
+  return [
+    'Who an EVENT is for: school and activity events (class parties, spirit days, conferences, field trips, concerts, practices,',
+    'games) belong to the child they concern. First look for the child\'s name (or nickname) anywhere in the subject, body,',
+    'forwarded text, flier or invite. If you find it, use it (matchedBy "name") and list in clues the details that appear WITH that',
+    'name and identify the child\'s world: teacher, class or room, grade, school, team, coach, club, activity, or the original sender',
+    '(e.g. "Mrs. Lopez", "Room 12", "2nd grade", "Hornets", "Coach Dan"). Only details from this message; never dates, times or',
+    'generic words like "school" or "practice". If no name appears, tie it by a detail that LEARNED LINKS or the kid facts in PEOPLE',
+    'link to exactly one child (matchedBy "link", clues empty). Details shared by several people are not enough alone. If nothing',
+    'ties it to one person, or you are unsure, leave forPeople empty (matchedBy "none"): never guess.',
+    'LEARNED LINKS (details seen before with a child\'s name): ' + (links || 'none yet')
+  ].join('\n');
 }
 
 /** Phone number from a profile (name, alias or unique first name), if any. */
