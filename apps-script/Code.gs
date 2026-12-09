@@ -282,6 +282,7 @@ function addTask_(t, actor) {
   task.remind = remindValue_(t.notify !== undefined && t.notify !== '' ? t.notify : t.remind, !!task.dueTime);
   if (task.repeat && !task.due) task.due = today_();
   writeTask_(task);
+  pinTags_(task.people);
   log_(actor || 'wilma', 'create', task.id, task.title);
   return task;
 }
@@ -1534,7 +1535,7 @@ function mutate_(p) {
         const wantNotify = p.notify !== undefined ? p.notify : p.remind;
         if (wantNotify !== undefined) task.remind = remindValue_(wantNotify, !!task.dueTime);
         else if (p.dueTime !== undefined) task.remind = remindValue_(task.remind === '' && task.dueTime ? 0 : task.remind, !!task.dueTime);
-        if (p.people !== undefined || p.forPeople !== undefined || p.forKids !== undefined) task.people = peopleIds_(p.people, forNames_(p));
+        if (p.people !== undefined || p.forPeople !== undefined || p.forKids !== undefined) { task.people = peopleIds_(p.people, forNames_(p)); pinTags_(task.people); }
         if (p.place !== undefined) task.place = String(p.place || '').replace(/\s+/g, ' ').trim().slice(0, 300);
         if (p.placeName !== undefined) task.placeName = String(p.placeName || '').trim().slice(0, 80);
         if (!task.place) task.placeName = '';

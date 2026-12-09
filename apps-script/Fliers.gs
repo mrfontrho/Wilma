@@ -24,8 +24,9 @@ function kids_() {
 }
 
 /**
- * Who the board offers as tags: Me, the user's partner and kids, people added with "+", and anyone tagged on
- * an open task. [{id, name, kid?}]
+ * Who the board offers as tags: Me, the user's partner and kids, people added with "+" or ever tagged on a task
+ * or event (kept, so finishing their last task doesn't take them off the list), and anyone tagged on a task.
+ * [{id, name, kid?}]
  */
 function tagPeople_(tasks) {
   return safe_(() => {
@@ -35,13 +36,23 @@ function tagPeople_(tasks) {
     people.filter(p => PARTNER_RE.test(String(p.relationship || ''))).forEach(p => add(p));
     people.filter(p => KID_RE.test(String(p.relationship || ''))).forEach(p => add(p, true));
     pinnedTags_().forEach(id => add(people.find(p => p.id === id)));
-    (tasks || []).filter(t => t.status !== 'done' && t.people).forEach(t =>
-      String(t.people).split(',').forEach(id => add(people.find(p => p.id === id))));
+    const open = (tasks || []).filter(t => t.status !== 'done' && t.people), done = (tasks || []).filter(t => t.status === 'done' && t.people);
+    open.concat(done).forEach(t => String(t.people).split(',').forEach(id => add(people.find(p => p.id === id))));
     return out;
   }, [{ id: 'me', name: 'Me' }]);
 }
 
 function pinnedTags_() { try { return JSON.parse(prop_('TAG_PEOPLE', '[]')) || []; } catch (e) { return []; } }
+
+/** Keep people who were just tagged on the tag list (most recent first). */
+function pinTags_(ids) {
+  const add = String(ids || '').split(',').filter(id => id && id !== 'me');
+  if (!add.length) return;
+  const cur = pinnedTags_();
+  if (add.every(id => cur.indexOf(id) >= 0)) return;
+  const next = add.concat(cur.filter(id => add.indexOf(id) < 0)).slice(0, MAX_TAG_PEOPLE);
+  safe_(() => scriptProps_().setProperty('TAG_PEOPLE', JSON.stringify(next)), null);
+}
 
 /** "+" on the board: find or create the person, optionally mark them as a kid, and keep them in the tag list. */
 function addTagPerson_(name, kid) {
@@ -190,6 +201,7 @@ function titleWithPeople_(title, ids) {
 
 function setEventPeople_(ev, ids) {
   try { if (ids) ev.setTag(PEOPLE_TAG, ids); else ev.deleteTag(PEOPLE_TAG); } catch (e) { /* not editable */ }
+  pinTags_(ids);
 }
 
 /** Who an event is for: its tag, else the names in front of its title. */
