@@ -19,6 +19,12 @@ const ME_RE = /^(me|myself|i|the user|user|you)$/i;
 const MAX_TAG_PEOPLE = 12;
 
 /** The user's kids: People profiles with a child relationship. */
+/** The short name shown on tags and in event titles: the first "also known as" name (Theo), else the first name. */
+function shortName_(p) {
+  const aka = String((p && p.aliases) || '').split(',').map(s => s.trim()).filter(Boolean)[0];
+  return aka || String((p && p.name) || '').split(' ')[0];
+}
+
 function kids_() {
   return safe_(() => readPeople_().filter(p => KID_RE.test(String(p.relationship || ''))).map(p => ({ id: p.id, name: p.name })), []);
 }
@@ -32,7 +38,7 @@ function tagPeople_(tasks) {
   return safe_(() => {
     const people = readPeople_();
     const out = [{ id: 'me', name: 'Me' }];
-    const add = (p, kid) => { if (p && !out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, kid: kid || undefined }); };
+    const add = (p, kid) => { if (p && !out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, short: shortName_(p), kid: kid || undefined }); };
     people.filter(p => PARTNER_RE.test(String(p.relationship || ''))).forEach(p => add(p));
     people.filter(p => KID_RE.test(String(p.relationship || ''))).forEach(p => add(p, true));
     pinnedTags_().forEach(id => add(people.find(p => p.id === id)));
@@ -91,7 +97,7 @@ function peopleNames_(ids) {
 /** "Sam: " or "Sam & Alex: " for event titles. The user ("me") is left out: it's their calendar. */
 function personPrefix_(names) {
   const list = (names || []).filter(n => !ME_RE.test(String(n || '').trim()))
-    .map(n => { const p = findPerson_(n); return p ? p.name.split(' ')[0] : ''; }).filter(Boolean);
+    .map(n => { const p = findPerson_(n); return p ? shortName_(p) : ''; }).filter(Boolean);
   return list.length ? list.join(' & ') + ': ' : '';
 }
 

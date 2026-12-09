@@ -118,6 +118,9 @@ function deletePerson_(id) {
   const sh = memorySheet_();
   readMemory_().filter(m => m.personId === id).reverse().forEach(m => sh.deleteRow(m._row));
   peopleSheet_().deleteRow(rec._row);
+  // off the tag list straight away
+  const pins = pinnedTags_();
+  if (pins.indexOf(id) >= 0) scriptProps_().setProperty('TAG_PEOPLE', JSON.stringify(pins.filter(x => x !== id)));
   log_('me', 'person-delete', id, rec.name);
 }
 

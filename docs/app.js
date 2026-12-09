@@ -779,7 +779,7 @@
 
   // ----- Tags: who a task is for (me, partner, kids, anyone in People) -----
   function tagColor(id) { const i = tags.findIndex(k => k.id === id); return i < 0 ? 0 : i % 6; }
-  function tagLabel(k) { return k.id === 'me' ? 'Me' : k.name.split(' ')[0]; }
+  function tagLabel(k) { return k.id === 'me' ? 'Me' : (k.short || k.name.split(' ')[0]); }
   function taskTags(t) { return String(t.people || '').split(',').map(id => tags.find(k => k.id === id)).filter(Boolean); }
   function tagChips(box, cur, onToggle) {
     tags.forEach(k => {
@@ -2185,7 +2185,7 @@
   }
   function calWhoLabel() {
     if (calWho === 'none') return 'unassigned';
-    const k = tags.find(t => t.id === calWho); return k ? (k.id === 'me' ? 'you' : k.name.split(' ')[0]) : 'everyone';
+    const k = tags.find(t => t.id === calWho); return k ? (k.id === 'me' ? 'you' : tagLabel(k)) : 'everyone';
   }
   function calWhoBar(list) {
     if (calWho && calWho !== 'none' && !tags.some(t => t.id === calWho)) calWho = '';
@@ -3392,7 +3392,11 @@
     const danger = mk('section', 'card');
     danger.append(button('Delete ' + p.name + '\'s profile', async () => {
       if (!confirm('Delete ' + p.name + ' and their birthday, anniversary and facts?')) return;
-      try { await api('personDelete', { id: p.id }); memory = null; history.back(); showStatus('Deleted.'); }
+      try {
+        await api('personDelete', { id: p.id }); memory = null;
+        tags = tags.filter(k => k.id !== p.id); if (calWho === p.id) { calWho = ''; store.set('calWho', ''); }
+        history.back(); showStatus('Deleted.');
+      }
       catch (err) { showStatus(err.message, true); }
     }, 'ghost small danger'));
     list.append(danger);
@@ -3435,6 +3439,8 @@
         Object.assign(p, { name: person.name || p.name, relationship: person.relationship, aliases: person.aliases, phone: fmtPhone(person.phone), email: person.email, address: person.address });
         const asDate = (v, old) => !v ? null : Object.assign({}, old || { inDays: 0 }, { date: v.length === 5 ? '0000-' + v : v, turning: v.length === 5 ? null : (old && old.date && old.date.slice(0, 4) === v.slice(0, 4) ? old.turning : null) });
         p.birthday = asDate(person.birthday, p.birthday); p.anniversary = asDate(person.anniversary, p.anniversary);
+        const tg = tags.find(k => k.id === p.id);   // tag buttons use the first "also known as" name
+        if (tg) { tg.name = p.name; tg.short = String(p.aliases || '').split(',').map(x => x.trim()).filter(Boolean)[0] || p.name.split(' ')[0]; }
         personEditing = false; render(); showStatus('Saved.');
         saveInBackground('personSave', { person }, { refresh: refreshMemoryQuietly });
         return;
